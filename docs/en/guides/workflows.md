@@ -22,11 +22,18 @@ Plain `orcan up` is local-only (no published port). **`orcan enter`** is the def
 
 ```bash
 orcan enter
-
-# equivalent low-level:
-docker exec -it orcan-1 tmux ls
-docker exec -it orcan-1 agent-launcher
+orcan attach my-workspace
+orcan enter --launcher
 ```
+
+With a single workspace, `orcan enter` opens it directly. With more than one,
+choose by number, or use `orcan attach WORKSPACE` to skip the prompt. Inside
+tmux, use **Ctrl+Space**, then **s**, to switch sessions.
+
+Use `orcan enter --scratch` for a project-free shell in the running container.
+Orcan also uses it when the running configuration lists no workspaces. Files live
+in `.orcan-scratch` under the managed projects root and survive container
+recreation. The session itself lasts until it exits or the container stops.
 
 Alias: `orcan go-in` (same as `enter`). Default container name is `orcan-1` (`ORCAN_INSTANCE`). Detach tmux with prefix + `d` — the session keeps running for ttyd and other clients.
 

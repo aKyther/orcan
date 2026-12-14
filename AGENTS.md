@@ -38,7 +38,7 @@ Story: `docs/en/why-orcan.md` → `ideas/core-ideas.md` → `ideas/mental-model.
 | **Public API** | `orcan` CLI (`bin/orcan`, `cli/`) — not Make |
 | **Config** | JSON only: `orcan.config.json` under **`ORCAN_HOME`** (default `~/.config/orcan/`). Tool data / history: **`ORCAN_DATA`** (same default root; see `orcan help`) |
 | **Ritual** | `orcan init` → `orcan settings` → `orcan sync` → `orcan build` (when needed) → `orcan up` (start only) |
-| **Runtime** | `orcan enter` → cockpit (`agent-launcher`) → tmux 3.6a → zsh; CMD = `orcan-supervisord` (`keepalive` or `ttyd`) |
+| **Runtime** | `orcan enter` → tmux 3.6a → zsh; `orcan enter --launcher` opens Cockpit; CMD = `orcan-supervisord` (`keepalive` or `ttyd`) |
 | **Cockpit** | Top: `🌀 orcan` (About) + workspace pill + metrics · Overlay: workspaces + glance · Center: tmux · Bottom: status. Keys: **F4** · **F1**/? · **F5** brief · **`i`** · **`lg`** |
 | **UX preview** | `make dev-*` / `scripts/dev/` → isolated `orcan:dev-ux` — **never** the user’s `orcan:latest` |
 | **Image ≠ repo rules** | Image defaults: `docker/rootfs/` (+ `opt/cursor-defaults/`). Repo rules: `.cursor/rules/` + this file |
@@ -63,7 +63,8 @@ container is up it also runs live reconcile in-container. Overlays that need rec
 `orcan down && orcan up`.
 
 ```text
-orcan enter → agent-launcher (cockpit) → tmux 3.6a → zsh
+orcan enter → tmux 3.6a → zsh
+orcan enter --launcher → agent-launcher (Cockpit) → tmux → zsh
 container CMD → orcan-supervisord → keepalive|ttyd
 ```
 

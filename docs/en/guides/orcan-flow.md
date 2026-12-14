@@ -23,8 +23,9 @@ flowchart LR
 2. `orcan sync` applies workspace and runtime configuration. It does not rebuild software.
 3. `orcan up` starts the container. Access and services are explicit capabilities:
    `--with-ssh`, `--with-docker`, `--with-redis`, `--with-ttyd` or `--with-ttyd-auth USER:PASS`.
-4. `orcan enter` opens the default cockpit interface. `orcan enter --shell`,
-   `orcan enter --tmux SESSION` and `orcan attach WORKSPACE` provide direct routes.
+4. `orcan enter` creates or resumes a workspace tmux session. Use
+   `orcan attach WORKSPACE` to select a workspace by name, or
+   `orcan enter --launcher` to open Cockpit.
 5. Generated workspace instructions describe installed agents, the current executor
    capability, small results, selective memory and handoff. Existing conversations
    should reread instructions after an image/configuration change.

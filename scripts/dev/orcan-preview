@@ -567,7 +567,7 @@ case "${command}" in
     status) cmd_status ;;
     url) preview_url ;;
     logs) require_command "${DOCKER_BIN}"; assert_preview_container || die "developer UX container is not running"; "${DOCKER_BIN}" logs -f "${PREVIEW_CONTAINER}" ;;
-    enter) require_command "${DOCKER_BIN}"; assert_preview_container || die "developer container is not running"; preview_orcan enter ;;
+    enter) require_command "${DOCKER_BIN}"; assert_preview_container || die "developer container is not running"; preview_orcan enter --launcher ;;
     shell) require_command "${DOCKER_BIN}"; assert_preview_container || die "developer container is not running"; preview_orcan enter --shell ;;
     checklist) cmd_checklist ;;
     doctor) cmd_doctor ;;

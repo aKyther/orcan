@@ -103,13 +103,13 @@ When it finishes, open the working environment:
 orcan enter
 ```
 
-**Expected result:** the Orcan terminal interface, called **Cockpit**, opens.
-Select your workspace if prompted. Press **F4** to open the workspace picker
-and **F1** for keyboard help.
+**Expected result:** a workspace shell opens in tmux. Select a workspace
+by number if prompted. Run `orcan enter --launcher` from the host to open
+Cockpit, where **F4** opens the workspace picker and **F1** opens keyboard help.
 
 ## 5. Open the project and talk to your agent
 
-You are now **inside Orcan**. The center terminal accepts shell commands.
+You are now **inside Orcan**. The tmux pane accepts shell commands.
 A returning terminal can already be inside a project folder. Check your current
 location and list its contents:
 

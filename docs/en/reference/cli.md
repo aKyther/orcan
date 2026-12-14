@@ -69,7 +69,7 @@ Check with `orcan doctor`. Details: [Installation](../getting-started/installati
 | `orcan pull` | Pull portable all-agents `orcan:<VERSION>` → `orcan:latest` |
 | `orcan publish` | Push an all-agents `orcan:latest` (**manual**; partial images are refused) |
 | `orcan url` | Print browser terminal URL (requires `orcan up --web-terminal`) |
-| `orcan enter` / `orcan go-in` | Local terminal into the running container (`--launcher` default, `--shell`, `--tmux [SESSION]`) |
+| `orcan enter` / `orcan go-in` | Create or resume a workspace tmux session locally. Use `--launcher` for Cockpit, `--scratch` for a project-free tmux session, `--shell` for zsh, or `--tmux [SESSION]` to attach to an existing session. |
 | `orcan attach WORKSPACE` | Create or resume one configured workspace's tmux session and attach the current terminal. For a remote native terminal: `ssh -tt HOST 'orcan attach WORKSPACE'` |
 | `orcan update` | Dev channel: fast-forward this checkout to `origin/main` |
 | `orcan upgrade [--to VERSION]` | Release channel: newest release tag `vX.Y.Z` (default), or `--to` pins one (up or down) |

@@ -33,7 +33,7 @@ Use **F4** for an existing workspace. To connect another project, follow
 
 ## Must I use the browser (ttyd)?
 
-**No.** ttyd is great for remote / phone. Locally use `orcan enter` (or `orcan go-in`) — the cockpit (top bar: rail + metrics \| main: workspaces \| tmux) by default; `--tmux` / `--shell` for other modes. See [Workflows — local terminal](guides/workflows.md#local-terminal).
+**No.** ttyd is great for remote / phone. Locally use `orcan enter` (or `orcan go-in`) to open a workspace in tmux. Use `orcan enter --launcher` to open Cockpit. See [Workflows — local terminal](guides/workflows.md#local-terminal).
 
 ## Why does ttyd say “reconnecting” on mobile / in the car?
 

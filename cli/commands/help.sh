@@ -68,9 +68,9 @@ Commands:
   url                      Print http://localhost:<port>
   logs [docker|supervisor]
                            Follow container logs (default) or show durable supervisord / scanner logs
-  enter [--launcher|--shell|--tmux [SESSION]]
+  enter [--launcher|--scratch|--shell|--tmux [SESSION]]
                            Local terminal into the running container
-                           (default: agent-launcher; alias: go-in)
+                           (default: workspace tmux; --launcher opens Cockpit; alias: go-in)
   attach WORKSPACE         Create or resume a workspace tmux session
                            (works through SSH: ssh -tt HOST 'orcan attach WORKSPACE')
   update                   Dev channel: fast-forward to origin/main

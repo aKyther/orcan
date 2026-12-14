@@ -7,8 +7,8 @@ tags:
 # Daily use
 
 Use this page after your [first session](../getting-started/quickstart.md).
-A **workspace** groups your project folders. Cockpit is Orcan's terminal
-interface for opening those workspaces and working with your agent.
+A **workspace** groups your project folders. Each workspace has its own tmux
+session. Open Cockpit on demand with `orcan enter --launcher`.
 
 ## Return to your work
 
@@ -30,22 +30,33 @@ agent resumes a previous conversation.
 
 ## Switch workspaces or open another project
 
-Press **F4**, choose a workspace, then select it. To move into one of its project
+In tmux, press **Ctrl+Space**, then **s**, to choose a workspace session. In Cockpit,
+use **F4**. To move into one of the workspace’s project
 folders, use `pwd` to check where you are, `ls` to see folder names and
 `cd folder-name` to open one. Replace `folder-name` with the label you chose;
 if you are already in a project folder, `cd ..` returns to its parent folder.
 
-To connect an additional project, leave Cockpit using **Exit**. In the host
+To connect an additional project, detach from tmux with **Ctrl+Space**, then **d**. In the host
 terminal, run `orcan init --cli` and follow the questions to edit your workspace
 and add the folder. Save your choices, then run `orcan sync`.
 If Orcan reports that the new path needs a container recreation, finish active
 work before running `orcan down` followed by `orcan up` and `orcan enter`.
 See [Workspaces](../concepts/workspaces.md) for more choices.
 
+## Adjust tmux
+
+Use `orcan settings` to change the number and names of initial windows and the
+scrollback limit. Run `orcan sync` after saving. Initial windows are set when a
+workspace session is created.
+
+For personal key bindings or status bar settings, edit `tmux.conf.local` in
+your [Orcan dotfiles](dotfiles.md). Reload it in tmux with
+`tmux source-file ~/.tmux.conf`.
+
 ## Leave without stopping work
 
-Click **Exit** in Cockpit's top bar. This returns to the host terminal while the
-container and its terminal sessions keep running. Use `orcan enter` to return.
+Detach with **Ctrl+Space**, then **d**. In Cockpit, use **Exit** in the top bar.
+Your sessions keep running. Use `orcan enter` to return.
 
 Closing a browser tab disconnects that view; it does not stop the container.
 Turning off the computer or stopping Docker interrupts running work.

@@ -82,5 +82,38 @@ class AttachCliTests(unittest.TestCase):
         self.assertIn("workspace not found: missing", result.stderr)
 
 
+@pytest.mark.parametrize(
+    ("arguments", "rows", "expected"),
+    [
+        ("", r"Main workspace\t/workspace/main\tmain-session\n",
+         "cursor-tmux-workspace-attach|main-session|/workspace/main|Main workspace|"),
+        ("", "", "scratch\n"),
+        ("--scratch", "", "scratch\n"),
+        ("--launcher", "", "agent-launcher|"),
+        ("--tmux main-session", "", "tmux|attach|-t|main-session|"),
+    ],
+)
+def test_enter_routes_to_tmux_by_default(arguments: str, rows: str, expected: str) -> None:
+    result = run_shell(
+        f"""
+        set -Eeuo pipefail
+        source cli/commands/enter.sh
+        orcan_require_docker() {{ :; }}
+        orcan_record_workspace_use() {{ :; }}
+        orcan_enter_scratch() {{ echo scratch; }}
+        orcan_enter_exec() {{
+            if [[ "$*" == "orcan-workspaces bootstrap" ]]; then
+                printf '%b' '{rows}'
+            else
+                printf '%s|' "$@"
+            fi
+        }}
+        orcan_cmd_enter {arguments}
+        """
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == expected
+
+
 if __name__ == "__main__":
     unittest.main()

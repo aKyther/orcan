@@ -32,7 +32,7 @@ flowchart TB
   end
   subgraph container [Container]
     entry["entrypoint"]
-    session["launcher → tmux → zsh"]
+    session["tmux → zsh"]
     ttyd["ttyd (--web-terminal)"]
     pack["workspace context pack"]
     clis["agent / claude"]
@@ -76,7 +76,8 @@ Default: start with plain `orcan up`, then `orcan enter` on the host — no publ
 
 ```mermaid
 flowchart LR
-  enter["orcan enter (host)"] --> launcher[launcher]
+  enter["orcan enter (host)"] --> tmux
+  cockpit["orcan enter --launcher"] --> launcher[Cockpit]
   browser[Browser] --> ttyd[ttyd]
   ttyd --> launcher
   launcher --> tmux[tmux session per workspace]
@@ -84,7 +85,7 @@ flowchart LR
   zsh --> agent[agent or claude]
 ```
 
-**Caption:** Both paths converge on the same launcher → tmux → zsh stack. The launcher is where you pick a workspace. tmux keeps one session per workspace so context switches are explicit.
+**Caption:** Local and browser clients share the same tmux server. tmux keeps one session per workspace.
 
 Why tmux? Multiple panes/windows are how people juggle projects inside one context; Orcan standardises that instead of inventing a new multiplexer. Why optional ttyd? Remote and phone access without SSH tunneling — opt-in because it publishes a port.
 
@@ -100,7 +101,7 @@ Mounted **git checkouts** are not rewritten on every start. Seeding files into e
 | --- | --- |
 | Workspaces, mounts, path parity | Which model a CLI uses |
 | Context pack | Prompt engineering for a model |
-| Entry path (`orcan enter` or `--web-terminal` → launcher → tmux → zsh) | Auto-routing between CLIs |
+| Entry path (`orcan enter` → tmux → zsh, with Cockpit available on demand) | Auto-routing between CLIs |
 | Docker isolation and optional host socket | Shared RAG outside workspace files |
 
 ## Non-goals (by design)

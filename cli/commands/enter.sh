@@ -29,8 +29,54 @@ orcan_record_workspace_use() {
         >/dev/null 2>&1
 }
 
+orcan_enter_scratch() {
+    # Expand the managed path and tmux settings inside the container.
+    # shellcheck disable=SC2016
+    orcan_enter_exec sh -ec '
+        root="${ORCAN_PROJECTS_ROOT:?Orcan managed project root is missing}/.orcan-scratch"
+        mkdir -p -- "$root"
+        exec tmux -f "${TMUX_CONF:-$HOME/.tmux.conf}" new-session -A \
+            -s "orcan scratch" -n shell -c "$root"
+    '
+}
+
+orcan_enter_workspace() {
+    local rows row name root session selected=
+    local workspaces=() workspace_rows=()
+    rows="$(orcan_enter_exec orcan-workspaces bootstrap)" \
+        || orcan_die "could not read workspaces from the running container"
+    while IFS= read -r row; do
+        [[ -n "${row}" ]] || continue
+        workspaces+=("${row%%$'\t'*}")
+        workspace_rows+=("${row}")
+    done <<< "${rows}"
+
+    case "${#workspaces[@]}" in
+        0) orcan_enter_scratch; return $? ;;
+        1) row="${workspace_rows[0]}" ;;
+        *)
+            if [[ ! -t 0 ]]; then
+                printf '  %s\n' "${workspaces[@]}" >&2
+                orcan_die "pick a workspace: orcan attach WORKSPACE"
+            fi
+            local PS3="Workspace number: "
+            select selected in "${workspaces[@]}"; do
+                [[ -n "${selected}" ]] || continue
+                for row in "${workspace_rows[@]}"; do
+                    [[ "${row%%$'\t'*}" == "${selected}" ]] && break
+                done
+                break
+            done
+            [[ -n "${selected:-}" ]] || return 1
+            ;;
+    esac
+
+    IFS=$'\t' read -r name root session <<< "${row}"
+    orcan_enter_exec cursor-tmux-workspace-attach "${session}" "${root}" "${name}"
+}
+
 orcan_cmd_enter() {
-    local mode="launcher"
+    local mode="workspace"
     local session=""
 
     while [[ $# -gt 0 ]]; do
@@ -41,6 +87,10 @@ orcan_cmd_enter() {
                 ;;
             -l | --launcher)
                 mode="launcher"
+                shift
+                ;;
+            --scratch)
+                mode="scratch"
                 shift
                 ;;
             -t | --tmux)
@@ -55,11 +105,13 @@ orcan_cmd_enter() {
                 ;;
             -h | --help)
                 cat <<'EOF'
-usage: orcan enter [--launcher|--shell|--tmux [SESSION]]
+usage: orcan enter [--launcher|--scratch|--shell|--tmux [SESSION]]
 
   Enter the running Orcan container from a local terminal (same stack as ttyd).
 
-  (default) / --launcher   workspace picker (agent-launcher)
+  (default)                create or resume a workspace tmux session
+  --launcher / -l          open Cockpit (agent-launcher)
+  --scratch                create or resume tmux in a project-free folder
   --shell / -s             interactive zsh (not in tmux)
   --tmux / -t [SESSION]    attach tmux; omit SESSION to list / auto-attach if one
 
@@ -82,6 +134,12 @@ EOF
     orcan_record_workspace_use || true
 
     case "${mode}" in
+        workspace)
+            orcan_enter_workspace
+            ;;
+        scratch)
+            orcan_enter_scratch
+            ;;
         shell)
             orcan_enter_exec zsh -l
             ;;
@@ -93,7 +151,7 @@ EOF
                 local list count
                 list="$(orcan_enter_exec tmux ls 2>/dev/null || true)"
                 if [[ -z "${list}" ]]; then
-                    orcan_die "no tmux sessions — run: orcan enter   # picker creates one"
+                    orcan_die "no tmux sessions — run: orcan enter   # creates a workspace session"
                 fi
                 count="$(printf '%s\n' "${list}" | grep -c . || true)"
                 if [[ "${count}" -eq 1 ]]; then
