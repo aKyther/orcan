@@ -1,15 +1,23 @@
 """Shared requirements and plugin graph rules across settings/build/startup."""
 from __future__ import annotations
+
 import json
 import os
-from pathlib import Path
 import subprocess
+from pathlib import Path
+
 import pytest
+
 from ._scripts_loader import load_script
 
 ui = load_script('settings_tui.py')
-from orcan.image_profile import resolve, requirements, BASE_COMPONENTS
-from orcan.plugin_registry import catalog, change_selection, dependency_order, validate_selection
+from orcan.image_profile import BASE_COMPONENTS, requirements, resolve
+from orcan.plugin_registry import (
+    catalog,
+    change_selection,
+    dependency_order,
+    validate_selection,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -66,7 +74,7 @@ def test_build_and_startup_preview_share_requirements_without_docker(tmp_path):
                                 'plugins':{'redis':{'enabled':True}}}))
     env={**os.environ,'ORCAN_HOME':str(tmp_path),'ORCAN_CONFIG_FILE':str(path),'CONFIG':str(path)}
     def report(arguments):
-        result=subprocess.run(['bash',str(ROOT/'bin/orcan'), *arguments],env=env,capture_output=True,text=True)
+        result=subprocess.run(['bash',str(ROOT/'bin/orcan'), *arguments],env=env,capture_output=True,text=True,check=False)
         assert result.returncode == 0, result.stderr
         return json.loads(result.stdout)
     build=report(['build','--plan'])
@@ -77,24 +85,42 @@ def test_build_and_startup_preview_share_requirements_without_docker(tmp_path):
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize('flag,expected', [('', 'reused'), ('--force', 'built'), ('--no-cache','built')])
-def test_build_reuses_current_selection_unless_explicitly_forced(tmp_path, flag, expected):
-    path=tmp_path/'orcan.config.json'
+@pytest.mark.parametrize(
+    "arguments, expected",
+    [
+        ([], ["reused"]),
+        (["--force"], ["storage", "build", "receipt"]),
+        (["--no-cache"], ["storage", "build", "receipt"]),
+    ],
+    ids=["reused", "force", "no-cache"],
+)
+def test_verified_image_skips_storage_and_build_unless_rebuild_requested(tmp_path, arguments, expected):
+    path = tmp_path / "orcan.config.json"
     path.write_text('{"build":{"agents":["codex"],"tools":[]}}')
-    script='''set -Eeuo pipefail
+    script = """
+set -Eeuo pipefail
 source cli/lib/common.sh
 source cli/commands/build.sh
-orcan_require_docker() { :; }; orcan_require_config_for_build() { :; }; orcan_load_config() { :; }
-orcan_build_storage_check() { :; }
+orcan_require_docker() { :; }
+orcan_require_config_for_build() { :; }
+orcan_load_config() { :; }
+orcan_build_storage_check() { echo storage; }
 orcan_image_build_is_current() { return 0; }
 orcan_ok() { echo reused; }
-orcan_image_build_local() { echo built; }
-orcan_image_record_build() { :; }
-orcan_cmd_build '''+flag
-    result=subprocess.run(['bash','-c',script],cwd=ROOT,
-        env={**os.environ,'ORCAN_HOME':str(tmp_path),'CONFIG':str(path)},capture_output=True,text=True)
+orcan_image_build_local() { echo build; }
+orcan_image_record_build() { echo receipt; }
+orcan_cmd_build "$@"
+"""
+    result = subprocess.run(
+        ["bash", "-c", script, "bash", *arguments],
+        cwd=ROOT,
+        env={**os.environ, "ORCAN_HOME": str(tmp_path), "CONFIG": str(path)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == expected
+    assert result.stdout.splitlines() == expected
 
 
 def test_catalog_rejects_unavailable_image_dependencies(tmp_path):

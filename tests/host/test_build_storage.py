@@ -1,12 +1,13 @@
 """Storage diagnostics must not confuse source disks with remote builders."""
 import json
 import os
-from pathlib import Path
-import socket
-import sys
 import subprocess
+import sys
 import tempfile
+from pathlib import Path
+
 import pytest
+
 from ._scripts_loader import load_script
 
 ROOT=Path(__file__).resolve().parents[2]
@@ -97,7 +98,7 @@ orcan_image_build_local() { echo BUILD_RAN; }
 orcan_image_record_build() { echo RECEIPT_WRITTEN; }
 orcan_cmd_build --force
 '''
-    result=subprocess.run(['bash','-c',script],cwd=ROOT,env={**os.environ,'CONFIG':str(config),'ORCAN_HOME':str(tmp_path)},capture_output=True,text=True)
+    result=subprocess.run(['bash','-c',script],cwd=ROOT,env={**os.environ,'CONFIG':str(config),'ORCAN_HOME':str(tmp_path)},capture_output=True,text=True,check=False)
     assert result.returncode==2,result.stderr
     assert result.stdout.strip()=='DAEMON_UNAVAILABLE'
 
@@ -122,25 +123,8 @@ else:raise SystemExit(99)
         binary.chmod(0o755)
         home=tmp_path/'absent-home'
         result=subprocess.run(['bash',str(ROOT/'bin/orcan'),'build','--check-space'],cwd=ROOT,
-            env={**os.environ,'PATH':directory+os.pathsep+os.environ['PATH'],'ORCAN_HOME':str(home),'CONFIG':'','DOCKER_HOST':'ssh://fixture'},capture_output=True,text=True)
+            env={**os.environ,'PATH':directory+os.pathsep+os.environ['PATH'],'ORCAN_HOME':str(home),'CONFIG':'','DOCKER_HOST':'ssh://fixture'},capture_output=True,text=True,check=False)
         assert result.returncode==0,result.stderr
         assert 'Build storage check' in result.stdout
         assert '9GB' in result.stdout and 'free space: unknown' in result.stdout
         assert not home.exists()
-
-
-@pytest.mark.integration
-def test_reusing_completed_image_skips_storage_queries(tmp_path):
-    config=tmp_path/'config.json';config.write_text('{"build":{"agents":["codex"],"tools":[]}}')
-    script='''set -Eeuo pipefail
-source cli/lib/common.sh
-source cli/commands/build.sh
-orcan_require_docker() { :; }; orcan_require_config_for_build() { :; }; orcan_load_config() { :; }
-orcan_image_build_is_current() { return 0; }
-orcan_build_storage_check() { echo UNEXPECTED_STORAGE_QUERY; return 99; }
-orcan_ok() { echo REUSED; }
-orcan_cmd_build
-'''
-    result=subprocess.run(['bash','-c',script],cwd=ROOT,env={**os.environ,'CONFIG':str(config),'ORCAN_HOME':str(tmp_path)},capture_output=True,text=True)
-    assert result.returncode==0,result.stderr
-    assert result.stdout.strip()=='REUSED'
