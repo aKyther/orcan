@@ -199,13 +199,10 @@ For example, this profile verifies a Python project with `src/` and `tests/`:
 }
 ```
 
-With no `inputs` field, **all tracked files** are inputs. Different commits with
-the same tree can share the proof. To avoid retesting after an unrelated docs
-change, a reviewed profile can declare a narrower boundary:
-
-```json
-"inputs": ["src/**", "tests/**", "pyproject.toml", "uv.lock"]
-```
+By default, every tracked file is an input. Different commits with the same
+files can share the result. To use a narrower list, add an `inputs` array inside
+`reuse`. For example, a small Python project might use
+`["src/**", "tests/**", "pyproject.toml", "uv.lock"]`.
 
 Include shared libraries, fixtures, schemas, generated-code sources, root
 `conftest.py`, test configuration and helper/build scripts when the operation
