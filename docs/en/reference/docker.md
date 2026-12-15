@@ -42,11 +42,9 @@ Version label: `ORCAN_VERSION` / `/etc/orcan/version`.
 Overlays for `orcan up --web-terminal` / `--docker-socket` / `--ssh` /
 `--network` are opt-in. Capability ladder and risks: [Security](security.md).
 
-ttyd: default publish is all interfaces (`TTYD_BIND=0.0.0.0`). **Recommended
-remote access** is Tailscale (or another private VPN) plus
-`TTYD_CREDENTIAL` / `--web-terminal-auth`. Set `TTYD_BIND=127.0.0.1` for
-host-local only. `orcan url` prints `http://localhost:<port>` for wildcard
-binds.
+See [Browser terminal security](security.md#browser-terminal) for the bind
+address and authentication settings. `orcan url` prints a localhost address
+for a wildcard bind.
 
 ## Process layout (supervisord) { #process-layout-supervisord }
 

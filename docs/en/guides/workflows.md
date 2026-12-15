@@ -38,55 +38,31 @@ does not publish ttyd or add an SSH server to the container.
 
 ## Browser access
 
-On the computer running Orcan, start it with the browser terminal enabled.
+On the computer running Orcan, open `orcan settings`. Choose **Optional
+services → Browser terminal** and turn it on. To use the browser on that
+computer, set **Bind** to `127.0.0.1`. For access from another device, follow
+[Browser terminal security](../reference/security.md#browser-terminal).
 
-```bash
-orcan up --web-terminal
-orcan url
-```
+Save, follow the commands shown by Settings, then run `orcan url`. Open the
+address it shows on the computer running Orcan. Press **F1** in Cockpit, the
+terminal menu, to see available shortcuts. If the connection drops, see
+[Browser reconnects](troubleshooting.md#frequent-reconnecting-on-phone-mobile-network).
 
-Open the address printed by `orcan url`. Press **F1** in Cockpit, the
-terminal menu, to see available shortcuts. To configure access and
-authentication, see [Startup plugins](plugins.md). If the connection drops,
-see [Browser reconnects](troubleshooting.md#frequent-reconnecting-on-phone-mobile-network).
+To enable browser access for one start, see
+[One-start overrides](plugins.md#one-start-overrides).
 
-## Scenario: build a React, Vite, or TypeScript frontend
+## Build a React, Vite, or TypeScript project
 
-**Idea:** the image provides Node.js 22, npm 10, pnpm, and Corepack. TypeScript
-belongs to the frontend's own dependency graph, so its `tsc` is available after
-installing that project's dependencies rather than from a global, potentially
-incompatible package.
+Use the project's own Node packages and build commands. Install the packages
+in a [separate project view](#gradle-sbt-and-node-in-managed-projects) to keep
+`node_modules` out of the connected checkout. Follow the project's lockfile
+when choosing npm, pnpm or Yarn.
 
-```bash
-# container
-uv sync --locked
-cd frontend
-npm ci                 # use npm install when the project has no lockfile
-npm run lint
-npm run build
-cd ..
-uv run pytest
-```
+## Switch to another workspace
 
-For a pnpm or Yarn repository, use its lockfile's package manager (`pnpm
-install --frozen-lockfile` or `corepack yarn install --immutable`) before
-`npm run lint` and its build command. npm, pnpm, and Yarn caches persist under
-`$ORCAN_DATA/cache`.
-
-For Python projects that need a specific runtime, use `python3.11` or
-`python3.13` when selected in `build.python`; choose project runtimes in settings.
-
-## Scenario: switch customer or product line
-
-**Problem:** another set of repos is today’s context.  
-**Approach:** edit the workspace list (or enable another workspace), apply config, recreate the container.
-
-```bash
-orcan init    # or edit orcan.config.json
-orcan sync
-orcan down
-orcan up
-```
+Follow [Daily use](daily-use.md#switch-workspaces-or-open-another-project) to
+open an existing workspace. To change which folders are connected, follow
+[Configuration](../getting-started/configuration.md#change-settings-without-editing-files).
 
 ## Scenario: safer terminal without host Docker socket
 
@@ -130,37 +106,17 @@ orcan up --ssh
 orcan up --docker-socket --ssh
 ```
 
-## Scenario: optional git worktree
+## Connect a separate Git working copy { #scenario-optional-git-worktree }
 
-You can attach several worktrees of the same repository to one workspace.
-Existing linked worktrees added through `orcan context add` use
-`repo--branch` as their workspace directory name (for example `api--feature-login`).
-Branch slashes become hyphens. If labels collide, a numeric suffix is added.
-Attaching the same checkout again preserves its existing name. The original
-checkout keeps its name; each workspace directory links to its checkout path.
+To work on a branch in its own folder, choose **Worktree** in the
+[workspace editor](settings.md#workspace-editor). Orcan suggests a branch name
+and saves the new working copy under the managed projects folder. You can
+also [connect an existing worktree](../concepts/workspaces.md#git-worktrees).
 
-Project checkouts must live outside Orcan's `workspaces/` metadata directory.
-Adding a project resolves navigation symlinks to their real checkout paths;
-adding a workspace directory itself is rejected before configuration is saved.
-Worktree creation also rejects destinations inside workspace metadata before
-creating a directory or branch. If `sync` reports an existing invalid entry,
-check the indicated `workspaces[i].projects[j].path` in `orcan.config.json` and
-set it to the real checkout path. Renaming its workspace label does not fix its
-checkout location.
-
-**When:** you want a second checkout without changing the clone you use for `main` / pulls.
-
-In the wizard, select **new worktree** for a separate checkout, or **mount as-is** for the selected folder. The suggested branch includes the project and workspace names.
-
-Or non-interactively:
-
-```bash
-orcan context worktree create --repo /absolute/path/to/repo \
-  --branch topic --workspace my-ws --project backend
-orcan sync && orcan down && orcan up
-```
-
-Managed paths live under `$ORCAN_PROJECTS_ROOT/.worktrees/`. Clean up: wizard → **clean**, or `orcan context worktree remove --workspace my-ws`.
+Use the actual project folder when connecting a project. The directories under
+Orcan's `workspaces/` folder are for navigation and generated settings. If
+`orcan sync` reports a project stored there, correct its path in
+[Configuration](../getting-started/configuration.md#change-settings-without-editing-files).
 
 ## Scenario: refresh parent repositories while working in worktrees
 
@@ -208,48 +164,11 @@ linked task worktrees. Existing local Git hooks and configuration still belong t
 the repository. Keep active agents in their own worktrees; Git's locks and the
 bulk command's per-repository lock do not coordinate arbitrary external editors.
 
-## Scenario: install only one agent
-
-**Idea:** install only the clients needed for this workspace. The image retains
-the standard tags; its manifest records the selection.
-
-```bash
-orcan build --agent claude --agent codex
-orcan up
-# or install every supported client
-orcan build --all-agents
-```
-
-## Scenario: rebuild after Dockerfile or rootfs changes
-
-**Idea:** context description stayed the same; the **tooling image** changed.
-
-```bash
-orcan build --agent codex --force
-orcan down
-orcan up
-```
-
-## Scenario: verify path parity
-
-**Why:** nested Docker only works if absolute paths match.
-
-```bash
-orcan context show
-```
-
 ## Inside the container
 
-| Need | Command |
-| --- | --- |
-| List workspaces | `orcan-workspaces` |
-| Seed all projects | `orcan-init-projects` |
-| Session brief | `orcan-session-brief` |
-| AI status line helper | `orcan-ai-statusline` |
-| Cursor CLI | `agent` / `ag` |
-| Claude Code | `claude` / `cc` |
-
-Launcher keys: workspace number, `s` = status, `i` = init hint, `q` = quit.
+See [Host and container interface](../interface.md#container-helpers) for Orcan's
+commands inside the working environment. The sections below cover where project
+tools store downloads and build files.
 
 ### Python in managed projects
 

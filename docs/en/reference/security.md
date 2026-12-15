@@ -97,32 +97,23 @@ and which project paths it protects.
 
 ## Browser terminal
 
-**Recommended remote access:** reach the machine over **Tailscale** (or
-another private VPN) and use HTTP basic auth (`TTYD_CREDENTIAL` or
-`--web-terminal-auth`). For a host-local browser only, set
-`TTYD_BIND=127.0.0.1`.
+Choose **Optional services → Browser terminal** in `orcan settings`. **Bind**
+controls where Docker publishes the browser terminal. The default `0.0.0.0`
+publishes to all IPv4 interfaces. Use `127.0.0.1` when you only need the
+browser on the computer running Orcan. See
+[Docker's port publishing documentation](https://docs.docker.com/engine/network/port-publishing/#publishing-ports)
+for Docker version and network limits.
+
+For remote access, use a private network such as Tailscale and enable basic
+authentication. Select **Authentication → Basic** and supply `TTYD_CREDENTIAL`
+in the calling process. In JSON, the matching settings are `plugins.ttyd.bind`
+and `plugins.ttyd.authentication`.
 
 !!! warning
-    By default the ttyd port is published on **all host interfaces**
-    (`TTYD_BIND=0.0.0.0`). ttyd has **no authentication** unless you set
-    `TTYD_CREDENTIAL` in the calling process or use `--web-terminal-auth`.
-    Do not expose the port to the public Internet without auth and TLS.
-
-Optional HTTP basic auth (`TTYD_CREDENTIAL`) is the extra layer when the
-port is reachable on a LAN or VPN. Prefer Tailscale first; treat
-credentials as a secondary layer, not the primary remote-access story.
-
-Config: `ttyd.bind` in `orcan.config.json` (default `0.0.0.0`) → `TTYD_BIND`
-via `orcan sync`. Credentials stay env-only so secrets stay out of committed
-config. Legacy `.env` files are ignored.
-
-!!! warning
-    `orcan up --web-terminal-auth USER:PASS` sets the same `TTYD_CREDENTIAL` as
-    above, but as a **command-line argument** — it lands in your shell
-    history and is visible to anything that can list processes on the host
-    (`ps`) for as long as `orcan up` runs. Prefer a temporary process `TTYD_CREDENTIAL`
-    (`--web-terminal`, no argument) when you can; reach for `--web-terminal-auth`
-    for a quick one-off rather than routine use.
+    Keep the browser terminal off the public Internet unless you have both
+    authentication and TLS in place. The command-line form
+    `--web-terminal-auth USER:PASS` can expose the password in shell history
+    and to processes that can read command-line arguments.
 
 ## What not to do
 

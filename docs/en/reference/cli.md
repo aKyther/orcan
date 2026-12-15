@@ -233,22 +233,9 @@ gh auth login --hostname github.company.example
 orcan up --github --github-hostname github.company.example
 ```
 
-Orcan first uses `GH_TOKEN` (or `GITHUB_TOKEN`) for `github.com` and `*.ghe.com`.
-For another hostname it uses `GH_ENTERPRISE_TOKEN` (or `GITHUB_ENTERPRISE_TOKEN`).
-If that token is absent, it requests the saved login for the exact hostname with
-`gh auth token --hostname HOST`. Tokens from the other family are not reused.
-Missing authentication stops the launch before the existing container is stopped.
-These rules follow [GitHub CLI environment variables](https://cli.github.com/manual/gh_help_environment).
-
-The token is passed in the container environment. It is not written to the
-project config, generated Compose overlay or launch records. Agents in the
-container and Docker administrators can access it. Limit its repository access
-and permissions to the work you need. The token enables API operations such as
-PR creation, comments and reviews; Git SSH access still uses `--ssh`.
-`--github` does not change repository remotes or configure Git HTTPS credentials.
-`--resume` retains the hostname and enabled flag, and resolves the token again.
-Start without `--github` to recreate the container without this supplied token.
-The same option is available for named instances (`orcan --instance reviewer up --github`).
+See [GitHub authentication variables](environment.md#optional-github-access)
+for the order Orcan uses to look up a token. The same startup option works with
+named instances, for example `orcan --instance reviewer up --github`.
 
 ### GitLab access
 
@@ -267,22 +254,24 @@ orcan up --gitlab --gitlab-hostname gitlab.company.example
 orcan up --github --gitlab --gitlab-hostname gitlab.company.example
 ```
 
-Both public and company instances use `GITLAB_TOKEN`. Orcan also accepts
-`GITLAB_ACCESS_TOKEN` and `OAUTH_TOKEN`, in that order after `GITLAB_TOKEN`.
-Without an environment token, it requests the saved login for the selected host
-with `glab config get token --host HOST`. CI job tokens are not used for this mode.
-See [GitLab authentication](https://docs.gitlab.com/cli/authentication/).
+See [GitLab authentication variables](environment.md#optional-gitlab-access)
+for the token lookup order. If `glab` is missing inside Orcan, update or rebuild
+the image before using it.
 
-As with GitHub, a missing token stops the launch before the current container is
-stopped. The token is passed in the container environment, accessible to agents
-and Docker administrators, and is absent from Orcan config, generated overlays
-and launch records. Scope it to the required projects and operations. `--resume`
-remembers the hostname and resolves the token again. Starting without `--gitlab`
-removes this supplied access. GitLab and GitHub access can be enabled separately
-or together. `--gitlab` does not modify remotes or Git HTTPS credentials; SSH
-access continues to use `--ssh`. Update/rebuild the runtime image to obtain `glab`.
+### Access tokens at startup
 
-Other flags combine with a chosen browser mode, e.g. `orcan up --web-terminal --ssh` or `orcan up --web-terminal-auth user:pass --network my-net`.
+Orcan prepares the selected login before stopping any existing container. It
+passes the token in the container environment. Agent processes in the
+container and Docker administrators can access it. Use access limited to the
+projects and operations you need.
+
+`orcan up --resume` remembers enabled services and hostnames and looks up the
+tokens again. To turn access off for one start, use `orcan up --without github`
+or `orcan up --without gitlab`. To turn it off by default, change **Optional
+services** in [Settings](../guides/settings.md).
+
+These integrations give the assistant access to the hosting APIs. To connect
+to Git remotes over SSH, see [Git access](../guides/workflows.md#scenario-git-pushpull-from-inside-the-container).
 
 Git identity is synced by `orcan sync` from host `user.name` / `user.email` and applied as container Git defaults on startup. Repository settings can override it. SSH keys are only attached with `--ssh`. Optional flags print a security warning — agents inside can use the mounted socket or keys. Capability ladder and mount tradeoffs: [Security](security.md), [Workflows](../guides/workflows.md).
 

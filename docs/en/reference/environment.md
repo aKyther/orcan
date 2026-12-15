@@ -35,7 +35,7 @@ argument. It does not configure coding-agent models. See [Offline actions](../gu
 requested. `GH_TOKEN` takes precedence over `GITHUB_TOKEN` for `github.com` and
 `*.ghe.com`. `GH_ENTERPRISE_TOKEN` takes precedence over `GITHUB_ENTERPRISE_TOKEN`
 for a GitHub Enterprise Server hostname. A saved `gh auth login` for the selected
-host is the fallback. The container receives `GH_HOST` and the selected token
+host is the fallback (`gh auth token --hostname HOST`). The container receives `GH_HOST` and the selected token
 variable; the other token variables are cleared. `ORCAN_GITHUB_TOKEN` is an
 internal, temporary Compose interpolation variable, not a persisted setting.
 See [GitHub access](cli.md#github-access) for examples and token visibility.
@@ -44,7 +44,7 @@ See [GitHub access](cli.md#github-access) for examples and token visibility.
 
 `orcan up --gitlab [--gitlab-hostname HOST]` defaults to `gitlab.com`.
 `GITLAB_TOKEN` takes precedence over `GITLAB_ACCESS_TOKEN`, then `OAUTH_TOKEN`.
-The saved `glab` login for the exact hostname is the fallback. The container
+The saved login for the hostname is the fallback (`glab config get token --host HOST`). The container
 receives `GITLAB_HOST` and `GITLAB_TOKEN`; alternative token variables and
 `CI_JOB_TOKEN` are cleared, and `GLAB_ENABLE_CI_AUTOLOGIN` is disabled for this
 access mode. `ORCAN_GITLAB_TOKEN` is internal and temporary, not persisted.
