@@ -75,19 +75,29 @@ See [Startup plugins](../guides/plugins.md) and
 
 ## Persistent ownership exclusions
 
-Use the ownership flags with `orcan sync` after saving your configuration.
-`--no-chown 'external*'` skips directories and their contents when their names
-match the case-sensitive pattern. The pattern cannot contain a slash.
-`--chown-exclude /absolute/path` skips a path and its contents, such as a
-mounted drive. Repeat either flag to save multiple exclusions. Orcan reuses
-them on later syncs and checks them before inspecting files. It does not follow
-symlinks during ownership repair.
+If `ownership.excluded_paths` is missing, `orcan sync` adds
+`"$ORCAN_PROJECTS_ROOT"` to the saved configuration. This entry refers to the
+effective managed projects directory (usually `sandbox`). It skips that tree
+when it is a subdirectory of the Orcan data root. If both roots are the same,
+sync still checks that root. If Orcan cannot save the default entry, it reports
+the write error and applies the exclusion for that run.
+
+An existing `excluded_paths` list is kept as written. Include the
+`"$ORCAN_PROJECTS_ROOT"` entry to skip managed projects or remove it to include
+them in ownership checks.
+
+Keep permanent exclusions in `ownership.excluded_paths` and
+`ownership.excluded_names`. For one sync, add paths with
+`--chown-exclude /absolute/path` or name patterns with `--no-chown 'external*'`.
+These flags extend the saved exclusions for that run without being saved. Repeat either flag to add more exclusions. Name patterns are
+case-sensitive and cannot contain slashes. Orcan prunes excluded paths before
+inspecting their contents and does not follow symlinks during ownership repair.
 
 ```json
 {
   "ownership": {
     "excluded_names": ["external*"],
-    "excluded_paths": ["/data/remote mount"]
+    "excluded_paths": ["$ORCAN_PROJECTS_ROOT", "/data/remote mount"]
   }
 }
 ```

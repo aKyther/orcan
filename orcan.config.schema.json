@@ -9,6 +9,27 @@
     "workspaces"
   ],
   "properties": {
+    "ownership": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "excluded_paths": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {"type": "string", "pattern": "^/"},
+              {"const": "$ORCAN_PROJECTS_ROOT"}
+            ]
+          },
+          "default": ["$ORCAN_PROJECTS_ROOT"]
+        },
+        "excluded_names": {
+          "type": "array",
+          "items": {"type": "string", "pattern": "^(?!--)[^/]+$"},
+          "default": []
+        }
+      }
+    },
     "review": {
       "type": "object",
       "properties": {

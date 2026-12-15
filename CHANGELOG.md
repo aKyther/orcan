@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Skip the managed projects directory in sync ownership checks by default and apply CLI exclusions for one run alongside saved exclusions.
 - Defer Git detection until selected folders are added to the workspace draft and reuse the configured project paths during validation.
 - Add `orcan sync --timings` and reduce the per-file cost of applying ownership exclusions.
 - Keep arrow navigation responsive in the workspace editor by reusing the folder scan and drawing visible rows.

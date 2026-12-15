@@ -67,15 +67,12 @@ if [[ -z "${CONFIG}" && -f "${ORCAN_ROOT}/orcan.config.json" ]]; then
     CONFIG="${ORCAN_ROOT}/orcan.config.json"
 fi
 
-# Validate/save the ownership policy before materializing runtime files or walking data.
+# Validate saved and one-run exclusions before materializing runtime files or walking data.
 # Used by explicit sync and initialization; startup must not call this pipeline.
 ownership_config="${CONFIG:-${ORCAN_HOME}/orcan.config.json}"
 "${ORCAN_ROOT}/scripts/repository/python.sh" \
     "${ORCAN_ROOT}/scripts/repository/data-ownership.py" \
-    --config "${ownership_config}" --save-policy --check-only "${ownership_args[@]}"
-if (( ${#ownership_args[@]} )); then
-    printf 'Ownership exclusions saved in %s; future sync/init calls reuse them\n' "${ownership_config}"
-fi
+    --config "${ownership_config}" --check-only "${ownership_args[@]}"
 
 # Resolve JSON paths before generating mounts; the same resolver serves the CLI.
 exports="$("${ORCAN_ROOT}/scripts/repository/python.sh" "${ORCAN_ROOT}/scripts/repository/runtime-settings.py" --home "${ORCAN_HOME}" --config "${CONFIG}")"
@@ -137,11 +134,16 @@ fi
 if (( timings )); then orcan_sync_timing "runtime preparation"; fi
 ownership_cmd=("${ORCAN_ROOT}/scripts/repository/python.sh"
     "${ORCAN_ROOT}/scripts/repository/data-ownership.py"
-    --config "${ownership_config}"
-    --uid "${USER_UID}" --gid "${USER_GID}" --root "${ORCAN_DATA}")
-if "${ownership_cmd[@]}" 2>/dev/null; then
+    --config "${ownership_config}" --ensure-default
+    --uid "${USER_UID}" --gid "${USER_GID}" --root "${ORCAN_DATA}"
+    --managed-projects-root "${ORCAN_PROJECTS_ROOT}" "${ownership_args[@]}")
+if "${ownership_cmd[@]}"; then
     :
 else
+    ownership_status=$?
+    if (( ownership_status != 1 )); then
+        exit "${ownership_status}"
+    fi
     printf 'Warning: could not chown %s (UID=%s GID=%s); fix ownership if mounts fail\n' \
         "${ORCAN_DATA}" "${USER_UID}" "${USER_GID}" >&2
 fi

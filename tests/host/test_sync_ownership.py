@@ -380,7 +380,7 @@ def test_runtime_timing_includes_ownership_phase(tmp_path):
     home = tmp_path / "home"
     home.mkdir()
     config = home / "orcan.config.json"
-    config.write_text('{"workspaces": []}\n')
+    config.write_text('{"workspaces": [], "ownership": {"excluded_names": ["saved*"]}}\n')
     result = subprocess.run(
         [
             "bash", str(ROOT / "scripts/repository/sync-runtime.sh"), "--timings",
@@ -404,7 +404,7 @@ def test_runtime_timing_includes_ownership_phase(tmp_path):
     assert "sync timing: data ownership" in result.stderr
     assert "sync timing:" not in result.stdout
     assert json.loads(config.read_text())["ownership"] == {
-        "excluded_names": ["external*"], "excluded_paths": [str(tmp_path / "external")],
+        "excluded_names": ["saved*"], "excluded_paths": ["$ORCAN_PROJECTS_ROOT"],
     }
 
 
@@ -445,3 +445,135 @@ def test_ownership_normalizes_exclusions_once_before_walking(tmp_path, monkeypat
         scoped.setattr(ownership.os.path, "commonpath", repeated_commonpath)
         assert ownership.update_ownership(root, uid, gid, exclusions)
     assert normalized == [root, *exclusions]
+
+
+@pytest.mark.parametrize(
+    "saved_paths, managed, expected",
+    [
+        (None, "data/custom projects", ["data/custom projects"]),
+        ([], "data/custom projects", []),
+        (["$ORCAN_PROJECTS_ROOT"], "data", []),
+        (["$ORCAN_PROJECTS_ROOT"], "data-other/projects", []),
+        (["$ORCAN_PROJECTS_ROOT"], "data/sandbox", ["data/sandbox"]),
+    ],
+)
+def test_managed_projects_default_is_persisted_and_resolves_safely(
+    tmp_path, saved_paths, managed, expected
+):
+    import json
+
+    config = tmp_path / "orcan.config.json"
+    initial = {"workspaces": [], "ownership": {"excluded_names": ["saved*"]}}
+    if saved_paths is not None:
+        initial["ownership"]["excluded_paths"] = saved_paths
+    config.write_text(json.dumps(initial))
+    before = config.read_bytes()
+    adhoc = str(tmp_path / "temporary")
+    paths, names = ownership.ownership_policy(
+        config, [adhoc], ["temporary*"], ensure_default=True,
+        root=str(tmp_path / "data"), managed_projects_root=str(tmp_path / managed),
+    )
+    assert paths == [adhoc, *(str(tmp_path / item) for item in expected)]
+    assert names == ["saved*", "temporary*"]
+    if saved_paths is not None:
+        assert config.read_bytes() == before
+    else:
+        initial["ownership"]["excluded_paths"] = ["$ORCAN_PROJECTS_ROOT"]
+        assert json.loads(config.read_text()) == initial
+    after = config.read_bytes()
+    assert ownership.ownership_policy(
+        config, [], [], ensure_default=True,
+        root=str(tmp_path / "data"), managed_projects_root=str(tmp_path / managed),
+    ) == ([str(tmp_path / item) for item in expected], ["saved*"])
+    assert config.read_bytes() == after
+
+
+def test_policy_merges_saved_paths_and_flags_without_walking_any_excluded_tree(tmp_path, monkeypatch):
+    import json
+
+    data = tmp_path / "data"
+    managed = data / "custom projects"
+    saved = data / "saved"
+    adhoc = data / "temporary"
+    sibling = data / "temporary-sibling"
+    for folder in (managed, saved, adhoc, sibling):
+        folder.mkdir(parents=True)
+        (folder / "file").touch()
+    config = tmp_path / "orcan.config.json"
+    config.write_text(json.dumps({"ownership": {
+        "excluded_paths": ["$ORCAN_PROJECTS_ROOT", str(saved)],
+    }}))
+    before = config.read_bytes()
+    paths, names = ownership.ownership_policy(
+        config, [str(adhoc)], [], ensure_default=True, root=str(data),
+        managed_projects_root=str(managed),
+    )
+    scanned = []
+    original = os.scandir
+
+    def scan(path):
+        scanned.append(path)
+        return original(path)
+
+    monkeypatch.setattr(ownership.os, "scandir", scan)
+    assert ownership.update_ownership(str(data), os.getuid(), os.getgid(), paths, names)
+    assert scanned == [str(data), str(sibling)]
+    assert config.read_bytes() == before
+
+
+@pytest.mark.integration
+def test_invalid_workspace_config_does_not_seed_ownership_policy(tmp_path):
+    config = tmp_path / "orcan.config.json"
+    before = b'{"workspaces":"broken"}\n'
+    config.write_bytes(before)
+    result = subprocess.run(
+        ["bash", str(ROOT / "scripts/repository/sync-runtime.sh")],
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            "ORCAN_ROOT": str(ROOT),
+            "ORCAN_HOME": str(tmp_path / "home"),
+            "ORCAN_DATA": str(tmp_path / "data"),
+            "ORCAN_PROJECTS_ROOT": str(tmp_path / "data/sandbox"),
+            "CONFIG": str(config),
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode != 0
+    assert "workspaces" in result.stderr
+    assert config.read_bytes() == before
+
+
+def test_unwritable_config_default_does_not_skip_ownership_pass(tmp_path, monkeypatch, capsys):
+    import sys
+
+    from config_io import ConfigSnapshot
+
+    config = tmp_path / "orcan.config.json"
+    before = b'{"workspaces": []}\n'
+    config.write_bytes(before)
+    data = tmp_path / "data"
+    managed = data / "sandbox"
+    calls = []
+
+    def denied_save(path, document):
+        assert isinstance(document, ConfigSnapshot)
+        raise PermissionError("fixture cannot write")
+
+    def record(root, uid, gid, exclusions, patterns):
+        calls.append((root, uid, gid, exclusions, patterns))
+        return True
+
+    monkeypatch.setattr("config_io.dump_config", denied_save)
+    monkeypatch.setattr(ownership, "update_ownership", record)
+    monkeypatch.setattr(sys, "argv", [
+        "data-ownership.py", "--config", str(config), "--ensure-default",
+        "--root", str(data), "--managed-projects-root", str(managed),
+        "--uid", "123", "--gid", "456",
+    ])
+    assert ownership.main() == 0
+    assert calls == [(str(data), 123, 456, [str(managed)], [])]
+    assert config.read_bytes() == before
+    assert "could not save the default ownership exclusion" in capsys.readouterr().err
