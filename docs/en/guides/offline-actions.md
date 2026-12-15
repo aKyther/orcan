@@ -4,45 +4,33 @@ description: Add JSON and Bash actions, test local recognition, and confirm befo
 
 # Offline actions (experimental)
 
-Repeated requests such as “run the tests” should lead to a known operation in the
-right project. Orcan actions pair a description and example requests with a Bash
-script. A local recognizer proposes an action; you inspect and confirm it before
-anything runs. This is a terminal experiment, separate from the coding agent's
-chat and the Studio canvas.
+An action is a saved task, such as running a project's checks. Type a request
+and Orcan can suggest a matching action. You see the command and its project
+folder before deciding whether to run it.
 
-Two recognizers use the same files:
-
-- **scikit-learn**, the default: character and word TF-IDF features with logistic
-  regression, trained locally from examples. No downloaded model or network.
-- **Ollama**, optional: sends the catalog to an already running local model. It
-  can interpret broader requests, but its accuracy and resource cost need testing.
-  There is no cloud fallback, model installation or automatic model selection.
+The default recognizer compares your request with saved examples using a local
+classifier. It needs the [optional build component](#checkout-development).
+You can also use an existing [local Ollama model](#optional-local-ollama).
 
 ## Try one action inside Orcan
 
-Run from the project directory, inside a container built with this feature:
-The scikit-learn backend also needs the optional ML environment described below.
+Open your project folder inside Orcan. Run these commands to add a greeting
+example, preview the proposed action and try running it.
 
 ```bash
 orcan-actions init hello
-orcan-actions list
-orcan-actions suggest "powiedz mi czesc"
-orcan-actions ask "powiedz mi czesc"
+orcan-actions suggest "say hello"
+orcan-actions ask "say hello"
 ```
 
-`suggest` returns JSON and executes nothing. `ask` shows the proposed action,
-project directory and script contents. Enter `y` or `tak` to run it, an action
-number to choose a different action, or Enter to cancel. Selecting a number
-shows that action and requires a separate confirmation. There is no `--yes` flag.
+With `ask`, check the proposed script and folder. Enter **y** or **tak** to
+run it, choose a number to review a different action, or press **Enter** to
+cancel. The example prints a greeting and the project folder. Use `suggest`
+if you only want to see the proposal in JSON.
 
-The greeting script prints its project directory, so it is a small end-to-end
-check. Discovery and copying an example never execute it. `init` refuses to
-overwrite an existing directory.
-
-On the host, use `orcan actions` with the same arguments. Host commands execute
-on the host; the container helper executes inside the container. Use `--project
-/absolute/project/path` before the subcommand to select an explicit project.
-Neither path implicitly attaches to Docker or intercepts coding-agent messages.
+To run the same commands in your computer's terminal, use `orcan actions`
+instead. The action script runs where you called it. Use `--project` before
+the subcommand to select a folder by its full path.
 
 ## Add your own JSON + script
 
@@ -129,22 +117,20 @@ Always review the proposal, especially with newly added actions.
 
 ## Compare recognition without running scripts
 
-The checkout includes 24 evaluation requests, separate from training examples:
-Polish, English, missing accents, typos, questions, negations and unsupported
-operations. Evaluation ignores personal feedback and never runs scripts.
+Orcan's checkout includes a small set of requests to test the recognizer.
+Add all three examples in a test folder before running the evaluation. Replace
+the path with the location of your Orcan checkout.
 
 ```bash
+orcan-actions init hello
+orcan-actions init tests-host
 orcan-actions init diff-check
 orcan-actions evaluate /absolute/orcan/tests/fixtures/actions/holdout.json
 ```
 
-Install all three examples before using this particular evaluation file. Once you
-teach an evaluation phrase, it is a training example rather than an unseen test.
-The report flags overlapping requests. The
-JSON report includes per-request results, exact-match baseline results, false
-proposals and setup time. It is a small regression fixture, not evidence of
-general language understanding. Keep your own unseen evaluation requests outside
-action examples and feedback when comparing approaches.
+The report compares suggestions with expected actions and with exact text matches.
+It also flags any requests that the recognizer has already seen in action examples.
+Keep your evaluation requests separate from examples you teach to the recognizer.
 
 ## Optional local Ollama
 
@@ -194,9 +180,8 @@ and [structured outputs](https://docs.ollama.com/capabilities/structured-outputs
 
 ## Checkout development
 
-The default image includes the helper and examples without the roughly 207 MiB
-scikit-learn environment measured during development. To include that optional
-environment at build time, set `INSTALL_ACTIONS_ML=1` on the host:
+To use the default classifier, build Orcan with its optional scikit-learn
+environment. Run this in your computer's terminal before starting Orcan.
 
 ```bash
 INSTALL_ACTIONS_ML=1 orcan build --agent codex
