@@ -1,55 +1,26 @@
 ---
-description: Path parity — same absolute paths on host and in the Orcan container, and why nested Docker needs it.
+description: Why Orcan gives a project the same full path on your computer and inside Orcan.
 ---
 
 # Path parity
 
-## Problem
+Say your app is at `/home/alex/code/app` and a tool inside Orcan asks Docker on
+your computer to open that folder. Docker needs the path that exists on your
+computer. Orcan connects the app at that same full path inside the container.
+This is **path parity**.
 
-You run Docker **inside** the Orcan container (`orcan up`). The daemon that creates nested containers is still the **host** daemon. Bind mounts are resolved on the host.
-
-If the path inside Orcan were `/workspace/app` while the host checkout lived at `/home/you/code/app`, nested Compose would mount the wrong directory — or nothing.
-
-## Why it hurts
-
-Broken nested builds, empty volumes, and “it works on my laptop path but not in the agent container” bugs that are expensive to debug.
-
-## How Orcan addresses it
-
-**Path parity** means the same absolute path on the host and inside the Orcan container.
-
-Example: host `/home/you/code/app` is mounted at `/home/you/code/app` in the container (not rewritten to `/workspace/app`).
-
-Workspace UX still uses short symlinks under `/home/developer/workspaces/<name>/` for navigation. Parity mounts are for correctness with Docker-from-Docker. See [Mental Model](../ideas/mental-model.md).
+The workspace also gives you a short name such as `app` so you can find the folder
+without typing the full path. The short name and full path open the same files.
 
 ## How it works
 
-`orcan sync` writes mounts into `mounts/compose-projects.generated.yml`:
+`orcan sync` prepares the generated Docker mounts using each project's full
+path. For a Git worktree, it also makes the main repository's shared Git
+metadata visible at its original path so Git works in the linked copy. That
+additional mount contains the Git metadata.
 
-```yaml
-# conceptual
-volumes:
-  - /absolute/path/to/app:/absolute/path/to/app
-```
+Edit project paths in [Configuration](../getting-started/configuration.md).
+Run `orcan context show` on your computer to check which folders are connected.
 
-If a project path is itself a git worktree, `orcan sync` also mounts its main repo's **`.git` directory** at parity — a worktree's own `.git` is just a pointer into that shared git dir, and without it visible too, every git command inside the worktree fails with `fatal: not a git repository`. This is resolved by reading the worktree's `.git` pointer directly, so it works for any worktree (`orcan context worktree create` or a bare `git worktree add`), not only ones Orcan tracked itself. Only `.git` is mounted — never the main checkout's working-tree files — so a feature-branch worktree still can't see or edit the main branch's actual files; that boundary is the whole point of `orcan context worktree create` in the first place.
-
-## Check (commands last)
-
-```bash
-orcan context show
-```
-
-Integration test (needs Docker socket):
-
-```bash
-make test-path-parity
-```
-
-## Common mistakes
-
-| Mistake | Result |
-| --- | --- |
-| Relative `projects[].path` | Rejected or broken mounts |
-| Assuming `/workspace` | Old pattern — not used |
-| Editing generated Compose by hand | Overwritten by `orcan sync` |
+See [Workspaces](workspaces.md) for separate working copies and
+[Testing](../development/testing.md#path-parity) for the Docker integration check.

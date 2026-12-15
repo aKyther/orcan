@@ -6,7 +6,7 @@ tags:
 
 # CLI reference
 
-Public interface for Orcan is the **`orcan`** command (Bash). Make targets remain for **maintainers** only (docs, tests, release).
+Look up commands you can run in your computer's terminal. For a first setup, follow [First session](../getting-started/quickstart.md).
 
 ## Install
 
@@ -40,7 +40,7 @@ Check with `orcan doctor`. Details: [Installation](../getting-started/installati
 | `orcan init` | No PATH: TUI to create/edit workspaces (default) + show; run `orcan sync` separately. `--cli`: old sequential prompt wizard instead |
 | `orcan init --scratch` | Prepare a first setup without workspaces or project folders. Continue with [First session](../getting-started/quickstart.md#2-apply-your-choices). |
 | `orcan init PATH` | Non-interactive: scaffold a single project (scripts/CI) + show; run `orcan sync` separately |
-| `orcan sync [--prune-orphans] [--no-chown PATTERN] [--chown-exclude /absolute/path]` | Apply `orcan.config.json` → runtime JSON + `mounts/*`; live-reconciles a running container. `--prune-orphans` also kills orphaned tmux sessions from a removed/renamed workspace (default: report only). Use `--no-chown "external"` to skip ownership changes for every matching name at any depth under the data root, including its subtree. Quoted shell-style globs such as `--no-chown "external*"` are supported and case-sensitive; patterns contain no slashes. Repeat either flag for multiple exclusions. Repeat `--chown-exclude` to skip ownership changes for directories and their contents, such as SSHFS mounts. Exclusions are saved in `orcan.config.json` under `ownership.excluded_names` and `ownership.excluded_paths`, and apply to every later sync. `init` saves configuration without running sync. Remove entries there to re-enable ownership changes. They do not remove projects from the workspace. |
+| `orcan sync [--prune-orphans] [--no-chown PATTERN] [--chown-exclude PATH]` | Apply saved settings and update workspace metadata, including in a running container. `--prune-orphans` also stops sessions for removed workspaces. See [Persistent ownership exclusions](configuration.md#persistent-ownership-exclusions). |
 | `orcan migrate [--yes] [--no-symlink]` | Move configured projects under the managed root (`ORCAN_PROJECTS_ROOT`); dry-run unless `--yes` — fewer future container recreates |
 | `orcan settings [--cli]` | Terminal UI for startup plugins, agent/image selection, container and tmux settings, with review/save and a workspace-manager entry. `--cli` retains the sequential wizard. |
 | `orcan sandbox pull [--dry-run] [--root /absolute/path] [--exclude PATTERN] [--timeout SECONDS] [--json]` | Recursively discover parent Git checkouts and pull their current upstream with `--ff-only`, without rebase, autostash or submodule recursion. Skip dirty parents, worktrees, bare repos, detached HEAD, ongoing Git operations and missing upstreams. Continue after errors; return 1 if any repository fails. Dry-run does not fetch or change refs. |
@@ -128,34 +128,12 @@ The host command needs an updated CLI; the container helper needs a rebuilt
 image. Updated generated instructions reach existing workspaces on reconcile
 (for example, `orcan sync`). Existing briefs are preserved.
 
-## Ritual
+## Apply configuration changes
 
-```bash
-orcan init
-orcan settings        # select agents and plugins
-orcan sync            # use your ownership exclusions
-orcan build           # when preparing/changing image contents
-orcan up --plan       # optional read-only preview
-orcan up              # local — orcan enter on the same machine
-# remote browser: orcan up --web-terminal
-```
-
-After config edits:
-
-```bash
-# edit ~/.config/orcan/orcan.config.json
-orcan sync            # saved ownership exclusions apply
-orcan build           # only if image inputs changed
-orcan up --plan
-orcan up
-```
-
-`orcan sync` prepares runtime JSON and mounts, reconciles workspace metadata,
-and performs ownership repair subject to saved exclusions. Keep using
-`--no-chown PATTERN` / `--chown-exclude PATH` when setting those exclusions;
-they are saved in JSON for later explicit synchronizations. Correctly owned files
-are scanned but do not receive another `chown`; exclusions are checked before
-metadata inspection and symlink targets are not followed.
+For a fresh setup, follow [First session](../getting-started/quickstart.md).
+For changes to an existing setup, see [Configuration](../getting-started/configuration.md).
+`orcan sync` prepares runtime JSON and mounts, updates workspace metadata
+and repairs ownership according to the saved exclusions.
 
 `sync` reports runtime-file preparation, host workspace reconciliation and live
 reconciliation separately. A failed host/live reconcile returns nonzero and shows

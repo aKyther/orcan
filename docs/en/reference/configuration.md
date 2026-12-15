@@ -12,7 +12,7 @@ Machine-readable draft: [`orcan.config.schema.json`](https://github.com/aKyther/
 | `workspaces` | yes | List of workspace objects; may be empty while preparing a container |
 | `image` | no | Docker image used for builds and startup |
 | `projects_root` | no | Absolute shared source catalog; default is the data root sandbox |
-| `data_root` | no | Absolute host directory for persistent agent data; default `~/.config/orcan` |
+| `data_root` | no | Absolute host directory for persistent data. New installations default to `~/.orcan`. |
 | `timezone` | no | Container timezone; default `UTC` |
 | `registry` | no | Image registry `host`, `repository`, optional `tag` |
 | `plugins` | no | Grouped startup activation and settings; see [Startup plugins](../guides/plugins.md) |
@@ -75,13 +75,13 @@ See [Startup plugins](../guides/plugins.md) and
 
 ## Persistent ownership exclusions
 
-`orcan sync --no-chown 'external*'` saves name patterns in
-`ownership.excluded_names`. `--chown-exclude /absolute/path` saves lexical paths
-in `ownership.excluded_paths`. Both flags are also accepted by `orcan init` and
-forwarded to its automatic sync. Repeated calls merge and deduplicate exclusions.
-Every ownership update reloads these rules, so adding a project does not bypass
-an existing exclusion. Directories are pruned before their type is inspected;
-symlink targets are not followed. Edit the arrays to remove an exclusion.
+Use the ownership flags with `orcan sync` after saving your configuration.
+`--no-chown 'external*'` skips directories and their contents when their names
+match the case-sensitive pattern. The pattern cannot contain a slash.
+`--chown-exclude /absolute/path` skips a path and its contents, such as a
+mounted drive. Repeat either flag to save multiple exclusions. Orcan reuses
+them on later syncs and checks them before inspecting files. It does not follow
+symlinks during ownership repair.
 
 ```json
 {
@@ -92,10 +92,9 @@ symlink targets are not followed. Edit the arrays to remove an exclusion.
 }
 ```
 
-Invalid ownership configuration stops sync before runtime files are generated or
-data ownership is changed. Flags require an existing configuration; first-time
-setup runs `orcan init /absolute/project`, then `orcan sync --no-chown 'external*'`. Init never runs sync or changes data ownership. Saved policies
-apply to all workspaces using that configuration. They affect ownership only.
+An invalid exclusion stops sync before file preparation or ownership
+changes. Edit the arrays to remove an exclusion. The rules apply to all
+workspaces in this configuration and affect file ownership only.
 
 Host settings are resolved from JSON at command time. `resources.nofile` and
 `resources.nproc` set process limits (integers >= 1024, default 65536).

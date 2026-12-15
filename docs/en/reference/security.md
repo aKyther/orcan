@@ -89,10 +89,11 @@ review each task before approving it.
 
 ## Data on the host
 
-Logins and caches live under `$ORCAN_DATA` (default `~/.config/orcan`). Treat
-that directory as sensitive.
+The [Orcan data folder](../getting-started/configuration.md#configuration-and-data-directories)
+holds logins and caches. Treat it as sensitive.
 
-`orcan uninstall --purge-data` deletes it after confirmation.
+See [Uninstall](../guides/workflows.md#uninstall) for what `--purge-data` removes
+and which project paths it protects.
 
 ## Browser terminal
 

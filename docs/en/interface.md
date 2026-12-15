@@ -1,22 +1,17 @@
 ---
-description: orcan CLI on the host, container CLIs, and orcan.config.json — Orcan has no REST API.
+description: Orcan's command-line tools, saved configuration and local pane API.
 ---
 
 # Host and container interface
 
-This is the **contract** surface after you know the mental model: `orcan` on the host, CLIs in the container, JSON config. Orcan has **no HTTP / REST API**.
+Use `orcan` in your computer's terminal to configure and start Orcan.
+Inside Orcan, the selected assistant and workspace helpers run in their own
+terminal. Saved settings live in `orcan.config.json`.
 
-The supported public interfaces are:
+## Host commands
 
-1. **`orcan` CLI** — configure, build, run, diagnose (see [CLI reference](reference/cli.md))
-2. **Container CLIs** — `agent`, `claude`, and `orcan-*` helpers
-3. **Config file** — `orcan.config.json` (validated by host scripts; see JSON Schema below)
-
-## Host (`orcan`)
-
-High-signal commands:
-
-User ritual: `orcan init` → `orcan sync` → `orcan build --agent codex` → `orcan up` (local; add `--web-terminal` for browser). After config edits: `orcan sync` then `orcan up` — rebuild only when the image changed.
+For the setup steps, see [First session](getting-started/quickstart.md).
+For command options, see the [CLI reference](reference/cli.md).
 
 ## Maintainer Make
 
@@ -28,6 +23,7 @@ The git checkout also ships a **Makefile** for docs, tests, and release — not 
 | --- | --- |
 | `agent` / `ag` | Cursor CLI (when selected at build time) |
 | `claude` / `cc` | Claude Code |
+| `codex`, `gemini`, `copilot` | Other assistants when included in the image |
 | `orcan-workspaces` | List workspaces |
 | `orcan-supervisord` / `orcan-supervisor-status` | Container process supervisor + status helper |
 | `orcan-init-projects` | Optional: seed project templates (advanced) |
@@ -35,6 +31,11 @@ The git checkout also ships a **Makefile** for docs, tests, and release — not 
 | `orcan-ai-statusline` | Optional AI usage in tmux status |
 
 Interactive enter path: [Workflows — local terminal](guides/workflows.md#local-terminal).
+
+## Pane API
+
+The [optional Codex worker](guides/workflows.md#headless-codex-through-the-pane-api)
+accepts requests through the pane API's local Unix socket.
 
 ## Config surface
 
