@@ -5,7 +5,7 @@ Persistent configuration lives in `orcan.config.json`. Orcan does not read or wr
 Compose's automatic dotenv loading is disabled. Workspace manifests describe the
 resolved context for agents and tools.
 
-For field names and migration, see [Configuration](../getting-started/configuration.md#upgrade-from-dotenv-configuration).
+See [Configuration reference](configuration.md) for the corresponding JSON fields.
 
 ## Host locations and authentication
 
@@ -49,3 +49,35 @@ receives `GITLAB_HOST` and `GITLAB_TOKEN`; alternative token variables and
 `CI_JOB_TOKEN` are cleared, and `GLAB_ENABLE_CI_AUTOLOGIN` is disabled for this
 access mode. `ORCAN_GITLAB_TOKEN` is internal and temporary, not persisted.
 See [GitLab access](cli.md#gitlab-access).
+
+## Upgrade from dotenv configuration
+
+Orcan no longer reads, writes or sources `.env`. Compose receives validated settings
+in its process environment and is explicitly prevented from loading `.env` itself.
+Existing `.env` files remain untouched; move non-secret custom settings into JSON
+before recreating a container. Keep credentials out of JSON and manifests.
+
+| Previous dotenv setting | JSON field |
+| --- | --- |
+| `CPUS`, `MEMORY`, `SHM_SIZE`, `TMPFS_SIZE` | `resources.cpus`, `resources.memory`, `resources.shm_size`, `resources.tmpfs_size` |
+| `TTYD_HOST_PORT`, `TTYD_BIND`, `TTYD_FONT_SIZE` | `plugins.ttyd.host_port`, `plugins.ttyd.bind`, `plugins.ttyd.font_size` |
+| Other `TTYD_*` display settings | Corresponding lowercase key under `plugins.ttyd` |
+| `ORCAN_EXECUTOR_WORKERS`, `ORCAN_EXECUTOR_MAX_RUNNING` | `plugins.redis.workers`, `plugins.redis.max_running` |
+| Other executor queue and timeout settings | Corresponding key under `plugins.redis` |
+| `ORCAN_DATA`, `ORCAN_PROJECTS_ROOT` | `data_root`, `projects_root` |
+| `IMAGE_LOCAL` | `image` |
+| `IMAGE_REGISTRY`, `IMAGE_REPOSITORY`, `IMAGE_TAG` | `registry.host`, `registry.repository`, `registry.tag` |
+| `TZ` | `timezone` |
+| `ULIMIT_NOFILE`, `ULIMIT_NPROC` | `resources.nofile`, `resources.nproc` |
+| `ORCAN_EXECUTOR_PORT` | `plugins.redis.port` |
+
+Host UID, GID, socket group and Git identity are detected at command time.
+`ORCAN_HOME`, `ORCAN_CONFIG_FILE` and named-instance CLI flags still locate the
+configuration. `ORCAN_DATA` and `ORCAN_PROJECTS_ROOT` remain fallback locations
+when the matching JSON field is absent. Other persistent settings come from JSON.
+Authentication can use host CLI logins or temporary process variables, including
+`TTYD_CREDENTIAL`; it is never copied into a generated configuration file.
+
+Run `orcan sync`, finish active executor jobs, then recreate with your access flags.
+The old shell-format launch record is not imported: use explicit flags for the first
+start after this upgrade. Later `up --resume` uses `mounts/last-up.json`.

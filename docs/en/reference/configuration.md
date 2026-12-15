@@ -98,4 +98,4 @@ workspaces in this configuration and affect file ownership only.
 
 Host settings are resolved from JSON at command time. `resources.nofile` and
 `resources.nproc` set process limits (integers >= 1024, default 65536).
-Legacy `.env` files are ignored; see [migration](../getting-started/configuration.md#upgrade-from-dotenv-configuration).
+Legacy `.env` files are ignored; see [migration](environment.md#upgrade-from-dotenv-configuration).
