@@ -501,14 +501,14 @@ instance; Redis server counters are cumulative since its restart. Queue median/p
 use completed jobs in the selected time window. Oldest queued age and interrupted
 candidates describe the current instance, not a historical window.
 
-`executor.redis_memory_mb` accepts 32..4096 MiB (default 128) and changes the Redis
+`plugins.redis.redis_memory_mb` accepts 32..4096 MiB (default 128) and changes the Redis
 process's maxmemory budget after recreation. The noeviction policy remains: a full
 broker can reject new writes, rather than silently evict task keys. This is a Redis
 budget, not a whole-container reservation. Memory pressure is reported from 85%.
 AOF stays enabled with fsync every second; this does not guarantee zero data loss
 on host failure. Back up persistent state if needed.
 
-`executor.visibility_timeout_seconds` accepts 22200..86400 seconds (default 86400).
+`plugins.redis.visibility_timeout_seconds` accepts 22200..86400 seconds (default 86400).
 The lower bound leaves a margin above the maximum six-hour task deadline. A long
 visibility timeout may delay broker redelivery after a crash. Explicit recovery
 can be used without waiting for it, but only after verifying execution stopped.
@@ -557,11 +557,8 @@ time. A table exposes the same values. Time buckets use completion timestamps;
 lines connect buckets that contain completed jobs. Profile/repository/queue usage
 shows which procedures used the executor.
 
-The result-plus-details comparison is a baseline against reading all logs, not a
-measurement of actual model input. Notification bytes are separate to avoid
-counting a delivered result twice. A negative difference is shown honestly.
-Task duration is not developer time saved. Token figures remain a bytes/4 estimate;
-actual model tokens, cached input and billing costs are unavailable.
+See [What the measurements mean](#measure-the-benefit-without-inventing-model-usage)
+for how log sizes, timings and notification counts are calculated.
 
 Child CPU counters cover OS-accounted waited-for child processes during the job,
 including tools that exit and are reaped. They exclude still-running JVM daemons,
@@ -745,8 +742,9 @@ of failed tests. Redis Streams carry queued, running, procedure-step and complet
 events. The dashboard consumes them through blocking reads and SSE; the agent
 listener emits only completed results. No periodic model/status polling is needed.
 
-The default retention is **3600 seconds after completion**. Set
-`ORCAN_EXECUTOR_RETENTION_SECONDS` at `orcan up` to a value from 60 to 86400.
+By default, detailed results stay available for **one hour after completion**.
+Change **Retention seconds** under **Redis / background executor** in
+`orcan settings` to use a value from 60 to 86400.
 Stream entries are age-trimmed and capped at 10000; an inactive stream expires.
 Under high volume, a stream cursor can fall behind the retained history before
 an hour. Completed reports, logs and pinned refs are cleaned locally
@@ -776,29 +774,10 @@ push, deployment, remote execution or automatic AI invocation is added.
 
 ## Check whether the flow helps
 
-The dashboard measures usage and data reduction globally and for each retained job:
-queue time, execution time, procedure scope, full-log bytes/lines, and completion
-JSON bytes/lines. Sizes use UTF-8 and count the final model-facing JSON line, excluding the Redis
-stream cursor added by the listener. Dashboard metrics stay in Redis/local state
-and are stripped from agent completion messages. Counts and reduction
-are exact for those artifacts. This is a comparison against sending the full log,
-not proof that a particular agent would otherwise have read that entire log.
-It does not include total transport traffic or separately requested diagnostic chunks.
-
-Reduction can be negative for a small quiet check. The UI preserves that result.
-Estimated avoided tokens use a simple four-bytes-per-token heuristic. They are not
-billed tokens or a measured model CPU/GPU saving. Executor CPU measures only the
-Python worker's user/system CPU during the job, excluding build subprocesses and
-models. The log scan is chunked; full failure traces remain in saved XML.
-Statistics cover the current retention window, not a permanent usage ledger.
-
-Use short background checks when the exact snapshot, compact result or isolation
-helps. Use longer procedures to avoid tying up an agent turn while a build runs.
-Combine related checks in a profile when they share a snapshot. Selected pytest
-node IDs, Java methods or Scala suites keep scope small; broader suites remain an
-explicit choice. Even without a byte saving, a separate process and worktree can
-be useful. Background execution itself does not promise faster test execution.
-
+Compare the same check and commit, with the same test scope. Use the dashboard
+to compare queue time, run time, full log size and how much extra detail you
+needed to read. See [What the measurements mean](#measure-the-benefit-without-inventing-model-usage)
+for the scope of each metric.
 
 ## Executor stress and resilience checks
 
@@ -857,9 +836,8 @@ by status. This separates successful-output suppression from failure compaction.
 These measurements exclude model CPU/GPU and do not claim measured token savings.
 
 The default admission limit is **100 queued plus running jobs**, enforced atomically
-across producers. Set `ORCAN_EXECUTOR_MAX_PENDING=50` before starting Orcan to change
-it (range 1..10000). Queue saturation rejects new work with a short actionable error;
-it never drops an existing task. Each worker has prefetch one and executes one task
+across producers. Change **Max pending** in the executor settings to set a
+limit from 1 to 10000. A full queue rejects the new job and keeps existing jobs. Each worker has prefetch one and executes one task
 at a time. Avoid raising parallelism blindly on memory-constrained JVM workloads.
 
 ### Separate lightweight and heavyweight queues
@@ -867,11 +845,11 @@ at a time. Avoid raising parallelism blindly on memory-constrained JVM workloads
 A procedure can declare `"lane": "light"` or `"lane": "heavy"`; omitted means
 `"default"`. With split lanes enabled, routing reads the procedure frozen at submission, not later config edits.
 In shared-queue mode, lane labels do not create separate queues.
-Keep `workers` at 1 when using split lanes; combining a shared pool with split lanes
-is rejected. Set `ORCAN_EXECUTOR_SPLIT_LANES=1` when starting Orcan to supervise one additional
-worker for each lane. This starts three workers, one per lane; the global max_running cap (default 3) limits simultaneous checks,
-and keeps lightweight checks out of a queue occupied by JVM work. It does not impose
-CPU or memory quotas. The shared pool is the simpler choice when all jobs should use the same queue.
+Keep `workers` at 1 when using split lanes. Turn on **Split lanes** in the
+executor settings to start one worker per lane. The global `max_running` cap
+(default 3) limits simultaneous checks, while separate queues let a lightweight
+check start even if a JVM build is queued in the heavy lane. CPU and memory
+limits still apply to the whole container.
 
 For isolated development, foreground `orcan-executor worker --slot 2` serves a second shared-queue slot.
 Use `orcan-executor worker --lane light` or
