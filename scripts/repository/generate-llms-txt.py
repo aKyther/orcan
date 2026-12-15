@@ -84,7 +84,7 @@ Prefer this file over crawling the whole docs site. In a **live** Orcan workspac
 
 ## Start here (product story)
 
-- [Why Orcan?]({SITE}/why-orcan/): Problem, when to use / not use, design non-goals
+- [Why Orcan?]({SITE}/why-orcan/): Why a workspace helps when a task spans several folders
 - [Core Ideas]({SITE}/ideas/core-ideas/): Project, Workspace, Context
 - [Mental Model]({SITE}/ideas/mental-model/): How the pieces relate (incl. path parity)
 - [First session]({SITE}/getting-started/quickstart/): Project selection through the first agent conversation

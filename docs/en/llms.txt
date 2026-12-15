@@ -63,7 +63,7 @@ Prefer this file over crawling the whole docs site. In a **live** Orcan workspac
 
 ## Start here (product story)
 
-- [Why Orcan?](https://akyther.github.io/orcan/latest/why-orcan/): Problem, when to use / not use, design non-goals
+- [Why Orcan?](https://akyther.github.io/orcan/latest/why-orcan/): Why a workspace helps when a task spans several folders
 - [Core Ideas](https://akyther.github.io/orcan/latest/ideas/core-ideas/): Project, Workspace, Context
 - [Mental Model](https://akyther.github.io/orcan/latest/ideas/mental-model/): How the pieces relate (incl. path parity)
 - [First session](https://akyther.github.io/orcan/latest/getting-started/quickstart/): Project selection through the first agent conversation

@@ -1,107 +1,74 @@
 ---
-description: Short answers about Orcan — models, images, update, uninstall, bugs, and contributing.
+description: Answers about AI accounts, everyday use, updates and uninstalling Orcan.
 ---
 
 # FAQ
 
-Short answers to common Orcan questions.
-
-## What is Orcan?
-
-Orcan is a **work-context orchestrator**. It runs Cursor CLI (`agent`) and Claude Code (`claude`) in Docker with workspaces (named sets of projects) and path-parity mounts. Enter locally with `orcan enter`, or optionally use a browser terminal (`orcan up --web-terminal`).
-
-Start with [Installation](getting-started/installation.md) and
-[Your first session](getting-started/quickstart.md). For returning tomorrow, see
-[Daily use](guides/daily-use.md).
-
 ## Does Orcan choose AI models?
 
-**No.** Models stay with each CLI / account. Orcan does not pin or route models.
+Choose a model in your assistant's own settings. The assistant provider handles
+your account, sign-in and billing.
+
+## Which agents can I use?
+
+See [Your first session](getting-started/quickstart.md#3-prepare-your-agent)
+for the first-time choices and [Image profiles](guides/image-profiles.md) for all
+supported clients. Run `orcan status` to see which clients you installed.
+
+## Can I work in my usual terminal?
+
+Yes. Use the [local terminal](guides/workflows.md#local-terminal) on the computer
+running Orcan. You can also set up [browser access](guides/plugins.md).
+
+## Why does the browser say “reconnecting”?
+
+If your connection drops, the browser tries to reconnect. Your terminal and
+assistant keep running as long as Orcan is still running on your computer.
+If the browser cannot reopen the terminal, it returns to the workspace picker.
 
 ## How do I switch projects?
 
-Use **F4** for an existing workspace. To connect another project, follow
-[Daily use — switch projects](guides/daily-use.md#switch-workspaces-or-open-another-project).
+Follow [Switch workspaces or open another project](guides/daily-use.md#switch-workspaces-or-open-another-project).
 
-## Why does `orcan up` ignore my config edits?
+## Why haven't my settings taken effect?
 
-`orcan up` does not run `orcan sync`. Always apply config first.
+Run `orcan sync` after saving changes. See the [Configuration guide](getting-started/configuration.md)
+for how to apply settings.
 
-## Can I customize aliases / tmux / vim?
+## Will I stay signed in after restarting Orcan?
 
-**Yes.** Put overlays in `~/.config/orcan/dotfiles` (or the configured dotfiles root). Image defaults stay; your files are bind-mounted. See [User dotfiles](guides/dotfiles.md). For the shared Warm Graphite / Amber terminal look (tmux, starship, lazygit, …): [Terminal UI](guides/terminal-ui.md).
+Orcan saves agent logins between restarts. See [where Orcan keeps your
+files](getting-started/configuration.md#configuration-and-data-directories) for login and cache locations.
 
-## Must I use the browser (ttyd)?
+## Can I send my changes to a Git remote?
 
-**No.** ttyd is great for remote / phone. Locally use `orcan enter` (or `orcan go-in`) to open a workspace in tmux. Use `orcan enter --launcher` to open Cockpit. See [Workflows — local terminal](guides/workflows.md#local-terminal).
+See [Git access](guides/workflows.md#scenario-git-pushpull-from-inside-the-container)
+for the SSH setup.
 
-## Why does ttyd say “reconnecting” on mobile / in the car?
+## Can I customize my terminal?
 
-WebSocket drops on cellular handoffs are normal. **tmux sessions and agents keep running** — only the browser client reconnects.
-
-After reconnect, the launcher retries the last workspace while its list is becoming ready. If the embedded terminal does not answer, it returns to the workspace picker instead of staying on a loading screen. Ping interval defaults to 20s (`TTYD_PING_INTERVAL` / `ttyd.ping_interval`).
-
-## Can I commit and push from inside the container?
-
-**Commit author:** host `user.name` / `user.email` provide container Git defaults after sync and container creation. Repository settings can override them.
-
-For SSH push/pull setup, see [Git access](guides/workflows.md#scenario-git-pushpull-from-inside-the-container).
-For optional separate working copies, see [Worktrees](concepts/workspaces.md#git-worktrees).
-
-## Which agents are installed?
-
-Choose an agent when preparing Orcan. Follow the choices in
-[Your first session](getting-started/quickstart.md#3-prepare-your-agent).
-For several agents or extra tools, see [Image profiles](guides/image-profiles.md).
-Run `orcan status` to inspect the installed selection.
+See [User dotfiles](guides/dotfiles.md) for personal shell and editor settings
+and [Daily use](guides/daily-use.md#adjust-tmux) for terminal windows and history.
 
 ## Is there a published Docker image?
 
-**Not from CI.** A registry image is portable only when its manifest enables every supported client. `orcan publish` refuses partial images.
-
-## Where is my login / cache data?
-
-Under `$ORCAN_DATA` (default `~/.config/orcan`):
-
-| Host path | What |
-| --- | --- |
-| `claude/` | Claude Code config + OAuth (`.credentials.json`, settings). `CLAUDE_CONFIG_DIR` points here so login survives restarts |
-| `cursor/` | Cursor CLI home |
-| `codex/` | Codex CLI home |
-| `cache/` | All tool caches under container `~/.cache` (npm, pnpm, cargo, go, uv, …) |
-| `history/` | Shell history (`HISTFILE`) |
-| `dotfiles/` | Personal shell/tmux/vim overlays |
-
-After `orcan build --agent codex --force` / restart, you should **not** need to `/login` again unless you wiped `$ORCAN_DATA` or never completed login while the volume was mounted.
-
-## Can I turn off tmux?
-
-Not as a supported switch. The launcher starts tmux. Use multiple tmux windows/panes instead.
+Orcan's automated builds do not publish an image. Follow [Your first session](getting-started/quickstart.md#3-prepare-your-agent) to prepare the tools on your computer.
+For manual publishing, see the [CLI reference](reference/cli.md).
 
 ## How do I update?
 
-See [Upgrade / downgrade Orcan](guides/workflows.md#upgrade-downgrade-orcan)
-for the update procedure and when to rebuild your environment.
+Follow [Upgrade or downgrade Orcan](guides/workflows.md#upgrade-downgrade-orcan).
 
 ## How do I uninstall? { #uninstall }
 
 See [Uninstall](guides/workflows.md#uninstall) for removal options and which data
-each option preserves. Read that section before choosing to remove saved data.
+each option preserves.
 
 ## How do I report a bug?
 
 Follow [Ask for help](guides/troubleshooting.md#ask-for-help) for what to include
 in an Orcan issue.
 
-## How do I contribute / add code?
+## How do I contribute?
 
-1. Read [Contributing](https://github.com/aKyther/orcan/blob/main/CONTRIBUTING.md).
-2. Follow [Development overview](development/overview.md).
-3. Open a PR against `main`.
-
-## See also
-
-- [Quick start](getting-started/quickstart.md)
-- [Troubleshooting](guides/troubleshooting.md)
-- [Configuration](getting-started/configuration.md)
-- [GitHub Issues](https://github.com/aKyther/orcan/issues)
+See the [Development overview](development/overview.md).

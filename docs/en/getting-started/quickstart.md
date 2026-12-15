@@ -38,21 +38,18 @@ orcan init --cli
 The `--cli` option asks questions one at a time. Without it, `orcan init` opens
 a keyboard-controlled folder picker. This guide uses the questions.
 
-Follow the prompts to name a workspace, enter the project folder path, and give
-the project a short name.
-Use simple names such as `my-app` (letters, numbers, hyphens or underscores,
-starting with a letter or number). The project name is the folder label you
-will see inside Orcan. Enter the
-full folder path, for example `/home/alex/projects/my-app`. Replace this example
-with your own path; keep quotes around paths containing spaces when using shell
-commands. A folder's Properties or your file manager can help you find its path.
+1. Give your workspace a short name, such as `my-workspace`.
+2. Enter the full path to your project folder. Use your own path in place of
+   `/home/alex/projects/my-app`. Your file manager can help you find it.
+3. Give the project a short name, such as `my-app`. This is the folder name
+   you will see inside Orcan.
+4. If asked, choose **Worktree** to work on a separate Git branch in another
+   folder, or **Mount as-is** to work in the folder you selected.
+5. Choose **No** when asked to add another project or workspace. Confirm to
+   save your choices.
 
-For a Git project, the default **Worktree** option creates a separate checkout
-with a suggested branch name. Choose **Mount as-is** if you prefer the existing
-checkout. Choose **No** when asked to add
-another project or workspace, then confirm saving your choices.
-
-**Expected result:** Orcan saves your choices. This step does not start anything.
+Use letters, numbers, hyphens or underscores for names. Start each name with
+a letter or number.
 
 If you want to start without a project, use `orcan init --scratch` in place of
 the workspace setup above. Continue with the same steps below. The first
@@ -146,18 +143,10 @@ Start with a small request, such as:
 
 ## Finish and come back later
 
-Use Cockpit's **Exit** button to return to your host terminal. This leaves the
-container and terminal sessions running. Stopping the container ends its running
-processes; it does not delete your project files.
+Press **Ctrl+Space**, then **d**, to return to your computer's terminal. If you
+opened Cockpit, choose **Exit**. Your assistant can keep running in Orcan.
 
-See [Daily use](../guides/daily-use.md) for returning tomorrow, stopping Orcan,
-and switching projects.
-
-## Git inside the container
-
-If you only need to open your project and talk to an agent, the steps above are
-enough. To send or receive Git changes over SSH, host SSH access is an additional
-choice: see [Git access](../guides/workflows.md#scenario-git-pushpull-from-inside-the-container).
+See [Daily use](../guides/daily-use.md) to return, switch projects or stop Orcan.
 
 ## Common problems
 
