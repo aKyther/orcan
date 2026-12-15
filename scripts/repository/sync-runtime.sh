@@ -74,11 +74,6 @@ ownership_config="${CONFIG:-${ORCAN_HOME}/orcan.config.json}"
     "${ORCAN_ROOT}/scripts/repository/data-ownership.py" \
     --config "${ownership_config}" --check-only "${ownership_args[@]}"
 
-# Resolve JSON paths before generating mounts; the same resolver serves the CLI.
-exports="$("${ORCAN_ROOT}/scripts/repository/python.sh" "${ORCAN_ROOT}/scripts/repository/runtime-settings.py" --home "${ORCAN_HOME}" --config "${CONFIG}")"
-eval "${exports}"
-mkdir -p "${ORCAN_PROJECTS_ROOT}"
-
 apply_args=(
     --root "${ORCAN_HOME}"
     --project-dir "${REQUESTED_PROJECT_DIR}"

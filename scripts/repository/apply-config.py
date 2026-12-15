@@ -21,7 +21,7 @@ sys.path.insert(
 )
 from config_io import config_write_lock, die, discover_config, dump_config
 from config_io import load_config as load_user_config
-from host_config import host_environment
+from host_config import HOST_PATH_FIELDS, host_environment
 from host_config import resolve_settings as _resolved_runtime_settings
 from orcan.identity import validate_identity
 from orcan.review_settings import resolve_review
@@ -592,13 +592,8 @@ def main() -> None:
     args = parser.parse_args()
 
     root = Path(args.root or Path.cwd()).resolve()
-    runtime_dir = Path(os.environ.get("ORCAN_RUNTIME_DIR") or root / "mounts")
-    workspaces_dir = workspace_metadata_root(root)
-    runtime_path = runtime_dir / "runtime-config.json"
-    compose_path = runtime_dir / "compose-projects.generated.yml"
-    manifest_path = workspaces_dir / "index.json"
-
     if args.export_workspace is not None:
+        runtime_path = Path(os.environ.get("ORCAN_RUNTIME_DIR") or root / "mounts") / "runtime-config.json"
         if not runtime_path.is_file():
             die("runtime config not found; run orcan sync before exporting")
         runtime = json.loads(runtime_path.read_text(encoding="utf-8"))
@@ -620,17 +615,32 @@ def main() -> None:
     if config_path is None:
         config_path = discover_config(root)
 
-    if config_path and config_path.is_file():
-        config = load_config(config_path)
+    if config_path and not config_path.is_file():
+        config_path = None
+    config = load_config(config_path) if config_path else {}
+    host = None
+    if args.ensure_ownership_default:
+        # Sync needs the resolved roots to generate its artifacts, but not a
+        # second host settings process before this one.
+        host = host_environment(config, root)
+        os.environ.update({name: host[name] for name in HOST_PATH_FIELDS.values()})
+        Path(host["ORCAN_PROJECTS_ROOT"]).mkdir(parents=True, exist_ok=True)
+
+    runtime_dir = Path(os.environ.get("ORCAN_RUNTIME_DIR") or root / "mounts")
+    workspaces_dir = workspace_metadata_root(root)
+    runtime_path = runtime_dir / "runtime-config.json"
+    compose_path = runtime_dir / "compose-projects.generated.yml"
+    manifest_path = workspaces_dir / "index.json"
+
+    if config_path:
         built = build_from_config(config, root)
         print(f"Applied config: {config_path}")
     else:
-        config = {}
         project_dir = args.project_dir or os.environ.get("PROJECT_DIR") or str(root)
         built = synthesize_from_env(project_dir, root)
         print("No CONFIG file; synthesized single-repo workspace from PROJECT_DIR")
-
-    host = host_environment(config, root, built["runtime"])
+    if host is None:
+        host = host_environment(config, root, built["runtime"])
 
     try:
         profiles = custom_profiles(root / "roles")
@@ -666,7 +676,11 @@ def main() -> None:
         else None
     )
     lock = nullcontext()
-    if ownership_config is not None:
+    ownership = config.get("ownership")
+    expected_config = None
+    if ownership_config is not None and (
+        not isinstance(ownership, dict) or "excluded_paths" not in ownership
+    ):
         # Persist only after validation, before publishing files checked against
         # the authored configuration's mtime by setup and startup preflight.
         status = subprocess.run(
@@ -678,15 +692,22 @@ def main() -> None:
         ).returncode
         if status:
             raise SystemExit(status)
+        expected_config = {
+            **config,
+            "ownership": {**(ownership or {}), "excluded_paths": ["$ORCAN_PROJECTS_ROOT"]},
+        }
+    if ownership_config is not None:
         lock = config_write_lock(ownership_config.resolve())
     with lock:
         if ownership_config is not None:
             current_config = load_config(ownership_config)
-            # Ownership policy has no effect on the generated runtime or mounts.
-            original_inputs = {key: value for key, value in config.items() if key != "ownership"}
-            current_inputs = {key: value for key, value in current_config.items() if key != "ownership"}
-            if original_inputs != current_inputs:
-                die("configuration changed during sync; run orcan sync again")
+            # The default may be left in memory when the JSON is read-only.
+            if current_config.revision != config.revision:
+                # JSON distinguishes booleans from numbers, unlike dict equality.
+                if expected_config is None or json.dumps(
+                    current_config, sort_keys=True
+                ) != json.dumps(expected_config, sort_keys=True):
+                    die("configuration changed during sync; run orcan sync again")
         prune_stale_workspace_metas(root, active_names)
         runtime_path.write_text(
             json.dumps(built["runtime"], indent=2) + "\n", encoding="utf-8"

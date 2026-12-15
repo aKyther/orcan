@@ -34,7 +34,7 @@ orcan_require_docker(){ return "${DOCKER_MISSING:-0}"; }
 orcan_config_path(){ return 1; }
 orcan_load_config(){ :; }
 orcan_container_name(){ printf fixture; }
-orcan_image_agents_manifest(){ printf '{}'; }
+orcan_image_context_agents(){ printf '{}'; }
 orcan_host_python(){
  case "$1" in
   */reconcile-host.py) printf 'host fixture diagnostic\n'; return "${HOST_CODE:-0}";;
@@ -176,10 +176,68 @@ def test_manifest_probe_forbids_implicit_pulls(tmp_path):
 
 
 def test_missing_image_metadata_is_visible_without_blocking_host_preparation(shell):
-    result = shell("orcan_image_agents_manifest(){ :; }; orcan_cmd_sync", RUNNING="0")
+    result = shell("orcan_image_context_agents(){ :; }; orcan_cmd_sync", RUNNING="0")
     assert result.returncode == 0, result.stderr
     assert "installed clients were not confirmed" in result.stdout
     assert "host workspace reconcile complete" in result.stdout
+
+
+@pytest.mark.parametrize(
+    "labels,expected_run",
+    [
+        (
+            {"cursor": "0", "claude": "0", "codex": "1", "gemini": "0", "copilot": "0"},
+            False,
+        ),
+        ({"codex": "1"}, True),
+        ({}, True),
+        (None, True),
+    ],
+)
+def test_sync_image_metadata_uses_labels_and_falls_back_for_old_images(
+    tmp_path, labels, expected_run
+):
+    import json
+
+    calls = tmp_path / "docker-calls"
+    result = subprocess.run(
+        [
+            "bash",
+            "-c",
+            """
+source cli/lib/image.sh
+orcan_host_python(){ python3 "$@"; }
+docker(){
+    printf '%s\n' "$*" >>"$CALLS"
+    case "$1" in
+        image) [[ -n "$LABELS" ]] && printf '%s\n' "$LABELS" ;;
+        run) printf '%s\n' '{"agents":{"codex":true}}' ;;
+    esac
+}
+orcan_image_context_agents fixture:local
+""",
+        ],
+        cwd=ROOT,
+        env={
+            **os.environ,
+            "ORCAN_SCRIPTS": str(ROOT / "scripts/repository"),
+            "CALLS": str(calls),
+            "LABELS": json.dumps({f"io.orcan.agent.{key}": value for key, value in labels.items()})
+            if labels is not None else "",
+        },
+        capture_output=True,
+        text=True,
+        timeout=5,
+        check=True,
+    )
+    commands = calls.read_text().splitlines()
+    assert commands[0].startswith("image inspect --format ")
+    assert commands[1:] == (
+        ["run --pull=never --rm --entrypoint cat fixture:local /etc/orcan/agents.json"]
+        if expected_run
+        else []
+    )
+    assert json.loads(result.stdout)["agents"]["codex"] is True
 
 
 @pytest.mark.parametrize(

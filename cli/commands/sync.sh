@@ -77,7 +77,7 @@ orcan_sync_reconcile_host() {
     orcan_info "reconciling workspace meta on host"
     local host_out manifest
     orcan_load_config || return
-    manifest="$(orcan_image_agents_manifest "${IMAGE_LOCAL:-orcan:latest}")"
+    manifest="$(orcan_image_context_agents "${IMAGE_LOCAL:-orcan:latest}")"
     if [[ -z "${manifest}" ]]; then
         orcan_info "local image agent metadata unavailable — installed clients were not confirmed"
     fi

@@ -374,13 +374,17 @@ def test_already_owned_tree_is_scanned_without_repeated_chown(tmp_path, monkeypa
 
 
 @pytest.mark.integration
-def test_runtime_timing_includes_ownership_phase(tmp_path):
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_runtime_timing_includes_ownership_phase(tmp_path, interrupted):
     import json
 
     home = tmp_path / "home"
     home.mkdir()
     config = home / "orcan.config.json"
     config.write_text('{"workspaces": [], "ownership": {"excluded_names": ["saved*"]}}\n')
+    if interrupted:
+        (home / "mounts").mkdir()
+        (home / "mounts/runtime-config.json").write_text('{"workspaces":')
     result = subprocess.run(
         [
             "bash", str(ROOT / "scripts/repository/sync-runtime.sh"), "--timings",
@@ -408,18 +412,30 @@ def test_runtime_timing_includes_ownership_phase(tmp_path):
     }
     for filename in ("runtime-config.json", "compose-projects.generated.yml"):
         assert (home / "mounts" / filename).stat().st_mtime_ns >= config.stat().st_mtime_ns
+    assert json.loads((home / "mounts/runtime-config.json").read_text())["workspaces"] == []
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize("concurrent_edit", [None, "ownership", "enabled"])
 def test_sync_publishes_runtime_and_workspaces_before_another_config_write(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, concurrent_edit
 ):
     import fcntl
+    import json
     import sys
 
     apply = load_script("apply-config.py")
     config = tmp_path / "orcan.config.json"
-    config.write_text('{"workspaces":[],"tmux":{"history_limit":20000}}')
+    if concurrent_edit == "enabled":
+        project = tmp_path / "project"
+        project.mkdir()
+        config.write_text(json.dumps({"workspaces": [{
+            "name": "example", "enabled": False,
+            "projects": [{"name": "project", "path": str(project)}],
+        }]}))
+    else:
+        config.write_text('{"workspaces":[],"tmux":{"history_limit":20000},"ownership":{"excluded_paths":[]}}')
+    monkeypatch.setattr(os, "environ", os.environ.copy())
     monkeypatch.setenv("ORCAN_HOME", str(tmp_path))
     monkeypatch.setenv("ORCAN_DATA", str(tmp_path / "data"))
     monkeypatch.setenv("ORCAN_RUNTIME_DIR", str(tmp_path / "mounts"))
@@ -452,6 +468,23 @@ def test_sync_publishes_runtime_and_workspaces_before_another_config_write(
         return write_text(path, *args, **kwargs)
 
     monkeypatch.setattr(Path, "write_text", check_concurrent_writer)
+    if concurrent_edit:
+        lock = apply.config_write_lock
+
+        def edit_before_lock(path):
+            updated = apply.load_config(path)
+            if concurrent_edit == "ownership":
+                updated["ownership"]["excluded_paths"] = "invalid"
+            else:
+                updated["workspaces"][0]["enabled"] = 0
+            apply.dump_config(path, updated)
+            return lock(path)
+
+        monkeypatch.setattr(apply, "config_write_lock", edit_before_lock)
+        with pytest.raises(SystemExit, match="1"):
+            apply.main()
+        assert not any(path.exists() for path in generated_files)
+        return
     apply.main()
     assert checked == generated_files
     updated = apply.load_config(config)
@@ -459,6 +492,7 @@ def test_sync_publishes_runtime_and_workspaces_before_another_config_write(
     apply.dump_config(config, updated)
     result = subprocess.run(
         ["bash", str(ROOT / "scripts/repository/require-generated.sh")],
+        env=dict(os.environ),
         capture_output=True, text=True, check=False,
     )
     assert result.returncode == 1

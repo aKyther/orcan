@@ -23,16 +23,28 @@ def shell_exports(values: dict) -> str:
     return "\n".join(f"export {key}={shlex.quote(str(value))}" for key, value in values.items())
 
 
-def setup_image_agents(cfg: dict, labels: object) -> dict[str, str]:
-    from orcan.image_profile import AGENTS, resolve
+def image_agents_from_labels() -> dict[str, bool] | None:
+    from orcan.image_profile import AGENTS
 
     flags = {"0": False, "1": True, "false": False, "true": True}
+    try:
+        labels = json.load(sys.stdin)
+    except ValueError:
+        return None
     if not isinstance(labels, dict):
-        labels = {}
+        return None
     declared = {name: labels.get(f"io.orcan.agent.{name}") for name in sorted(AGENTS)}
     if any(not isinstance(value, str) or value not in flags for value in declared.values()):
+        return None
+    return {name: flags[value] for name, value in declared.items()}
+
+
+def setup_image_agents(cfg: dict, declared: dict[str, bool] | None) -> dict[str, str]:
+    from orcan.image_profile import resolve
+
+    if declared is None:
         return {"image_agents": "unknown (agent labels unavailable)", "missing_agents": ""}
-    available = {name for name, value in declared.items() if flags[value]}
+    available = {name for name, enabled in declared.items() if enabled}
     selected = set()
     try:
         selected = {agent["name"] for agent in resolve(cfg)["agents"]}
@@ -54,10 +66,17 @@ def main() -> None:
     parser.add_argument("--config", default=os.environ.get("CONFIG") or os.environ.get("ORCAN_CONFIG_FILE", ""))
     parser.add_argument("--setup-report", action="store_true")
     parser.add_argument("--setup-image-agents", action="store_true")
+    parser.add_argument("--image-agent-labels", action="store_true")
     parser.add_argument("--state-read", type=Path)
     parser.add_argument("--state-write", type=Path)
     parser.add_argument("values", nargs="*")
     args = parser.parse_args()
+    if args.image_agent_labels:
+        agents = image_agents_from_labels()
+        if agents is None:
+            raise SystemExit(1)
+        print(json.dumps({"agents": agents}))
+        return
     if args.state_read:
         values = json.loads(args.state_read.read_text())
         if isinstance(values, dict):
@@ -88,11 +107,7 @@ def main() -> None:
         raise ValueError(f"selected configuration path must be a regular JSON file: {config}")
     cfg = load_config(config) if config.exists() else {}
     if args.setup_image_agents:
-        try:
-            labels = json.load(sys.stdin)
-        except ValueError:
-            labels = None
-        print(shell_exports(setup_image_agents(cfg, labels)))
+        print(shell_exports(setup_image_agents(cfg, image_agents_from_labels())))
         return
     runtime_path = Path(host_paths(cfg, home)["ORCAN_RUNTIME_DIR"]) / "runtime-config.json"
     if args.setup_report:

@@ -37,6 +37,18 @@ orcan_image_agents_manifest() {
     docker run --pull=never --rm --entrypoint cat "${image}" /etc/orcan/agents.json 2>/dev/null || true
 }
 
+# Host context needs agent flags only. Supported images also declare them as
+# labels, allowing sync to skip starting a temporary container.
+orcan_image_context_agents() {
+    local image="$1" labels agents
+    if labels="$(docker image inspect --format '{{json .Config.Labels}}' "${image}" 2>/dev/null)" &&
+        agents="$(orcan_host_python "${ORCAN_SCRIPTS}/runtime-settings.py" --image-agent-labels <<<"${labels}")"; then
+        printf '%s\n' "${agents}"
+    else
+        orcan_image_agents_manifest "${image}"
+    fi
+}
+
 # A registry image is a portable baseline only when it contains every client.
 orcan_image_has_all_agents() {
     local image="$1" manifest
