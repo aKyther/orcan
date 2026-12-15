@@ -13,8 +13,14 @@ pytestmark = pytest.mark.integration
 
 class CommittedRepoTests(unittest.TestCase):
     @pytest.fixture(autouse=True)
-    def repository_factory(self, committed_git_repo_factory):
+    def repository_factory(self, committed_git_repo_factory, monkeypatch):
         self.repo_factory = committed_git_repo_factory
+        self.environment = monkeypatch
+
+    def isolate_workspace(self, home, data):
+        self.environment.setenv("ORCAN_HOME", str(home))
+        self.environment.setenv("ORCAN_DATA", str(data))
+        self.environment.setenv("ORCAN_PROJECTS_ROOT", str(data / "sandbox"))
 
 
 class CreateIntegrationTests(CommittedRepoTests):
@@ -108,9 +114,6 @@ class CreateIntegrationTests(CommittedRepoTests):
             self.assertEqual(wt2.branch, "free-branch")
 
     def test_managed_create_and_remove(self) -> None:
-        import os
-
-        import git_worktrees as gw
         from managed_workspace import create_managed_workspace, remove_managed_workspace
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -118,9 +121,7 @@ class CreateIntegrationTests(CommittedRepoTests):
             data = root / "orcan-data"
             home = root / "home"
             home.mkdir()
-            os.environ["ORCAN_DATA"] = str(data)
-            os.environ["ORCAN_PROJECTS_ROOT"] = str(data / "sandbox")
-            os.environ["ORCAN_HOME"] = str(home)
+            self.isolate_workspace(home, data)
 
             def init_repo(name: str) -> Path:
                 return self.repo_factory(root / name)
@@ -148,15 +149,8 @@ class CreateIntegrationTests(CommittedRepoTests):
             self.assertFalse(frontend.exists())
             cfg = __import__("json").loads(cfg_path.read_text(encoding="utf-8"))
             self.assertEqual(cfg.get("workspaces"), [])
-            # cleanup env
-            os.environ.pop("ORCAN_DATA", None)
-            os.environ.pop("ORCAN_PROJECTS_ROOT", None)
-            os.environ.pop("ORCAN_HOME", None)
-            _ = gw
 
     def test_force_replace_removes_dropped_project_worktree(self) -> None:
-        import os
-
         from managed_workspace import create_managed_workspace
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -164,61 +158,51 @@ class CreateIntegrationTests(CommittedRepoTests):
             data = root / "orcan-data"
             home = root / "home"
             home.mkdir()
-            os.environ["ORCAN_DATA"] = str(data)
-            os.environ["ORCAN_PROJECTS_ROOT"] = str(data / "sandbox")
-            os.environ["ORCAN_HOME"] = str(home)
-            try:
+            self.isolate_workspace(home, data)
+            def init_repo(name: str) -> Path:
+                return self.repo_factory(root / name)
 
-                def init_repo(name: str) -> Path:
-                    return self.repo_factory(root / name)
+            api = init_repo("api")
+            web = init_repo("web")
+            cfg_path = home / "orcan.config.json"
 
-                api = init_repo("api")
-                web = init_repo("web")
-                cfg_path = home / "orcan.config.json"
+            create_managed_workspace(
+                config_path=cfg_path,
+                workspace="feat-x",
+                branch="feat-x",
+                projects=[("backend", api), ("frontend", web)],
+            )
+            backend = data / "sandbox" / ".worktrees" / "feat-x" / "backend"
+            frontend = data / "sandbox" / ".worktrees" / "feat-x" / "frontend"
+            self.assertTrue(backend.is_dir())
+            self.assertTrue(frontend.is_dir())
 
-                create_managed_workspace(
-                    config_path=cfg_path,
-                    workspace="feat-x",
-                    branch="feat-x",
-                    projects=[("backend", api), ("frontend", web)],
+            # Replace with only "frontend" — "backend" was dropped.
+            create_managed_workspace(
+                config_path=cfg_path,
+                workspace="feat-x",
+                branch="feat-x",
+                projects=[("frontend", web)],
+                force=True,
+            )
+            self.assertFalse(
+                backend.exists(), "dropped project's worktree should be removed"
+            )
+            self.assertTrue(frontend.is_dir())
+
+            registry = __import__("json").loads(
+                (data / "sandbox" / ".worktrees" / "registry.json").read_text(
+                    encoding="utf-8"
                 )
-                backend = data / "sandbox" / ".worktrees" / "feat-x" / "backend"
-                frontend = data / "sandbox" / ".worktrees" / "feat-x" / "frontend"
-                self.assertTrue(backend.is_dir())
-                self.assertTrue(frontend.is_dir())
-
-                # Replace with only "frontend" — "backend" was dropped.
-                create_managed_workspace(
-                    config_path=cfg_path,
-                    workspace="feat-x",
-                    branch="feat-x",
-                    projects=[("frontend", web)],
-                    force=True,
-                )
-                self.assertFalse(
-                    backend.exists(), "dropped project's worktree should be removed"
-                )
-                self.assertTrue(frontend.is_dir())
-
-                registry = __import__("json").loads(
-                    (data / "sandbox" / ".worktrees" / "registry.json").read_text(
-                        encoding="utf-8"
-                    )
-                )
-                names = {
-                    e["project"]
-                    for e in registry["worktrees"]
-                    if e["workspace"] == "feat-x"
-                }
-                self.assertEqual(names, {"frontend"})
-            finally:
-                os.environ.pop("ORCAN_DATA", None)
-                os.environ.pop("ORCAN_PROJECTS_ROOT", None)
-                os.environ.pop("ORCAN_HOME", None)
+            )
+            names = {
+                e["project"]
+                for e in registry["worktrees"]
+                if e["workspace"] == "feat-x"
+            }
+            self.assertEqual(names, {"frontend"})
 
     def test_force_replace_switches_unmanaged_path_to_managed_worktree(self) -> None:
-        import os
-
         from managed_workspace import create_managed_workspace
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -226,54 +210,46 @@ class CreateIntegrationTests(CommittedRepoTests):
             data = root / "orcan-data"
             home = root / "home"
             home.mkdir()
-            os.environ["ORCAN_DATA"] = str(data)
-            os.environ["ORCAN_PROJECTS_ROOT"] = str(data / "sandbox")
-            os.environ["ORCAN_HOME"] = str(home)
-            try:
-                repo = self.repo_factory(root / "api")
+            self.isolate_workspace(home, data)
+            repo = self.repo_factory(root / "api")
 
-                cfg_path = home / "orcan.config.json"
-                cfg_path.write_text(
-                    __import__("json").dumps(
-                        {
-                            "workspaces": [
-                                {
-                                    "name": "feat-x",
-                                    "projects": [
-                                        {"name": "backend", "path": str(repo)}
-                                    ],
-                                }
-                            ]
-                        }
-                    )
-                    + "\n",
-                    encoding="utf-8",
+            cfg_path = home / "orcan.config.json"
+            cfg_path.write_text(
+                __import__("json").dumps(
+                    {
+                        "workspaces": [
+                            {
+                                "name": "feat-x",
+                                "projects": [
+                                    {"name": "backend", "path": str(repo)}
+                                ],
+                            }
+                        ]
+                    }
                 )
+                + "\n",
+                encoding="utf-8",
+            )
 
-                create_managed_workspace(
-                    config_path=cfg_path,
-                    workspace="feat-x",
-                    branch="feat-x",
-                    projects=[("backend", repo)],
-                    force=True,
-                )
+            create_managed_workspace(
+                config_path=cfg_path,
+                workspace="feat-x",
+                branch="feat-x",
+                projects=[("backend", repo)],
+                force=True,
+            )
 
-                cfg = __import__("json").loads(cfg_path.read_text(encoding="utf-8"))
-                new_path = Path(cfg["workspaces"][0]["projects"][0]["path"])
-                expected = data / "sandbox" / ".worktrees" / "feat-x" / "backend"
-                self.assertEqual(new_path.resolve(), expected.resolve())
-                self.assertTrue(repo.is_dir(), "original checkout must remain")
-                self.assertTrue(expected.is_dir())
-            finally:
-                os.environ.pop("ORCAN_DATA", None)
-                os.environ.pop("ORCAN_PROJECTS_ROOT", None)
-                os.environ.pop("ORCAN_HOME", None)
+            cfg = __import__("json").loads(cfg_path.read_text(encoding="utf-8"))
+            new_path = Path(cfg["workspaces"][0]["projects"][0]["path"])
+            expected = data / "sandbox" / ".worktrees" / "feat-x" / "backend"
+            self.assertEqual(new_path.resolve(), expected.resolve())
+            self.assertTrue(repo.is_dir(), "original checkout must remain")
+            self.assertTrue(expected.is_dir())
 
 
 class PruneTests(CommittedRepoTests):
     def test_prune_reconciles_stale_orphan_and_config(self) -> None:
         import json
-        import os
 
         import git_worktrees as gw
         from managed_workspace import create_managed_workspace
@@ -283,95 +259,92 @@ class PruneTests(CommittedRepoTests):
             data = root / "orcan-data"
             home = root / "home"
             home.mkdir()
-            os.environ["ORCAN_DATA"] = str(data)
-            os.environ["ORCAN_PROJECTS_ROOT"] = str(data / "sandbox")
-            os.environ["ORCAN_HOME"] = str(home)
-            try:
+            self.isolate_workspace(home, data)
+            def init_repo(name: str) -> Path:
+                return self.repo_factory(root / name)
 
-                def init_repo(name: str) -> Path:
-                    return self.repo_factory(root / name)
+            api = init_repo("api")
+            cfg_path = home / "orcan.config.json"
+            create_managed_workspace(
+                config_path=cfg_path,
+                workspace="feat-x",
+                branch="feat-x",
+                projects=[("backend", api)],
+            )
+            backend = data / "sandbox" / ".worktrees" / "feat-x" / "backend"
+            self.assertTrue(backend.is_dir())
 
-                api = init_repo("api")
-                cfg_path = home / "orcan.config.json"
-                create_managed_workspace(
-                    config_path=cfg_path,
-                    workspace="feat-x",
-                    branch="feat-x",
-                    projects=[("backend", api)],
-                )
-                backend = data / "sandbox" / ".worktrees" / "feat-x" / "backend"
-                self.assertTrue(backend.is_dir())
+            # Nothing to prune yet.
+            entries = gw.load_manifest()
+            self.assertEqual(gw.find_stale_entries(entries), [])
+            self.assertEqual(gw.find_orphan_dirs(entries), [])
 
-                # Nothing to prune yet.
-                entries = gw.load_manifest()
-                self.assertEqual(gw.find_stale_entries(entries), [])
-                self.assertEqual(gw.find_orphan_dirs(entries), [])
+            # Orphan: a dir under managed_root() the registry doesn't know about.
+            orphan_dir = data / "sandbox" / ".worktrees" / "feat-x" / "orphan"
+            orphan_dir.mkdir(parents=True)
+            orphans = gw.find_orphan_dirs(gw.load_manifest())
+            self.assertEqual(orphans, [orphan_dir])
 
-                # Orphan: a dir under managed_root() the registry doesn't know about.
-                orphan_dir = data / "sandbox" / ".worktrees" / "feat-x" / "orphan"
-                orphan_dir.mkdir(parents=True)
-                orphans = gw.find_orphan_dirs(gw.load_manifest())
-                self.assertEqual(orphans, [orphan_dir])
+            # Config-stale: registry entry no longer referenced by config.
+            empty_cfg = root / "empty.config.json"
+            empty_cfg.write_text(json.dumps({"workspaces": []}), encoding="utf-8")
+            config_stale = gw.find_config_stale(gw.load_manifest(), empty_cfg)
+            self.assertEqual([e.project for e in config_stale], ["backend"])
 
-                # Config-stale: registry entry no longer referenced by config.
-                empty_cfg = root / "empty.config.json"
-                empty_cfg.write_text(json.dumps({"workspaces": []}), encoding="utf-8")
-                config_stale = gw.find_config_stale(gw.load_manifest(), empty_cfg)
-                self.assertEqual([e.project for e in config_stale], ["backend"])
+            # Stale: registry entry whose path is gone from disk.
+            import shutil
 
-                # Stale: registry entry whose path is gone from disk.
-                import shutil
+            shutil.rmtree(backend)
+            entries = gw.load_manifest()
+            stale = gw.find_stale_entries(entries)
+            self.assertEqual([e.project for e in stale], ["backend"])
 
-                shutil.rmtree(backend)
-                entries = gw.load_manifest()
-                stale = gw.find_stale_entries(entries)
-                self.assertEqual([e.project for e in stale], ["backend"])
+            class Args:
+                config = ""
+                force = False
 
-                class Args:
-                    config = ""
-                    force = False
+            gw.cmd_prune(
+                Args()
+            )  # dry-run: drops the stale entry, reports the orphan
+            self.assertEqual(gw.load_manifest(), [])
+            self.assertTrue(
+                orphan_dir.is_dir(), "dry-run must not delete without --force"
+            )
 
-                gw.cmd_prune(
-                    Args()
-                )  # dry-run: drops the stale entry, reports the orphan
-                self.assertEqual(gw.load_manifest(), [])
-                self.assertTrue(
-                    orphan_dir.is_dir(), "dry-run must not delete without --force"
-                )
+            class ForceArgs:
+                config = ""
+                force = True
 
-                class ForceArgs:
-                    config = ""
-                    force = True
+            gw.cmd_prune(ForceArgs())
+            self.assertFalse(orphan_dir.exists())
 
-                gw.cmd_prune(ForceArgs())
-                self.assertFalse(orphan_dir.exists())
-            finally:
-                os.environ.pop("ORCAN_DATA", None)
-                os.environ.pop("ORCAN_PROJECTS_ROOT", None)
-                os.environ.pop("ORCAN_HOME", None)
+
+def test_pull_skips_dirty_detached_and_unconfigured_checkouts(tmp_path, tracked_git_repo_factory):
+    import subprocess
+
+    import git_worktrees as gw
+
+    repo = tracked_git_repo_factory(tmp_path / "checkout")
+    tracked = repo / "README"
+    before = tracked.read_bytes()
+
+    def skipped(reason):
+        ok, message = gw.pull_current_branch(repo)
+        assert not ok
+        assert reason in message.lower()
+
+    tracked.write_text("local edits")
+    skipped("uncommitted")
+    assert tracked.read_text() == "local edits"
+
+    tracked.write_bytes(before)
+    skipped("upstream")
+
+    subprocess.run(["git", "-C", str(repo), "switch", "--detach"], check=True, capture_output=True)
+    skipped("detached")
 
 
 class PullCurrentBranchTests(unittest.TestCase):
-    def _init_repo(self, path: Path) -> None:
-        import subprocess
-
-        path.mkdir(parents=True, exist_ok=True)
-        subprocess.run(
-            ["git", "init", "-b", "main"], cwd=path, check=True, capture_output=True
-        )
-        subprocess.run(
-            ["git", "config", "user.email", "t@example.com"],
-            cwd=path,
-            check=True,
-            capture_output=True,
-        )
-        subprocess.run(
-            ["git", "config", "user.name", "t"],
-            cwd=path,
-            check=True,
-            capture_output=True,
-        )
-
     def _commit(self, path: Path, filename: str, content: str, message: str) -> None:
         import subprocess
 
@@ -382,52 +355,6 @@ class PullCurrentBranchTests(unittest.TestCase):
         subprocess.run(
             ["git", "commit", "-m", message], cwd=path, check=True, capture_output=True
         )
-
-    def test_detached_head_is_skipped(self) -> None:
-        import subprocess
-
-        import git_worktrees as gw
-
-        with tempfile.TemporaryDirectory() as tmp:
-            repo = Path(tmp) / "r"
-            self._init_repo(repo)
-            self._commit(repo, "f", "1", "init")
-            sha = subprocess.run(
-                ["git", "rev-parse", "HEAD"],
-                cwd=repo,
-                check=True,
-                capture_output=True,
-                text=True,
-            ).stdout.strip()
-            subprocess.run(
-                ["git", "checkout", sha], cwd=repo, check=True, capture_output=True
-            )
-            ok, msg = gw.pull_current_branch(repo)
-            self.assertFalse(ok)
-            self.assertIn("detached", msg.lower())
-
-    def test_dirty_tree_is_skipped(self) -> None:
-        import git_worktrees as gw
-
-        with tempfile.TemporaryDirectory() as tmp:
-            repo = Path(tmp) / "r"
-            self._init_repo(repo)
-            self._commit(repo, "f", "1", "init")
-            (repo / "f").write_text("dirty", encoding="utf-8")
-            ok, msg = gw.pull_current_branch(repo)
-            self.assertFalse(ok)
-            self.assertIn("uncommitted", msg.lower())
-
-    def test_no_upstream_is_skipped(self) -> None:
-        import git_worktrees as gw
-
-        with tempfile.TemporaryDirectory() as tmp:
-            repo = Path(tmp) / "r"
-            self._init_repo(repo)
-            self._commit(repo, "f", "1", "init")
-            ok, msg = gw.pull_current_branch(repo)
-            self.assertFalse(ok)
-            self.assertIn("upstream", msg.lower())
 
     def test_pulls_fast_forward_from_configured_upstream(self) -> None:
         import subprocess
