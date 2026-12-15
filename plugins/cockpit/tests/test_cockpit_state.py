@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Tests for ephemeral cockpit reconnect state."""
 
 from __future__ import annotations
@@ -48,14 +47,22 @@ class CockpitStateTests(unittest.TestCase):
             with mock.patch.dict(os.environ, {"ORCAN_COCKPIT_STATE_PATH": str(path)}):
                 self.assertIsNone(state.read_last_session())
 
-    def test_write_failure_does_not_break_attach(self) -> None:
+    def test_unwritable_last_session_still_updates_recent_sessions(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp) / "directory"
             directory.mkdir()
             with mock.patch.dict(
-                os.environ, {"ORCAN_COCKPIT_STATE_PATH": str(directory)}
+                os.environ,
+                {
+                    "ORCAN_COCKPIT_STATE_PATH": str(directory),
+                    "ORCAN_COCKPIT_RECENT_SESSIONS_PATH": str(Path(tmp) / "recent"),
+                },
             ):
                 state.remember_session("workspace-one")
+                self.assertIsNone(state.read_last_session())
+                self.assertEqual(state.read_recent_sessions(), ["workspace-one"])
+            self.assertTrue(directory.is_dir())
+            self.assertEqual(sorted(path.name for path in Path(tmp).iterdir()), ["directory", "recent"])
 
 
 if __name__ == "__main__":

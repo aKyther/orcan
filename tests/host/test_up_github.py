@@ -48,7 +48,7 @@ def test_wrong_token_family_is_not_reused_and_missing_auth_does_not_stop(
     )
     assert result.returncode != 0
     assert "GH_ENTERPRISE_TOKEN" in result.stderr
-    assert "STOP" not in result.stdout
+    assert "RUN " not in result.stdout
     assert not (tmp_path / "mounts").exists()
     assert (
         tmp_path / "gh-calls"
@@ -86,50 +86,6 @@ def test_no_github_and_old_resume_do_not_request_authentication(shell, tmp_path)
     assert not (runtime / "compose-github.generated.yml").exists()
 
 
-def test_plain_start_disables_previously_requested_github(shell, tmp_path):
-    result = shell("orcan_cmd_up --github\norcan_cmd_up\n", GH_TOKEN="fixture-token")
-    assert result.returncode == 0, result.stderr
-    assert "RUN 0 0 0 0 0 up" in result.stdout
-    assert json.loads((tmp_path / "mounts/last-up.json").read_text())["WITH_GITHUB"] == "0"
-
-
-@pytest.mark.parametrize(
-    "args",
-    [
-        "--github-hostname github.company.test",
-        "--github --github-hostname",
-        "--github --github-hostname https://github.company.test",
-        "--github --github-hostname 'host;touch /tmp/unwanted'",
-        "--github --github-hostname host:8443",
-        "--resume --github",
-        "--web-terminal --with-ttyd-auth user:fixture",
-        "--docker-socket --with-network fixture",
-    ],
-)
-def test_invalid_or_conflicting_flags_fail_before_lifecycle(shell, args):
-    result = shell(f"orcan_cmd_up {args}")
-    assert result.returncode != 0
-    assert "STOP" not in result.stdout
-
-
-@pytest.mark.parametrize(
-    "new,old",
-    [
-        ("--ssh", "--with-git"),
-        ("--with-ssh", "--ssh"),
-        ("--web-terminal", "--with-ttyd"),
-        ("--web-terminal-auth user:fixture", "--with-ttyd-auth user:fixture"),
-        ("--network fixture", "--with-network fixture"),
-    ],
-)
-def test_old_aliases_keep_the_same_runtime_flags(shell, new, old):
-    modern, legacy = shell(f"orcan_cmd_up {new}"), shell(f"orcan_cmd_up {old}")
-    assert modern.returncode == legacy.returncode == 0
-    assert [line for line in modern.stdout.splitlines() if line.startswith("RUN")] == [
-        line for line in legacy.stdout.splitlines() if line.startswith("RUN")
-    ]
-
-
 def test_trace_output_never_contains_token(shell):
     result = shell(
         "set -x\norcan_cmd_up --github\n", GH_TOKEN="fixture-sensitive-value"
@@ -142,40 +98,20 @@ def test_enterprise_token_is_not_used_for_github_com(shell):
     result = shell("orcan_cmd_up --github", GH_ENTERPRISE_TOKEN="fixture-enterprise")
     assert result.returncode != 0
     assert "set GH_TOKEN" in result.stderr
-    assert "STOP" not in result.stdout
+    assert "RUN " not in result.stdout
 
 
-def test_resume_fails_before_stop_if_saved_login_is_no_longer_available(shell):
+def test_resume_skips_compose_if_saved_login_is_no_longer_available(shell):
     result = shell(
         "orcan_cmd_up --github\nunset GH_TOKEN\norcan_cmd_up --resume\n",
         GH_TOKEN="fixture-token",
     )
     assert result.returncode != 0
-    assert result.stdout.count("RUN 0 0 0 0 1 up") == 1
-    assert "STOP" not in result.stdout
-
-
-def test_compose_wrapper_includes_github_only_when_requested(shell):
-    result = shell(
-        "source cli/lib/compose.sh\n"
-        "docker() { printf '%s\\n' \"$@\"; }\n"
-        "orcan_compose_up_run 0 0 0 0 0 0 up -d\n"
-        "orcan_compose_up_run 0 0 0 0 1 0 up -d\n"
-    )
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.count("compose-github.generated.yml") == 1
-    assert result.stdout.splitlines().count("up") == 2
-
-
-@pytest.mark.parametrize("new,old", [("--docker-socket", "--with-docker")])
-def test_docker_socket_alias_passes_parsing_before_docker_access(shell, new, old):
-    for flag in (new, old):
-        result = shell(
-            "orcan_require_docker() { printf 'dependency-check\\n'; exit 7; }\n"
-            f"orcan_cmd_up {flag}"
-        )
-        assert result.returncode == 7
-        assert result.stdout.strip() == "dependency-check"
+    assert [line for line in result.stdout.splitlines() if line.startswith("RUN ")] == [
+        "RUN 0 0 0 0 1 config",
+        "RUN 0 0 0 0 1 up",
+    ]
+    assert "set GH_TOKEN" in result.stderr
 
 
 def test_compose_receives_the_selected_token_without_literal_overlay_values(
@@ -265,9 +201,9 @@ def test_one_start_disable_does_not_acquire_configured_host_token(shell, tmp_pat
     assert not (tmp_path / "mounts/compose-github.generated.yml").exists()
 
 
-def test_configured_basic_terminal_auth_fails_before_stop_without_credential(shell, tmp_path):
+def test_configured_basic_terminal_auth_fails_before_compose_without_credential(shell, tmp_path):
     (tmp_path / "orcan.config.json").write_text(json.dumps({"plugins": {"ttyd": {"enabled": True, "authentication": "basic"}}}))
     result = shell("orcan_cmd_up", TTYD_CREDENTIAL="")
     assert result.returncode != 0
-    assert "STOP" not in result.stdout
+    assert "RUN " not in result.stdout
     assert "requires process TTYD_CREDENTIAL" in result.stderr

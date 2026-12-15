@@ -3,10 +3,14 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import shlex
 import subprocess
 from pathlib import Path
 
 import pytest
+
+from ._plugin_shell import shell as shell  # noqa: PLC0414
 from ._scripts_loader import load_script
 
 ROOT=Path(__file__).resolve().parents[2]
@@ -61,3 +65,49 @@ def test_cli_plan_is_read_only_even_when_configuration_home_does_not_exist(tmp_p
     assert not home.exists()
     assert 'DOCKER_RAN' not in result.stderr and 'AUTH_RAN' not in result.stderr
     assert 'fixture-never-disclosed' not in result.stdout+result.stderr
+
+
+@pytest.mark.parametrize("provider", ["github", "gitlab"])
+@pytest.mark.parametrize("hostname", ["", "https://company.test", "company.test:8443", "company.test;invalid"])
+def test_plugin_plan_rejects_malformed_hostname(provider, hostname):
+    args = [f"--{provider}", f"--{provider}-hostname", hostname]
+    with pytest.raises(ValueError, match=rf"plugins\.{provider}\.hostname requires a hostname"):
+        load_script("plugin-plan.py").plan({}, args)
+
+
+@pytest.mark.parametrize("provider", ["github", "gitlab"])
+@pytest.mark.parametrize(
+    "arguments, diagnostic",
+    [
+        ("--{provider}-hostname company.test", "--{provider}-hostname requires --{provider}"),
+        ("--{provider} --{provider}-hostname", "requires a value"),
+        ("--resume --{provider}", "--resume restores saved flags"),
+    ],
+    ids=["disabled", "missing", "resume-override"],
+)
+def test_plugin_plan_rejects_invalid_provider_flags(provider, arguments, diagnostic):
+    planner = load_script("plugin-plan.py").plan
+    with pytest.raises(ValueError, match=re.escape(diagnostic.format(provider=provider))):
+        planner({}, shlex.split(arguments.format(provider=provider)), saved={"WITH_GIT": "0"})
+
+
+def test_plugin_plan_rejects_conflicting_terminal_auth_flags():
+    planner = load_script("plugin-plan.py").plan
+    with pytest.raises(ValueError, match="mutually exclusive"):
+        planner({}, ["--web-terminal", "--with-ttyd-auth", "user:fixture"])
+
+
+@pytest.mark.integration
+def test_conflicting_startup_flags_are_rejected_before_docker_or_auth(shell, tmp_path):
+    result = shell(
+        "orcan_require_docker() { printf 'DOCKER_CHECK\\n'; exit 99; }\n"
+        "orcan_cmd_up --github --gitlab --docker-socket --with-network fixture",
+        GH_SAVED_FIXTURE="fixture-github",
+        GLAB_SAVED_FIXTURE="fixture-gitlab",
+    )
+    assert result.returncode == 2, result.stderr
+    assert "Plugins docker and network are mutually exclusive" in result.stderr
+    assert "DOCKER_CHECK" not in result.stdout
+    assert not (tmp_path / "mounts").exists()
+    assert not (tmp_path / "gh-calls").exists()
+    assert not (tmp_path / "glab-calls").exists()

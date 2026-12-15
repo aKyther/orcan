@@ -39,36 +39,20 @@ def test_saved_login_is_selected_by_host_and_resolved_again_on_resume(shell, tmp
     ]
 
 
-@pytest.mark.parametrize(
-    "args",
-    [
-        "--gitlab-hostname gitlab.company.test",
-        "--gitlab --gitlab-hostname",
-        "--gitlab --gitlab-hostname ''",
-        "--gitlab --gitlab-hostname https://gitlab.company.test",
-        "--gitlab --gitlab-hostname 'host;touch /tmp/unwanted'",
-        "--resume --gitlab",
-    ],
-)
-def test_invalid_flags_fail_before_stopping_container(shell, args):
-    result = shell(f"orcan_cmd_up {args}")
-    assert result.returncode != 0
-    assert "STOP" not in result.stdout
-
-
 def test_github_and_ci_job_tokens_are_not_used_for_gitlab(shell):
     result = shell(
         "orcan_cmd_up --gitlab", GH_TOKEN="fixture-github", CI_JOB_TOKEN="fixture-job"
     )
     assert result.returncode != 0
     assert "set GITLAB_TOKEN" in result.stderr
-    assert "STOP" not in result.stdout
+    assert "RUN " not in result.stdout
 
 
-def test_missing_gitlab_auth_does_not_stop_when_github_is_also_enabled(shell):
+def test_missing_gitlab_auth_prevents_compose_when_github_is_also_enabled(shell):
     result = shell("orcan_cmd_up --github --gitlab", GH_TOKEN="fixture-github")
     assert result.returncode != 0
-    assert "STOP" not in result.stdout
+    assert "set GITLAB_TOKEN" in result.stderr
+    assert "RUN " not in result.stdout
 
 
 def test_plain_start_and_legacy_resume_leave_gitlab_disabled(shell, tmp_path):
@@ -84,10 +68,21 @@ def test_plain_start_and_legacy_resume_leave_gitlab_disabled(shell, tmp_path):
     assert not (tmp_path / "glab-calls").exists()
 
 
-def test_plain_start_disables_previously_enabled_gitlab(shell, tmp_path):
-    result = shell("orcan_cmd_up --gitlab\norcan_cmd_up", GITLAB_TOKEN="fixture-gitlab")
-    assert result.returncode == 0, result.stderr
-    assert json.loads((tmp_path / "mounts/last-up.json").read_text())["WITH_GITLAB"] == "0"
+def test_plain_start_resets_provider_flags_from_previous_start(shell, tmp_path):
+    record = tmp_path / "mounts/last-up.json"
+    enabled = shell(
+        "orcan_cmd_up --github --gitlab",
+        GH_TOKEN="fixture-github",
+        GITLAB_TOKEN="fixture-gitlab",
+    )
+    assert enabled.returncode == 0, enabled.stderr
+    state = json.loads(record.read_text())
+    assert state["WITH_GITHUB"] == state["WITH_GITLAB"] == "1"
+
+    plain = shell("orcan_cmd_up")
+    assert plain.returncode == 0, plain.stderr
+    state = json.loads(record.read_text())
+    assert state["WITH_GITHUB"] == state["WITH_GITLAB"] == "0"
 
 
 def test_tracing_does_not_print_gitlab_token(shell):
@@ -120,12 +115,27 @@ def test_github_and_gitlab_overlays_compose_together_with_distinct_tokens(
     assert values["GLAB_ENABLE_CI_AUTOLOGIN"] == "false"
 
 
-def test_compose_wrapper_includes_gitlab_only_when_requested(shell):
+@pytest.mark.parametrize(
+    "github, gitlab, expected",
+    [
+        (0, 0, set()),
+        (1, 0, {"compose-github.generated.yml"}),
+        (0, 1, {"compose-gitlab.generated.yml"}),
+        (1, 1, {"compose-github.generated.yml", "compose-gitlab.generated.yml"}),
+    ],
+    ids=["neither", "github", "gitlab", "both"],
+)
+def test_compose_wrapper_selects_requested_provider_overlays(shell, github, gitlab, expected):
     result = shell(
         'source cli/lib/compose.sh\ndocker() { printf "%s\\n" "$@"; }\n'
-        "orcan_compose_up_run 0 0 0 0 0 0 up -d\n"
-        "orcan_compose_up_run 0 0 0 0 1 1 up -d\n"
+        f"orcan_compose_up_run 0 0 0 0 {github} {gitlab} up -d"
     )
     assert result.returncode == 0, result.stderr
-    assert result.stdout.count("compose-gitlab.generated.yml") == 1
-    assert result.stdout.count("compose-github.generated.yml") == 1
+    arguments = result.stdout.splitlines()
+    overlays = [
+        argument.rsplit("/", 1)[-1]
+        for argument in arguments
+        if argument.endswith(("compose-github.generated.yml", "compose-gitlab.generated.yml"))
+    ]
+    assert sorted(overlays) == sorted(expected)
+    assert arguments[-2:] == ["up", "-d"]

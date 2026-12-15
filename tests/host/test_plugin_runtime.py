@@ -31,10 +31,26 @@ def test_cli_overrides_one_start_without_mutating_configuration():
     assert planner.plan(cfg, [])['with_redis'] == 1
 
 
-@pytest.mark.parametrize('new,old', [('--with redis','--with-redis'),('--with executor','--with-executor'),('--with ssh','--with-git'),('--with github','--github'),('--with ttyd','--web-terminal')])
-def test_legacy_flags_select_the_same_package(new, old):
-    first,second = planner.plan({},new.split()),planner.plan({},old.split())
-    assert first['ORCAN_PLUGINS_JSON'] == second['ORCAN_PLUGINS_JSON']
+@pytest.mark.parametrize(
+    "aliases, expected",
+    [
+        (["--with redis", "--with executor", "--with-redis", "--with-executor"], {"with_redis": 1}),
+        (["--with ssh", "--with-git", "--with-ssh", "--ssh"], {"with_git": 1}),
+        (["--with github", "--github"], {"with_github": 1}),
+        (["--with ttyd", "--web-terminal", "--with-ttyd"], {"with_ttyd": 1, "with_ttyd_auth": 0}),
+        (["--web-terminal-auth user:fixture", "--with-ttyd-auth user:fixture"],
+         {"with_ttyd": 1, "with_ttyd_auth": 1, "ttyd_credential": "user:fixture"}),
+        (["--network fixture", "--with-network fixture"], {"with_network": 1, "network_name": "fixture"}),
+        (["--docker-socket", "--with-docker"], {"with_docker": 1}),
+    ],
+    ids=["redis", "ssh", "github", "ttyd", "ttyd-auth", "network", "docker"],
+)
+def test_startup_aliases_resolve_to_the_same_runtime_settings(aliases, expected):
+    canonical, *compatibility = [planner.plan({}, alias.split()) for alias in aliases]
+    assert {key: canonical[key] for key in expected} == expected
+    for alias, resolved in zip(aliases[1:], compatibility, strict=True):
+        assert {key: resolved[key] for key in expected} == expected, alias
+        assert resolved["ORCAN_PLUGINS_JSON"] == canonical["ORCAN_PLUGINS_JSON"], alias
 
 
 @pytest.mark.parametrize('cfg', [
