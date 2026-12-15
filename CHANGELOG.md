@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Load tab roles with `codex --yolo` and support `claude --dangerous` as a shorthand for `--dangerously-skip-permissions` in fresh interactive tmux sessions.
 - Assign tmux tab roles by window name and load their Markdown profiles when starting Claude Code or Codex interactively.
 - Skip the managed projects directory in sync ownership checks by default and apply CLI exclusions for one run alongside saved exclusions.
 - Defer Git detection until selected folders are added to the workspace draft and reuse the configured project paths during validation.

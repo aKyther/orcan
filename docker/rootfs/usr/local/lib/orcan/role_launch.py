@@ -39,7 +39,7 @@ CODEX_VALUES = {
     "--ask-for-approval": "--ask-for-approval", "--add-dir": "--add-dir",
 }
 CODEX_SWITCHES = {"--no-alt-screen", "--search", "--strict-config", "--oss", "--full-auto",
-                  "--dangerously-bypass-approvals-and-sandbox", "--dangerously-bypass-hook-trust"}
+                  "--dangerously-bypass-approvals-and-sandbox", "--dangerously-bypass-hook-trust", "--yolo"}
 CLAUDE_VALUES = {
     "--model", "--permission-mode", "--settings", "--setting-sources",
     "--system-prompt", "--system-prompt-file", "--append-system-prompt", "--agent",
@@ -51,11 +51,12 @@ CLAUDE_SWITCHES = {
 }
 
 
-def launch_options(client: str, args: list[str]) -> tuple[int, list[str], Path] | None:
+def launch_options(client: str, args: list[str]) -> tuple[int, list[str], Path, list[str]] | None:
     """Recognize local interactive invocations, leaving other CLI modes alone."""
     commands = CODEX_COMMANDS if client == "codex" else CLAUDE_COMMANDS
     values = CODEX_VALUES if client == "codex" else dict.fromkeys(CLAUDE_VALUES)
     switches = CODEX_SWITCHES if client == "codex" else CLAUDE_SWITCHES
+    args = args.copy()
     probe_args = []
     cwd = Path.cwd()
     positionals = 0
@@ -64,12 +65,14 @@ def launch_options(client: str, args: list[str]) -> tuple[int, list[str], Path] 
         arg = args[index]
         index += 1
         if arg == "--":
-            return (index - 1, probe_args, cwd) if positionals + len(args) - index <= 1 else None
+            return (index - 1, probe_args, cwd, args) if positionals + len(args) - index <= 1 else None
         if not arg.startswith("-"):
             if positionals or arg in commands:
                 return None
             positionals += 1
             continue
+        if client == "claude" and arg == "--dangerous":
+            arg = args[index - 1] = "--dangerously-skip-permissions"
         flag, separator, value = arg.partition("=")
         if arg in switches:
             if arg == "--strict-config":
@@ -88,7 +91,7 @@ def launch_options(client: str, args: list[str]) -> tuple[int, list[str], Path] 
                 probe_args.extend((option, value))
             elif option == "--cd":
                 cwd = (cwd / value).resolve()
-    return len(args), probe_args, cwd
+    return len(args), probe_args, cwd, args
 
 
 def codex_instructions(program: str, args: list[str], cwd: Path) -> str:
@@ -172,7 +175,7 @@ def main(client: str, args: list[str]) -> None:
         try:
             options = launch_options(client, args)
             if options is not None:
-                position, config_args, cwd = options
+                position, config_args, cwd, args = options
                 name = role_window_name(pane)
                 profiles = runtime_profiles()
                 identifier = role_id(name, profiles)

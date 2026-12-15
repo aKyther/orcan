@@ -222,7 +222,9 @@ roles directory must be a real directory. Invalid profiles are reported
 without printing their contents. Instance configuration controls which
 custom profiles are available to each container.
 
-The adapter applies to recognized fresh interactive launches. Resuming,
+The adapter applies to recognized fresh interactive launches, including
+`codex --yolo` and `claude --dangerous`. The latter is an Orcan shorthand
+for `claude --dangerously-skip-permissions`. Resuming,
 noninteractive commands, explicit Codex configuration profiles or remote
 modes, and switches the adapter does not recognize run through the client
 unchanged. After an Orcan restart, `codex resume` and Claude

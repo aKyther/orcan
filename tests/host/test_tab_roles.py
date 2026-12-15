@@ -284,17 +284,21 @@ def test_interactive_aliases_and_role_hooks_in_private_tmux(tmp_path):
             )
             tmux("send-keys", "-t", scratch, "-l", shell)
             tmux("send-keys", "-t", scratch, "Enter")
-            for text in ("claude --model demo 'a prompt'; echo ROLE-EXIT:$?", "codex -m demo 'b prompt'; echo ROLE-EXIT:$?"):
+            for text in (
+                "claude --dangerous --model demo 'a prompt'; echo ROLE-EXIT:$?",
+                "codex --yolo -m demo 'b prompt'; echo ROLE-EXIT:$?",
+            ):
                 tmux("send-keys", "-t", scratch, "-l", text)
                 tmux("send-keys", "-t", scratch, "Enter")
             wait_for(lambda: len(captures()), 2)
             claude, codex = captures()
             assert "Exact custom review" in claude["role"]
             assert "Keep me" in codex["role"] and "Exact custom review" in codex["role"]
-            assert claude["args"][2:] == ["--model", "demo", "a prompt"]
-            assert codex["args"][:3] == ["-m", "demo", "b prompt"]
+            assert claude["args"][2:] == ["--dangerously-skip-permissions", "--model", "demo", "a prompt"]
+            assert codex["args"][:4] == ["--yolo", "-m", "demo", "b prompt"]
             assert all(item["tty"] and item["cwd"] == str(tmp_path) for item in captures())
             wait_for(lambda: tmux("capture-pane", "-p", "-t", scratch).count("ROLE-EXIT:19"), 2)
+            assert tmux("capture-pane", "-p", "-t", scratch).count("Orcan role: reviewer-2") == 2
 
             for name in ("coder-2", "reviewer-2", "scratch", "coder-2"):
                 tmux("rename-window", "-t", new, name)
