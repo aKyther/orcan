@@ -270,22 +270,30 @@ def test_confirmed_script_runs_in_project_without_interpolating_request(
 
 
 @pytest.mark.integration
-def test_host_and_container_entry_points(project):
+def test_host_and_container_entry_points_load_the_same_actions(project):
     import os
 
     environment = {**os.environ, "ORCAN_ACTIONS_PYTHON": sys.executable}
-    for command in (
-        [str(ROOT / "bin/orcan"), "actions"],
-        [str(ROOT / "docker/rootfs/usr/local/bin/orcan-actions")],
-    ):
+
+    def invoke(command, *args):
         result = subprocess.run(
-            [*command, "--project", str(project), "suggest", "sprawdz biale znaki"],
+            [*command, "--project", str(project), *args],
             capture_output=True,
             text=True,
             check=True,
             env=environment,
+            timeout=30,
         )
-        assert json.loads(result.stdout)["action_id"] == "diff.check"
+        return json.loads(result.stdout)
+
+    catalog = invoke([str(ROOT / "docker/rootfs/usr/local/bin/orcan-actions")], "list")
+    assert {action["id"] for action in catalog} == {"demo.hello", "tests.host", "diff.check"}
+    assert all(Path(action["script"]).is_relative_to(project) for action in catalog)
+
+    suggestion = invoke(
+        [str(ROOT / "bin/orcan"), "actions"], "suggest", "sprawdz biale znaki",
+    )
+    assert suggestion["action_id"] == "diff.check"
 
 
 @pytest.mark.integration
