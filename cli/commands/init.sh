@@ -87,5 +87,5 @@ orcan_cmd_init() {
     ORCAN_HOME="${ORCAN_HOME}" orcan_host_python "${ORCAN_SCRIPTS}/config-show.py" || true
     orcan_ok "init done — configuration saved; runtime not applied"
     orcan_info "next: orcan sync (use --no-chown / --chown-exclude as needed; saved exclusions still apply)"
-    orcan_info "  then orcan up; run orcan build first only if the image needs building"
+    orcan_info "  then orcan up and orcan enter; use orcan build first if the image is missing"
 }

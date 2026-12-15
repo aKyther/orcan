@@ -262,6 +262,7 @@ orcan_cmd_init "$@"
     script = {"path": "config-scaffold.py", "tui": "context_tui.py", "cli": "config-wizard.py"}[mode]
     assert script in result.stdout
     assert "next: orcan sync" in result.stdout
+    assert "orcan up and orcan enter" in result.stdout
     assert not (tmp_path / "mounts").exists()
 
 

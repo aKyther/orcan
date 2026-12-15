@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Show a single set of next steps after `orcan init`, including how to open the local terminal.
 - Preview the latest handoff and its next step in the Cockpit workspace picker.
 - Suggest relevant project notes when Claude receives a prompt in a workspace with an identifiable project. Memory lookups open existing stores read-only.
 - Ask workspace agents to save a bounded handoff after material work and resume from it. Claude workspace defaults also load the current brief through a session-start hook.

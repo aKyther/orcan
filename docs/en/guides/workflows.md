@@ -14,7 +14,7 @@ See [Core Ideas](../ideas/core-ideas.md) for workspace and context terms.
 [Daily use](daily-use.md) covers opening Orcan on the computer running it.
 To open a specific workspace by name, run `orcan attach my-workspace` with
 your workspace name. Use `orcan enter --scratch` to open a terminal without a
-project, or [start from scratch](../getting-started/quickstart.md#1-choose-your-project)
+project, or [start from scratch](../getting-started/quickstart.md#start-without-a-project)
 if you are setting up Orcan for the first time.
 
 For a terminal in your browser, see [Browser access](#browser-access).

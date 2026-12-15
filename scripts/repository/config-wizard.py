@@ -639,14 +639,6 @@ def print_orientation() -> None:
     info("  worktree  = default separate checkout for Git projects; choose mount as-is to use the current folder")
 
 
-def print_next_steps() -> None:
-    info()
-    info("Next (apply + open terminal):")
-    info("  orcan sync")
-    info("  orcan down && orcan up")
-    info("Then open the URL printed by orcan up (default http://localhost:7681).")
-
-
 def create_fresh() -> dict[str, Any]:
     info("No config yet — creating your first workspace.")
     print_orientation()
@@ -841,7 +833,6 @@ def main() -> None:
         dump_config(out_path, cfg)
         info()
         success(f"saved {out_path}")
-        print_next_steps()
         return
 
     cfg = create_fresh()
@@ -858,7 +849,6 @@ def main() -> None:
     dump_config(out_path, cfg, expected=b"")
     info()
     success(f"saved {out_path}")
-    print_next_steps()
 
 
 if __name__ == "__main__":

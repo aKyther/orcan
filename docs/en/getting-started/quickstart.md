@@ -6,28 +6,16 @@ tags:
 
 # First session
 
-This guide takes you from an installed Orcan to a conversation with an agent in
-one project. You do not need to learn Docker commands or edit configuration files.
-
-## Before you start
-
-Complete [Installation](installation.md) first. You need Docker running, Orcan
-installed, a project folder on your computer, and an account for the agent you
-choose. Orcan does not include an AI subscription or sign you in automatically.
-
-A **project** is the folder containing your code. A **workspace** is a named group
-of projects; start with just one. Orcan runs the tools in a **container**, a separate
-running environment. Your connected project files remain on your computer.
-Changes made by an agent affect those files too.
+Complete [Installation](installation.md), keep Docker running and choose a
+project folder and an AI assistant account. A **workspace** is a named group
+of project folders. Start with one folder. Edits your assistant makes in the
+connected folder also affect the files on your computer.
 
 ## Where to type commands
 
-Open your computer's terminal. On Windows, use the terminal of your WSL2 Linux
-distribution, rather than PowerShell. This is the **host terminal**.
-
-Copy one code block at a time, press Enter, and wait for the command to finish.
-Do not continue if it reports an error: use [Troubleshooting](../guides/troubleshooting.md).
-Commands in steps 1–4 run in this host terminal.
+Run steps 1–4 in your computer's terminal. On Windows, use the Linux terminal
+you set up during installation. Copy one code block at a time, press Enter, and
+wait for it to finish. If a command fails, see [Troubleshooting](../guides/troubleshooting.md).
 
 ## 1. Choose your project
 
@@ -35,12 +23,12 @@ Commands in steps 1–4 run in this host terminal.
 orcan init --cli
 ```
 
-The `--cli` option asks questions one at a time. Without it, `orcan init` opens
-a keyboard-controlled folder picker. This guide uses the questions.
+Orcan asks a few questions one at a time.
 
 1. Give your workspace a short name, such as `my-workspace`.
 2. Enter the full path to your project folder. Use your own path in place of
    `/home/alex/projects/my-app`. Your file manager can help you find it.
+   On Windows, use the path as it appears in Linux.
 3. Give the project a short name, such as `my-app`. This is the folder name
    you will see inside Orcan.
 4. If asked, choose **Worktree** to work on a separate Git branch in another
@@ -51,11 +39,8 @@ a keyboard-controlled folder picker. This guide uses the questions.
 Use letters, numbers, hyphens or underscores for names. Start each name with
 a letter or number.
 
-If you want to start without a project, use `orcan init --scratch` in place of
-the workspace setup above. Continue with the same steps below. The first
-`orcan enter` will open a scratch shell in tmux, and its files will stay under
-`.orcan-scratch` in the managed projects folder. You can connect projects later
-with `orcan init PATH` followed by `orcan sync`.
+If you want to try Orcan without connecting a folder, see
+[Start without a project](#start-without-a-project).
 
 ## 2. Apply your choices
 
@@ -107,18 +92,14 @@ When it finishes, open the working environment:
 orcan enter
 ```
 
-**Expected result:** a workspace shell opens in tmux. Select a workspace
-by number if prompted. Run `orcan enter --launcher` from the host to open
-Cockpit, where **F4** opens the workspace picker and **F1** opens keyboard help.
+Orcan opens a terminal for your workspace. Select a workspace by number if
+asked.
 
 ## 5. Open the project and talk to your agent
 
-You are now **inside Orcan**. The tmux pane accepts shell commands.
-A returning terminal can already be inside a project folder. Check your current
-location and list its contents:
+You are now **inside Orcan**. List the files and folders you can see.
 
 ```bash
-pwd
 ls
 ```
 
@@ -130,10 +111,15 @@ cd my-app
 
 If you already see your project files, stay in that folder.
 
-Then type the command for the agent you prepared: `codex`, `claude`, or `agent`
-(Cursor CLI). Follow that agent's sign-in instructions. The agent may ask you to
-open a browser or approve access to the project. Login and billing belong to the
-agent provider; Orcan does not manage them.
+Type the command for the assistant you prepared and follow its sign-in prompts.
+
+| Assistant | Command |
+| --- | --- |
+| Codex | `codex` |
+| Claude Code | `claude` |
+| Cursor CLI | `agent` |
+
+Your assistant provider handles sign-in and billing.
 
 Start with a small request, such as:
 
@@ -143,10 +129,17 @@ Start with a small request, such as:
 
 ## Finish and come back later
 
-Press **Ctrl+Space**, then **d**, to return to your computer's terminal. If you
-opened Cockpit, choose **Exit**. Your assistant can keep running in Orcan.
+See [Daily use](../guides/daily-use.md#leave-without-stopping-work) to leave the
+terminal, return later or stop Orcan.
 
-See [Daily use](../guides/daily-use.md) to return, switch projects or stop Orcan.
+## Start without a project
+
+Use `orcan init --scratch` instead of step 1, then continue with steps 2–4.
+Start your assistant directly in the terminal Orcan opens. Files you create
+there are saved in `.orcan-scratch` under the
+[managed projects folder](configuration.md#configuration-and-data-directories).
+You can [connect a project](configuration.md#change-settings-without-editing-files)
+later.
 
 ## Common problems
 
