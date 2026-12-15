@@ -9,12 +9,6 @@ sys.path.insert(0, str(ROOT / "docker/rootfs/usr/local/lib"))
 from orcan import plugins
 
 
-def test_catalog_includes_ui_access_and_executor():
-    values = plugins.catalog(ROOT / "plugins")
-    assert {v["id"] for v in values} == {"ssh", "git", "github", "gitlab", "docker", "network", "ttyd", "redis", "cockpit"}
-    assert "--with-ssh" in next(v for v in values if v["id"] == "ssh")["flags"]
-
-
 def test_disabled_executor_does_not_run_checks(monkeypatch):
     monkeypatch.setenv("ORCAN_REDIS_ENABLED", "0")
     execute = Mock()

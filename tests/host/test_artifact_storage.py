@@ -14,23 +14,23 @@ planner = load_script("up-plan.py")
 
 
 @pytest.mark.parametrize(
-    "value",
+    "value, diagnostic",
     [
-        {"path": "relative"},
-        {"path": "/tmp"},
-        {"path": "/proc/data"},
-        {"path": "/"},
-        {"path": "/mnt/$STORAGE"},
-        {"path": "/mnt/data\nother"},
-        {"require_mount": "yes"},
-        {"unknown": True},
-        {"path": "/mnt/storage/data", "mount_path": "/other"},
-        {"mount_path": "relative"},
-        {"mount_path": True},
+        ({"path": "relative"}, "absolute host path"),
+        ({"path": "/tmp"}, "dedicated storage directory"),
+        ({"path": "/proc/data"}, "dedicated storage directory"),
+        ({"path": "/"}, "dedicated storage directory"),
+        ({"path": "/mnt/$STORAGE"}, "without shell expansions"),
+        ({"path": "/mnt/data\nother"}, "without shell expansions"),
+        ({"require_mount": "yes"}, "require_mount must be boolean"),
+        ({"unknown": True}, "storage supports path"),
+        ({"path": "/mnt/storage/data", "mount_path": "/other"}, "must be inside storage"),
+        ({"mount_path": "relative"}, "must be an absolute mountpoint"),
+        ({"mount_path": True}, "must be an absolute mountpoint"),
     ],
 )
-def test_invalid_storage_configuration_is_rejected(value):
-    with pytest.raises(ValueError):
+def test_invalid_storage_configuration_is_rejected(value, diagnostic):
+    with pytest.raises(ValueError, match=diagnostic):
         storage_config.resolve(value)
 
 
@@ -52,6 +52,16 @@ def test_storage_draft_save_and_preview_do_not_touch_mount(tmp_path):
     assert mount["source"] == mount["target"] == "/mnt/company artifacts"
     assert mount["require_mount"] and mount["create_host_path"] is False
     assert not (tmp_path / "mounts").exists()
+
+    model.set_storage("require_mount", False)
+    model.save()
+    local_mount, = (
+        row for row in planner.preview(path, tmp_path, [])["mounts"]
+        if row["purpose"] == "artifact storage"
+    )
+    assert local_mount == {**mount, "require_mount": False}
+    assert not (tmp_path / "mounts").exists()
+
     model.set_storage("path", "")
     assert model.data["storage"]["path"] == ""
 
@@ -139,18 +149,6 @@ orcan_startup_check_inputs
     assert "unavailable" in result.stderr
     assert "UNEXPECTED_DOCKER" not in result.stdout
     assert not missing.exists()
-
-
-def test_local_storage_preview_does_not_claim_mount_requirement(tmp_path):
-    path = tmp_path / "orcan.config.json"
-    path.write_text(
-        '{"workspaces":[],"storage":{"path":"/mnt/local-data","require_mount":false}}'
-    )
-    report = planner.preview(path, tmp_path, [])
-    mount = next(
-        row for row in report["mounts"] if row["purpose"] == "artifact storage"
-    )
-    assert mount["require_mount"] is False
 
 
 @pytest.mark.parametrize("path", ["/run/media/team/sshfs", "/tmp/sshfs"])

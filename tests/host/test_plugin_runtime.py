@@ -53,18 +53,22 @@ def test_startup_aliases_resolve_to_the_same_runtime_settings(aliases, expected)
         assert resolved["ORCAN_PLUGINS_JSON"] == canonical["ORCAN_PLUGINS_JSON"], alias
 
 
-@pytest.mark.parametrize('cfg', [
-    {'plugins': {'unknown': {'enabled':True}}},
-    {'plugins': {'ssh': True}},
-    {'plugins': {'ssh': {'enabled':'yes'}}},
-    {'plugins': {'github': {'token':'must-not-be-persisted'}}},
-    {'plugins': {'github': {'hostname':'https://example.test'}}},
-    {'plugins': {'redis': {'workers':11}}},
-    {'plugins': {'redis': {'split_lanes':True,'workers':2}}},
-    {'plugins': {'executor': {},'redis': {}}},
-])
-def test_invalid_package_configuration_is_rejected(cfg):
-    with pytest.raises(ValueError): resolve(cfg)
+@pytest.mark.parametrize(
+    "config, diagnostic",
+    [
+        ({"plugins": {"unknown": {"enabled": True}}}, "Unknown bundled plugin"),
+        ({"plugins": {"ssh": True}}, "plugins.ssh must be an object"),
+        ({"plugins": {"ssh": {"enabled": "yes"}}}, "plugins.ssh.enabled must be boolean"),
+        ({"plugins": {"github": {"token": "fixture"}}}, "Unknown settings for plugins.github"),
+        ({"plugins": {"github": {"hostname": "https://example.test"}}}, "requires a hostname"),
+        ({"plugins": {"redis": {"workers": 11}}}, "outside the supported range"),
+        ({"plugins": {"redis": {"split_lanes": True, "workers": 2}}}, "workers must be 1"),
+        ({"plugins": {"executor": {}, "redis": {}}}, "Plugin configured twice"),
+    ],
+)
+def test_invalid_package_configuration_is_rejected(config, diagnostic):
+    with pytest.raises(ValueError, match=diagnostic):
+        resolve(config)
 
 
 def test_conflicts_are_resolved_after_cli_can_disable_a_default():
@@ -120,9 +124,13 @@ def test_plugin_settings_ui_groups_and_saves_selection_without_touching_workspac
     assert 'executor' not in cfg and 'ttyd' not in cfg
 
 
-def test_every_package_groups_rules_lifecycle_and_metadata():
-    root = Path(__file__).resolve().parents[2] / 'plugins'
-    for entry in catalog(root):
+def test_bundled_packages_include_runtime_and_documentation():
+    root = Path(__file__).resolve().parents[2] / "plugins"
+    entries = catalog(root)
+    assert {entry["id"] for entry in entries} == {
+        "ssh", "git", "github", "gitlab", "docker", "network", "ttyd", "redis", "cockpit",
+    }
+    for entry in entries:
         package = root / entry['id']
         assert (package/'runtime.sh').is_file()
         assert 'Operating rules' in (package/'README.md').read_text()
