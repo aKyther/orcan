@@ -34,7 +34,8 @@ orcan_image_agents_manifest(){ printf '{}'; }
 orcan_host_python(){
  case "$1" in
   */reconcile-host.py) printf 'host fixture diagnostic\n'; return "${HOST_CODE:-0}";;
-  */context_tui.py|*/config-wizard.py) printf 'editor fixture diagnostic\n'; return "${EDITOR_CODE:-0}";;
+  */context_tui.py|*/config-wizard.py) printf 'editor: %s\n' "${1##*/}"; return "${EDITOR_CODE:-0}";;
+  */config-show.py) printf 'configuration summary\n';;
   *) :;;
  esac
 }
@@ -62,6 +63,7 @@ docker(){
                 capture_output=True,
                 text=True,
                 timeout=5,
+                check=False,
             )
 
         yield run
@@ -92,41 +94,45 @@ def test_public_help_points_to_setup_and_session_help(tmp_path):
     assert not (tmp_path / "mounts").exists()
 
 
-@pytest.mark.parametrize("code", ["1", "2", "7"])
-@pytest.mark.parametrize("mode", ["", " --cli"])
-def test_init_editor_error_is_not_reported_as_cancellation(shell, code, mode):
-    result = shell("orcan_cmd_init" + mode, EDITOR_CODE=code)
-    assert result.returncode == int(code)
-    assert "cancelled" not in result.stdout
-    assert "init done" not in result.stdout
-    assert "workspace editor failed" in result.stderr
-
-
-@pytest.mark.parametrize("mode", ["", " --cli"])
-def test_init_explicit_cancellation_is_a_clean_noop(shell, mode):
-    result = shell("orcan_cmd_init" + mode, EDITOR_CODE="130")
-    assert result.returncode == 0
-    assert "cancelled" in result.stdout
-    assert "init done" not in result.stdout
-
-
 @pytest.mark.parametrize(
-    "variable,code,detail",
+    "mode,editor,code",
     [
-        ("HOST_CODE", "7", "host fixture diagnostic"),
-        ("LIVE_CODE", "9", "live fixture diagnostic"),
+        pytest.param("", "context_tui.py", 1, id="tui-error"),
+        pytest.param("", "context_tui.py", 130, id="tui-cancelled"),
+        pytest.param(" --cli", "config-wizard.py", 7, id="cli-error"),
+        pytest.param(" --cli", "config-wizard.py", 130, id="cli-cancelled"),
     ],
 )
-def test_failed_reconcile_reports_partial_state_and_propagates_exit(
-    shell, variable, code, detail
-):
-    result = shell("orcan_cmd_sync", **{variable: code})
-    assert result.returncode == int(code)
-    assert detail in result.stderr
+def test_init_stops_on_editor_error_or_cancellation(shell, mode, editor, code):
+    result = shell("orcan_cmd_init" + mode, EDITOR_CODE=str(code))
+    cancelled = code == 130
+    assert result.returncode == (0 if cancelled else code)
+    assert ("cancelled" in result.stdout) is cancelled
+    assert ("workspace editor failed" in result.stderr) is not cancelled
+    assert "init done" not in result.stdout
+    assert f"editor: {editor}" in result.stdout
+    assert "configuration summary" not in result.stdout
+
+
+def test_failed_host_reconcile_propagates_exit_and_keeps_final_diagnostics(shell):
+    result = shell(
+        "orcan_host_python(){ printf 'detail-%s\\n' {1..40}; return 7; }; orcan_cmd_sync"
+    )
+    assert result.returncode == 7
+    details = [line for line in result.stderr.splitlines() if line.startswith("detail-")]
+    assert details == [f"detail-{number}" for number in range(21, 41)]
+    assert "sync complete" not in result.stdout
+    assert "live fixture diagnostic" not in result.stdout
+    assert "down &&" not in result.stderr
+
+
+def test_failed_live_reconcile_reports_partial_state_and_propagates_exit(shell):
+    result = shell("orcan_cmd_sync", LIVE_CODE="9")
+    assert result.returncode == 9
+    assert "live fixture diagnostic" in result.stderr
+    assert "host workspace reconcile complete" in result.stdout
     assert "sync complete" not in result.stdout
     assert "down &&" not in result.stderr
-    if variable == "HOST_CODE":
-        assert "live fixture diagnostic" not in result.stdout
 
 
 def test_docker_state_failure_is_not_a_stopped_container(shell):
@@ -159,6 +165,7 @@ def test_manifest_probe_forbids_implicit_pulls(tmp_path):
         capture_output=True,
         text=True,
         timeout=5,
+        check=False,
     )
     assert result.returncode == 0
     assert "--pull=never" in calls.read_text().splitlines()
@@ -169,14 +176,3 @@ def test_missing_image_metadata_is_visible_without_blocking_host_preparation(she
     assert result.returncode == 0, result.stderr
     assert "installed clients were not confirmed" in result.stdout
     assert "host workspace reconcile complete" in result.stdout
-
-
-def test_reconcile_diagnostics_are_bounded_but_keep_the_final_error(shell):
-    result = shell(
-        "orcan_host_python(){ printf 'detail-%s\\n' {1..40}; return 7; }; orcan_cmd_sync"
-    )
-    assert result.returncode == 7
-    assert "detail-1\n" not in result.stderr
-    assert "detail-20\n" not in result.stderr
-    assert "detail-21\n" in result.stderr
-    assert "detail-40\n" in result.stderr
