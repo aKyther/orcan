@@ -11,16 +11,12 @@ the same **workspace**, a named group of project folders.
 
 ## Return to your work
 
-Open your computer's terminal (your WSL2 Linux terminal on Windows). Run:
+Open your computer's terminal and run `orcan enter`. If Orcan is stopped,
+run `orcan up` and then `orcan enter`. If you changed settings while Orcan
+was stopped, run `orcan sync` before starting.
 
-```bash
-orcan up
-orcan enter
-```
-
-If you changed settings, run `orcan sync` before starting. Orcan reopens the
-last workspace when available, or asks you to choose one. If your assistant is
-still running, continue in its terminal. Otherwise, [open your project and
+Orcan reopens the last workspace when available or asks you to choose one.
+If your assistant is still running, continue in its terminal. Otherwise, [open your project and
 start the assistant](../getting-started/quickstart.md#5-open-the-project-and-talk-to-your-agent).
 Your assistant handles how to resume an earlier conversation.
 
@@ -36,19 +32,15 @@ Your assistant handles how to resume an earlier conversation.
 To connect a new folder, [leave the session](#leave-without-stopping-work) and
 follow [Change settings without editing files](../getting-started/configuration.md#change-settings-without-editing-files).
 
-## Adjust tmux
+## Change terminal windows and history { #adjust-tmux }
 
-Use `orcan settings` to change the number and names of initial windows and the
-scrollback limit. Run `orcan sync` after saving. Initial windows are set when a
-workspace session is created. New sessions start with one window by default.
-
-For personal key bindings or status bar settings, edit `tmux.conf.local` in
-your [Orcan dotfiles](dotfiles.md). Reload it in tmux with
-`tmux source-file ~/.tmux.conf`.
+Open **Terminal layout** in `orcan settings` to change the windows in a new
+session and how far you can scroll back. Follow the steps after saving.
+For personal shortcuts or status bar settings, see [User dotfiles](dotfiles.md).
 
 ## Leave without stopping work
 
-Detach with **Ctrl+Space**, then **d**. In Cockpit, use **Exit** in the top bar.
+Press **Ctrl+Space**, then **d**. In Cockpit, use **Exit** in the top bar.
 Your sessions keep running. Use `orcan enter` to return.
 
 Closing a browser tab disconnects that view; it does not stop the container.
@@ -63,8 +55,8 @@ orcan down
 ```
 
 This removes the running container and ends its processes. Your project files,
-configuration and saved agent data remain. Run `orcan up` and `orcan enter` next
-time; launch your agent again if needed.
+settings and saved assistant data remain. Follow [Return to your work](#return-to-your-work)
+when you want to open Orcan again.
 
 ## Find your files
 

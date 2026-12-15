@@ -1,8 +1,8 @@
 # Troubleshooting
 
 Start with the symptom below. Unless a section says otherwise, run commands in
-your computer's terminal, outside Orcan (the **host terminal**). Use Cockpit's
-**Exit** button to return there. On Windows, use your WSL2 Linux terminal.
+your computer's terminal, outside Orcan. To return there,
+[leave the current session](daily-use.md#leave-without-stopping-work).
 
 ## Start with a simple check
 
@@ -45,8 +45,9 @@ If the error says configuration or generated files are missing, follow
 If it says the image is missing, complete step 3. `orcan up` starts prepared
 files and an existing image; it does not configure or build them automatically.
 
-If Docker is ready and setup is complete, inspect `orcan logs` for the startup
-error. Share only the relevant error when requesting help.
+If the container started but has a problem, run `orcan logs` to see its messages.
+Press **Ctrl+C** to stop following the logs. If it failed to start, keep the error
+that `orcan up` printed.
 
 ## The agent asks me to sign in
 
@@ -59,7 +60,7 @@ sign-in codes, tokens or passwords in a bug report.
 
 ## Launcher is empty / wrong projects
 
-Run `orcan context show` in the host terminal. Check that your workspace lists
+Run `orcan context show` in your computer's terminal. Check that your workspace lists
 the folder you intended to connect. To add or correct it, follow
 [Configuration](../getting-started/configuration.md#change-settings-without-editing-files),
 then run `orcan sync`.
@@ -73,7 +74,7 @@ see [Project folder locations](workflows.md#scenario-optional-git-worktree).
 
 ## Agent or Claude missing
 
-Run `orcan status` in the host terminal to check which agents are installed.
+Run `orcan status` in your computer's terminal to check which agents are installed.
 If yours is missing, prepare it using
 [First session, step 3](../getting-started/quickstart.md#3-prepare-your-agent).
 
@@ -91,15 +92,12 @@ Review diagnostic output before sharing it; omit credentials and private paths.
 
 ## Browser terminal will not open
 
-For the terminal on your computer, use `orcan enter`. Browser access needs
-the [browser terminal](workflows.md#browser-access).
+Follow [Browser access](workflows.md#browser-access) to enable the browser
+terminal and find its address. If you only need a local terminal, use `orcan enter`.
 
-1. Run `orcan url` on the computer running Orcan.
-2. Open the address it shows. If it reports that browser access is disabled,
-   start Orcan with the browser terminal enabled.
-3. If Orcan reports that the port is already in use, open `orcan settings`
-   and change the browser terminal port. Save, run `orcan sync`, then
-   [restart Orcan](daily-use.md#stop-orcan) with browser access enabled.
+If Orcan reports that the port is already in use, open **Optional services**
+in `orcan settings` and choose a different browser terminal port. Save and
+follow the steps shown there before starting the browser terminal again.
 
 ## Frequent “reconnecting” on phone / mobile network
 
