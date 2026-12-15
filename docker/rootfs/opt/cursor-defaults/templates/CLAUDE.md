@@ -1,75 +1,80 @@
 # CLAUDE.md
 
-## Purpose
+This Orcan starter applies until the repository records its own map and commands.
+Fill in those details from the repository's existing configuration when asked to
+tailor these instructions. Keep shared rules aligned in `CLAUDE.md` when present.
 
-Short instructions for coding agents working in this repository.
-When Claude is installed, keep shared instructions in `AGENTS.md` and `CLAUDE.md` aligned.
-Only create agent-specific files for clients installed in the image.
+## Project Layout
 
-Replace project-specific sections below with real setup and checks.
+- List the main source, test, configuration and documentation directories, one
+  line per directory. Identify the entry point when it helps locate the code.
+- Never read or search `.git/`, `node_modules/`, `.venv*/`, `venv/`, `dist/`,
+  `build/`, `coverage/`, `__pycache__/`, lockfiles, raw log files, `.env*`, keys
+  or credentials. Respect repository and agent ignore files.
+- Record project-specific generated outputs and other directories to exclude.
+  Read migrations and fixtures only by exact path when directly relevant to the task.
 
-## Behavioral guidelines
+## Fast Code Navigation
 
-Bias toward caution over speed on non-trivial work. Adapted from
-[andrej-karpathy-skills](https://github.com/multica-ai/andrej-karpathy-skills).
+- Use `rg` with the narrowest relevant path. Start with the affected command,
+  symbol, module or error.
+- Find the matching line with `rg -n` and read only the relevant range with
+  `sed -n`. Read an entire long file only when necessary.
+- Follow imports, callers, direct test references and stack traces. Open files
+  that the evidence points to and skip speculative reading.
 
-### 1. Think Before Coding
+## Test & Verification Rules
 
-Don't assume. Don't hide confusion. Surface tradeoffs. State assumptions; ask when unclear; present alternatives instead of silently picking one.
+- Detect the test runner and lint or type checker from project configuration
+  such as `package.json`, `pyproject.toml`, `Makefile` or CI workflows. Record
+  the actual commands for a single test file, one test by name and a check of
+  changed files only. Use the repository's configured tools and dependencies.
+- Select one-shot mode and concise output with flags the runner supports.
+  Include a file path even when filtering by name.
+- Run the full suite only for changes to shared libraries or core code, build or
+  CI configuration, database schemas, or on explicit user request.
 
-### 2. Simplicity First
+## Orcan project environments
 
-Minimum code that solves the problem. No speculative features, abstractions, or configurability. If 200 lines could be 50, rewrite.
+- For Python projects, use `uv run` through Orcan's configured tool entry point.
+- Use the container venv selected by `UV_PROJECT_ENVIRONMENT`. Ignore host
+  `.venv` directories and preserve their contents.
+- Keep installed dependencies, build outputs and tool caches out of worktrees.
+- Use Orcan's workspace/project paths and isolate outputs of parallel runs.
+- Use Orcan's `gradle`, `orcan-project-tool ./gradlew`, or `sbt` for JVM builds.
+- Use Orcan's `cargo`. Keep `CARGO_TARGET_DIR` under the project runtime.
+- Install local npm/pnpm dependencies only in an isolated project view.
+- Leave shared package cache maintenance to Orcan.
+- If a tool still writes into the worktree, report the unsupported invocation.
 
-### 3. Surgical Changes
+## Execution Discipline
 
-Touch only what you must. Don't drive-by refactor. Match existing style. Clean up only orphans **your** change created.
+- Share a brief plan of 3–5 points before editing. Work inside the target repo
+  and preserve user changes.
+- Keep secret material out of Git. Avoid note files such as `PLAN.md`,
+  `TODO.md` and `SUMMARY.md` unless requested.
+- Get approval before destructive Docker cleanup, user config overwrites or
+  Git history rewrites. Host tools and paths may be unavailable in the container.
 
-### 4. Goal-Driven Execution
+## Parallel Execution Safety
 
-Define verifiable success criteria and loop until checked (tests, `make`, lint). Prefer "make X pass" over "make it work".
+- Edit only files directly assigned to the task. If you need an unassigned
+  shared file such as global config, a router, core types or a lockfile, stop
+  before editing it and flag the dependency in the handoff.
+- Isolate test processes, ports, databases and per-task `tmp/` or coverage
+  paths as applicable. Avoid fixed shared ports, global database resets and
+  shared output directories.
+- Keep formatting and refactors within the changed code. Preserve other
+  worktrees and concurrent edits.
 
-## When stuck
+## Fast Handoff
 
-- Don't assume something is broken — check logs/output first.
-- Fix one root cause at a time; don't guess-fix in a loop.
-- Genuinely blocked? Say so and ask — don't silently pick an interpretation.
-
-## Setup
-
-```bash
-# Document install and run commands here
-```
-
-## Python (orcan)
-
-Prefer **`uv`** / **`uvx`** for dependencies and one-shot tools. Do not `pip install` into the system Python.
-
-```bash
-uv init
-uv add requests
-uv run pytest
-uvx ruff check .
-```
-
-## Checks
-
-```bash
-# Document test and lint commands here
-```
-
-## Project rules
-
-- Work only inside this repository.
-- Do not commit secrets or `.env` files.
-- Respect `.cursorignore` / `.claudeignore` when present; do not read secrets.
-- Run available checks before claiming success; label what you did not run.
-- This runs in a container (Docker-from-Docker) — host tools/paths outside the mounted project may not exist. Ask rather than assume.
-
-## Do not
-
-- Create `PLAN.md`, `TODO.md`, `SUMMARY.md`, or similar note files unless asked.
-- Run destructive Docker cleanup without approval.
-- Overwrite user configuration without approval.
-- Invent tools or commands that are not in the environment.
-- Force-push, `git reset --hard`, or rewrite history without approval.
+- Done means the unit or integration test for the changed module passes and the
+  configured lint or type check passes for the modified files only.
+- Review `git status --short`, `git diff` and `git diff --cached`. Leave only
+  task-related changes of your own. Remove your temporary files and commented-out
+  code, and preserve pre-existing or concurrent edits.
+- Give a handoff summary in at most four short bullets covering changed files,
+  exact focused verification commands and results, and dependencies or risks for
+  parallel work. Mark skipped or blocked checks explicitly.
+- Use the workspace session brief for handoff notes when applicable.

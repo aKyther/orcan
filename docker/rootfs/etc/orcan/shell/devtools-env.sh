@@ -3,6 +3,11 @@
 # Sourced by docker-entrypoint and /etc/profile.d/orcan-devtools.sh.
 # Override any variable explicitly if you need the default tool behaviour.
 
+# Login shells may reset the image PATH before loading this snippet.
+if [[ -x /opt/orcan/project-tools/uv && "${PATH}" != /opt/orcan/project-tools:* ]]; then
+    export PATH="/opt/orcan/project-tools:${PATH}"
+fi
+
 # Python: no __pycache__ / .pyc beside sources; unbuffered logs for agents
 if [[ -z "${PYTHONDONTWRITEBYTECODE+x}" ]]; then
     export PYTHONDONTWRITEBYTECODE=1
@@ -22,6 +27,8 @@ export PRE_COMMIT_HOME="${PRE_COMMIT_HOME:-${XDG_CACHE_HOME}/pre-commit}"
 export YARN_CACHE_FOLDER="${YARN_CACHE_FOLDER:-${XDG_CACHE_HOME}/yarn}"
 export npm_config_cache="${npm_config_cache:-${XDG_CACHE_HOME}/npm}"
 export PNPM_HOME="${PNPM_HOME:-${XDG_CACHE_HOME}/pnpm}"
+export PNPM_STORE_DIR="${PNPM_STORE_DIR:-${XDG_CACHE_HOME}/pnpm/store}"
+export npm_config_store_dir="${PNPM_STORE_DIR}"
 export CARGO_HOME="${CARGO_HOME:-${XDG_CACHE_HOME}/cargo}"
 # Stable Cargo >=1.88 checks its native age-based GC during normal tool use.
 # This changes check frequency, not the retention age or project target directories.

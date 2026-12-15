@@ -1,0 +1,10 @@
+import java.security.MessageDigest
+
+gradle.beforeProject { project ->
+    def source = project.projectDir.canonicalPath + '\u0000' + project.path
+    def id = MessageDigest.getInstance('SHA-256')
+        .digest(source.getBytes('UTF-8')).encodeHex().toString()
+    def output = new File(System.getenv('ORCAN_GRADLE_BUILD_ROOT'), id)
+    project.layout.buildDirectory.set(output)
+    project.layout.buildDirectory.disallowChanges()
+}

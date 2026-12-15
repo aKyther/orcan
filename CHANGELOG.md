@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Isolate Python environments and tool caches per workspace and project while reusing downloaded uv packages across workspaces.
+
+- Isolate Gradle and sbt build state in managed workspaces, and configure persistent npm and pnpm download caches.
+
+- Keep Cargo build artifacts and incremental state outside managed worktrees while sharing the persistent Cargo package cache.
+
+- Preserve inactive workspace data until tmux sessions and tool processes exit, including when tmux runs under the C locale.
+
 - Stop creating the redundant `~/orcan-map` shortcut directory in the container.
 - Separate host configuration from new installations’ data under `~/.orcan`. Edit host paths and the full JSON draft in Settings. Group generated settings and state by plugin.
 - Default new Git projects to worktrees with an editable project-and-workspace branch name.

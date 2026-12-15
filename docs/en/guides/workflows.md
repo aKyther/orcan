@@ -290,6 +290,52 @@ orcan context show
 
 Launcher keys: workspace number, `s` = status, `i` = init hint, `q` = quit.
 
+### Python in managed projects
+
+Run `uv run` from the project directory inside Orcan. Each workspace and project
+gets its own Python environment and tool caches under `/var/lib/orcan/runtime`.
+The host's checkout and Python environment stay independent. Downloaded uv
+packages remain in the shared `~/.cache/uv`.
+
+Detaching from tmux preserves the environment. After removing a workspace, run
+`orcan sync` again once its sessions and managed tool commands have ended to reclaim
+its runtime files. Removing the container also reclaims them. The shared uv
+cache survives container removal.
+
+### Gradle, sbt and Node in managed projects
+
+Use `gradle` for the installed toolchain or `orcan-project-tool ./gradlew` for a
+project wrapper. Orcan sets Gradle's project cache and module build directories
+under the project runtime. The first successful build with downloaded modules
+can seed `~/.cache/gradle/readonly`. Later builds read that snapshot using
+`GRADLE_RO_DEP_CACHE` and keep cache misses in their own Gradle home. To refresh
+the shared seed, supply a new snapshot when no build is using it.
+
+Run `sbt` through Orcan for a managed Git project. It copies current tracked and
+unignored source files into the project runtime for each launch. This keeps sbt's
+early meta-build writes outside the worktree. Restart sbt to pick up source edits.
+Commands that need Git metadata, ignored inputs or paths outside the checkout
+need a project-specific profile. Coursier and the Ivy dependency cache persist
+under `~/.cache`.
+
+npm uses `~/.cache/npm` and pnpm uses `~/.cache/pnpm/store`. Their download caches
+do not relocate `node_modules`. Use a separately isolated project view for
+`npm install`, `npm ci` or `pnpm install`. Orcan does not mount an overlay over
+the host's checkout or reuse host-installed Node dependencies.
+
+### Rust in managed projects
+
+Run `cargo build`, `cargo test` or `rustup run <toolchain> cargo …` from the
+project in Orcan. Cargo keeps downloaded packages in `~/.cache/cargo`.
+The image's Rust toolchain stays in `/usr/local/rustup`. If you installed Rust
+in an Orcan image without the Rust toolchain, use `orcan-project-tool cargo` or
+`orcan-project-tool rustup`. The resolver then defaults to `~/.cache/rustup`.
+
+Orcan sets `CARGO_TARGET_DIR` to `rust/target` under the container-local
+workspace/project runtime. Cargo workspace members share this build directory.
+Final artifacts and incremental compiler state stay outside the host worktree,
+so the host can use its own `target/` independently.
+
 ## Stop, clean, uninstall
 
 ```bash

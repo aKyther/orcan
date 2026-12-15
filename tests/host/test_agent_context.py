@@ -35,7 +35,9 @@ def apply(tmp_path, selected):
 )
 def test_workspace_matrix(tmp_path, selected):
     root = apply(tmp_path, selected)
-    assert (root / "AGENTS.md").is_file()
+    agents = (root / "AGENTS.md").read_text()
+    assert "## Orcan project environments" in agents
+    assert "UV_PROJECT_ENVIRONMENT" in agents
     for name in ["CLAUDE.md", ".claudeignore", ".claude/settings.json"]:
         assert (root / name).is_file() == ("claude" in selected), name
     for name in [

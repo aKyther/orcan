@@ -694,10 +694,30 @@ RUN set -eux; \
 # Environment
 # ------------------------------------------------------------------------------
 
+# Workspace tools share an image entry point for interactive and exec calls.
+RUN install -d -m 0700 -o "${USERNAME}" -g "$(id -gn "${USERNAME}")" /var/lib/orcan/runtime \
+    && install -d /opt/orcan/project-tools \
+    && ln -s /usr/local/bin/orcan-python-tool /usr/local/bin/orcan-project-tool \
+    && for tool in uv pytest ruff mypy; do \
+        ln -s /usr/local/bin/orcan-python-tool "/opt/orcan/project-tools/${tool}"; \
+    done \
+    && for tool in gradle sbt; do \
+        if [ -x "/opt/${tool}/bin/${tool}" ]; then \
+            ln -s /usr/local/bin/orcan-python-tool "/opt/orcan/project-tools/${tool}"; \
+        fi; \
+    done \
+    && for tool in cargo rustup; do \
+        if [ -x "/usr/local/cargo/bin/${tool}" ]; then \
+            ln -s /usr/local/bin/orcan-python-tool "/opt/orcan/project-tools/${tool}"; \
+        fi; \
+    done
+
 ENV HOME=/home/${USERNAME}
 ENV XDG_CACHE_HOME=/home/${USERNAME}/.cache
 ENV npm_config_cache=/home/${USERNAME}/.cache/npm
 ENV PNPM_HOME=/home/${USERNAME}/.cache/pnpm
+ENV PNPM_STORE_DIR=/home/${USERNAME}/.cache/pnpm/store
+ENV npm_config_store_dir=/home/${USERNAME}/.cache/pnpm/store
 ENV CARGO_HOME=/home/${USERNAME}/.cache/cargo
 ENV RUSTUP_HOME=/usr/local/rustup
 ENV GOPATH=/home/${USERNAME}/.cache/go
@@ -721,7 +741,7 @@ ENV PYTEST_ADDOPTS="-p no:cacheprovider"
 ENV CLAUDE_CONFIG_DIR=/home/${USERNAME}/.claude
 # Prefer system ripgrep on PATH (faster than Claude's bundled wrapper).
 ENV USE_BUILTIN_RIPGREP=0
-ENV PATH="/home/${USERNAME}/.local/bin:/home/${USERNAME}/.cache/cargo/bin:/home/${USERNAME}/.cache/pnpm:/home/${USERNAME}/.cache/go/bin:/usr/local/go/bin:/usr/local/cargo/bin:/opt/java/bin:/opt/gradle/bin:/opt/maven/bin:/opt/kotlinc/bin:/opt/scala3/bin:/opt/sbt/bin:${PATH}"
+ENV PATH="/opt/orcan/project-tools:/home/${USERNAME}/.local/bin:/home/${USERNAME}/.cache/cargo/bin:/home/${USERNAME}/.cache/pnpm:/home/${USERNAME}/.cache/go/bin:/usr/local/go/bin:/usr/local/cargo/bin:/opt/java/bin:/opt/gradle/bin:/opt/maven/bin:/opt/kotlinc/bin:/opt/scala3/bin:/opt/sbt/bin:${PATH}"
 
 RUN set -eux; \
     temporary="$(mktemp -d)"; trap 'rm -rf "$temporary"' EXIT; \

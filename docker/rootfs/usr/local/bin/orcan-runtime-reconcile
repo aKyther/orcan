@@ -20,8 +20,9 @@ import subprocess
 import sys
 
 sys.path.insert(0, "/usr/local/lib")
-from orcan.reconcile import DEFAULT_DEFAULTS_ROOT, apply_workspaces  # noqa: E402
-from orcan.workspaces import DEFAULT_CONFIG, load_config  # noqa: E402
+from orcan.project_runtime import clean_removed_workspaces
+from orcan.reconcile import DEFAULT_DEFAULTS_ROOT, apply_workspaces
+from orcan.workspaces import DEFAULT_CONFIG, load_config
 
 
 def main() -> int:
@@ -71,6 +72,14 @@ def main() -> int:
         if result.returncode:
             print("Workspace files prepared, but tmux session reconcile failed", file=sys.stderr)
             return result.returncode if result.returncode > 0 else 1
+
+        try:
+            removed = clean_removed_workspaces(cfg)
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            print(f"Workspace tool runtime cleanup deferred: {exc}", file=sys.stderr)
+            return 1
+        for identity in removed:
+            print(f"removed inactive workspace tool runtime: {identity}")
 
     return 0
 

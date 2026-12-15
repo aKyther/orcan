@@ -1,0 +1,301 @@
+#!/usr/bin/env python3
+"""Run a project tool with a lease that survives its descendant processes."""
+
+import ctypes
+import os
+import shutil
+import signal
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, "/usr/local/lib")
+from orcan.jvm_runtime import (
+    gradle_profile,
+    jvm_build_lock,
+    sbt_profile,
+    sbt_source_view,
+    seed_gradle_dependencies,
+)
+from orcan.project_runtime import (
+    RUNTIME_ROOT,
+    cargo_workspace_project,
+    project_environment,
+    resolve_project,
+    rust_cache_environment,
+    rust_project_environment,
+    workspace_id,
+    workspace_lease,
+)
+from orcan.workspaces import load_config
+
+SHIMS = "/opt/orcan/project-tools"
+TOOLS = {"uv", "pytest", "ruff", "mypy", "gradle", "gradlew", "sbt", "cargo", "rustup"}
+
+
+def cargo_arguments(tool, args):
+    if tool == "cargo":
+        return args
+    if tool == "rustup" and args[:1] == ["run"]:
+        command_index = 3 if args[1:2] == ["--install"] else 2
+        if args[command_index : command_index + 1] == ["cargo"]:
+            return args[command_index + 1 :]
+    return None
+
+
+def tool_directory(tool, args):
+    cwd = Path.cwd()
+    cargo_args = cargo_arguments(tool, args)
+    if cargo_args is not None:
+        arguments = iter(cargo_args)
+        for arg in arguments:
+            if arg == "--":
+                break
+            key, equals, value = arg.partition("=")
+            if key == "--manifest-path":
+                manifest = value if equals else next(arguments, "")
+                if manifest:
+                    return (cwd / manifest).parent
+        return cwd
+    if tool in {"gradle", "gradlew"}:
+        directory = cwd
+        arguments = iter(args)
+        for argument in arguments:
+            if argument == "--":
+                break
+            key, equals, value = argument.partition("=")
+            if key in {"-p", "--project-dir"}:
+                directory = cwd / (value if equals else next(arguments, ""))
+            elif argument.startswith("-p") and not argument.startswith("--"):
+                directory = cwd / argument[2:]
+        return directory
+    if tool != "uv":
+        return cwd
+
+    options = {
+        "directory": os.environ.get("UV_WORKING_DIR"),
+        "project": os.environ.get("UV_PROJECT"),
+    }
+    # Stop at the command passed to uv run. Its options belong to that
+    # command, even when it also accepts --directory or --project.
+    value_options = {
+        "--allow-insecure-host",
+        "--cache-dir",
+        "--color",
+        "--config-file",
+        "--default-index",
+        "--env-file",
+        "--exclude-newer",
+        "--extra",
+        "--extra-index-url",
+        "--find-links",
+        "--group",
+        "--index",
+        "--index-strategy",
+        "--index-url",
+        "--keyring-provider",
+        "--no-editable-package",
+        "--no-extra",
+        "--no-group",
+        "--only-group",
+        "--package",
+        "--python",
+        "--python-platform",
+        "--resolution",
+        "--prerelease",
+        "--refresh-package",
+        "--upgrade-group",
+        "--upgrade-package",
+        "--with",
+        "--with-editable",
+        "--with-requirements",
+        "-f",
+        "-i",
+        "-p",
+        "-P",
+        "-w",
+    }
+    run = False
+    arguments = iter(args)
+    for argument in arguments:
+        if argument == "--" or (run and not argument.startswith("-")):
+            break
+        if argument == "run":
+            run = True
+        key, equals, value = argument.partition("=")
+        if key in {"--directory", "--project"}:
+            options[key[2:]] = value if equals else next(arguments, "")
+        elif key in value_options and not equals:
+            next(arguments, None)
+    directory = cwd / (options["directory"] or "")
+    return directory / (options["project"] or "")
+
+
+def run_with_descendants(command, env, lease, *, cwd=None):
+    # Adopt double-forked descendants as well as ordinary children. Keep the
+    # lease until all of them exit even if the tool itself has already exited.
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.prctl(36, 1, 0, 0, 0) != 0:  # PR_SET_CHILD_SUBREAPER
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error))
+    child = subprocess.Popen(command, cwd=cwd, env=env, pass_fds=(lease,))
+
+    def forward(signum, _frame):
+        try:
+            child.send_signal(signum)
+        except ProcessLookupError:
+            pass
+
+    for signum in (signal.SIGHUP, signal.SIGTERM, signal.SIGINT):
+        signal.signal(signum, forward)
+    status = child.wait()
+    while True:
+        try:
+            os.wait()
+        except ChildProcessError:
+            break
+    return status if status >= 0 else 128 - status
+
+
+def main():
+    name = Path(sys.argv[0]).name
+    if name in TOOLS - {"gradlew"}:
+        tool, args = name, sys.argv[1:]
+    elif len(sys.argv) >= 2 and Path(sys.argv[1]).name in TOOLS:
+        name, args = Path(sys.argv[1]).name, sys.argv[2:]
+        tool = name
+    else:
+        print(
+            "Usage: orcan-project-tool {uv|pytest|ruff|mypy|gradle|./gradlew|sbt|cargo|rustup} [arguments]",
+            file=sys.stderr,
+        )
+        return 2
+
+    try:
+        config = load_config()
+    except FileNotFoundError:
+        config = {}
+    target = tool_directory(tool, args) if config else Path.cwd()
+    workspace = os.environ.get("ORCAN_WORKSPACE_NAME") or os.environ.get(
+        "WORKSPACE_NAME", ""
+    )
+    logical = os.environ.get("PWD", "")
+    ecosystem = (
+        tool.removesuffix("w") if tool in {"gradle", "gradlew", "sbt"} else "python"
+    )
+    cargo_args = cargo_arguments(tool, args)
+    if tool in {"cargo", "rustup"}:
+        ecosystem = "rust"
+    if ecosystem == "rust" and (
+        cargo_args is None
+        or cargo_args in ([], ["-V"], ["--version"], ["-h"], ["--help"])
+    ):
+        config = {}
+    resolver_args = (target, workspace, logical)
+    if ecosystem != "python":
+        resolver_args = (*resolver_args, ecosystem)
+    project = resolve_project(config, *resolver_args) if config else None
+
+    environment = (
+        rust_cache_environment(os.environ) if ecosystem == "rust" else dict(os.environ)
+    )
+    paths = os.get_exec_path()
+    if project is not None and ecosystem == "python":
+        # A shell can arrive with a host venv already activated. Keep a
+        # container venv on PATH (for example inside uv run) but drop host bins.
+        paths = [
+            path
+            for path in paths
+            if not (
+                Path(path).resolve().is_relative_to(project.worktree)
+                and any(
+                    part in {".venv", "venv"} for part in Path(path).resolve().parts
+                )
+            )
+        ]
+        active = environment.get("VIRTUAL_ENV")
+        if active and Path(active).resolve().is_relative_to(project.worktree):
+            environment.pop("VIRTUAL_ENV")
+        environment["PATH"] = os.pathsep.join(paths)
+    search_path = os.pathsep.join(path for path in paths if path.rstrip("/") != SHIMS)
+    if tool == "gradlew":
+        executable = shutil.which(os.path.abspath(sys.argv[1]))
+    else:
+        executable = shutil.which(tool, path=search_path)
+    if executable is None:
+        print(f"orcan-project-tool: {tool} is not installed", file=sys.stderr)
+        return 127
+    command = [executable, *args]
+    if project is None:
+        os.execve(executable, command, environment)
+
+    with workspace_lease(RUNTIME_ROOT, workspace_id(project.workspace)) as lease:
+        if resolve_project(load_config(), *resolver_args) != project:
+            raise ValueError(
+                "workspace changed while resolving the project; retry the command"
+            )
+        if ecosystem == "gradle":
+            if any(
+                arg.split("=", 1)[0]
+                in {"--project-cache-dir", "--gradle-user-home", "-g", "--daemon"}
+                or (arg.startswith("-g") and not arg.startswith("--"))
+                for arg in args
+            ):
+                raise ValueError(
+                    "Orcan manages the Gradle cache paths and runs without a persistent daemon"
+                )
+            env, options = gradle_profile(project, RUNTIME_ROOT, environment)
+            base = Path(env["GRADLE_USER_HOME"]).parent
+            with jvm_build_lock(base):
+                status = run_with_descendants([executable, *options, *args], env, lease)
+                if status == 0:
+                    try:
+                        seed_gradle_dependencies(env)
+                    except OSError as exc:
+                        print(
+                            f"orcan-project-tool: Gradle cache seed deferred: {exc}",
+                            file=sys.stderr,
+                        )
+                return status
+        if ecosystem == "sbt":
+            if any(
+                arg.startswith(
+                    ("-Dsbt.global.", "-Dsbt.boot.", "-Dsbt.ivy.", "-Dsbt.coursier.")
+                )
+                or arg in {"-ivy", "-sbt-dir", "-sbt-boot"}
+                for arg in args
+            ):
+                raise ValueError(
+                    "Orcan manages the sbt boot, plugin and dependency directories"
+                )
+            env, options = sbt_profile(project, RUNTIME_ROOT, environment)
+            base = Path(env["ORCAN_SBT_BUILD_ROOT"]).parent
+            with jvm_build_lock(base), sbt_source_view(project, base) as source:
+                return run_with_descendants(
+                    [executable, *options, *args], env, lease, cwd=source
+                )
+        if ecosystem == "rust":
+            options = (
+                cargo_args[: cargo_args.index("--")]
+                if "--" in cargo_args
+                else cargo_args
+            )
+            if any(arg.split("=", 1)[0] == "--target-dir" for arg in options):
+                raise ValueError(
+                    "Orcan manages the Cargo target directory for this project"
+                )
+            prefix = command[: len(command) - len(cargo_args)]
+            if tool == "cargo" and cargo_args and cargo_args[0].startswith("+"):
+                prefix.append(cargo_args[0])
+            project = cargo_workspace_project(project, prefix, environment)
+            environment = rust_project_environment(project, RUNTIME_ROOT, environment)
+            return run_with_descendants(command, environment, lease)
+        environment = project_environment(project, RUNTIME_ROOT, environment)
+        return run_with_descendants(command, environment, lease)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+        sys.exit(f"orcan-project-tool: {exc}")
