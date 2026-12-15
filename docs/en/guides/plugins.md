@@ -71,7 +71,7 @@ passwords; an explicit terminal auth argument must be supplied again.
 Every integration lives in `plugins/<id>/`, grouping:
 
 - `plugin.json`: fields, defaults, aliases, flags, dependencies and conflicts;
-- `runtime.sh`: preparation, verification and reporting hooks;
+- `runtime.sh`: preparation, verification and reporting hooks for startup integrations;
 - `compose.yml`, when needed: static container additions;
 - `README.md`: operating rules and authentication sources.
 
@@ -93,6 +93,21 @@ orcan plugins doctor --plugin redis
 
 Availability, activation and readiness are separate. Diagnostics do not attempt
 remote authentication, invoke models or retry failed procedures.
+
+## Host commands
+
+Enable **Workspace manifest export** in **Optional services** and save. Run
+`orcan plugins run workspace-export WORKSPACE` to print the generated workspace
+manifest as JSON. The **Indent JSON** setting controls its format. The command
+uses the saved setting immediately and runs on the host. If the manifest is
+missing, run `orcan sync` to generate it.
+
+A bundled package can declare a `host_command` naming a Python file inside its
+own directory. The file implements `run(settings, workspaces, arguments)` and
+returns a command exit code. Orcan passes the validated settings for that
+package, the instance's workspace metadata root, and the remaining CLI
+arguments. Host commands are enabled in Settings and invoked on demand.
+`orcan plugins schema` prints the generated plugin section of the JSON schema.
 
 ## Existing configuration
 

@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Add on-demand host plugin commands and a workspace manifest exporter configured in Settings.
 - Configure the executor dashboard bind address independently from the browser terminal in Settings.
 - Configure bounded Claude Code and Codex reviews, with author notes, separate limits for review rounds and clarifications, and optional tmux replies.
 - Preserve the caller's terminal and resolve the running container once when attaching to a workspace by name.

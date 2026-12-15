@@ -13,7 +13,8 @@ from pathlib import Path
 
 from .plugin_registry import catalog, catalog_root, configuration_schema
 
-IDS = {entry["id"] for entry in catalog()} | {"executor"}
+ENTRIES = {entry["id"]: entry for entry in catalog()}
+IDS = ENTRIES.keys() | {"executor"}
 
 
 def listening(port: int) -> bool:
@@ -29,6 +30,9 @@ def check(name: str) -> dict:
         name = "executor"  # Compatibility alias for the original broker-based name.
     if name not in IDS:
         raise ValueError("Unknown plugin")
+    if 'host_command' in ENTRIES.get(name, {}):
+        return {"plugin": name, "enabled": False, "ready": False,
+                "detail": "Host command. Enable and run it from the host."}
     enabled = ready = False
     detail = ""
     lane_states = {}
@@ -144,18 +148,25 @@ def resources(cgroup: Path = Path("/sys/fs/cgroup"), disk: Path | None = None) -
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=__doc__, epilog="Run a host command with: orcan plugins run NAME [ARG ...]",
+    )
     parser.add_argument(
-        "command", choices=["list", "doctor", "validate", "help"], default="list", nargs="?"
+        "command", choices=["list", "doctor", "validate", "help", "schema"], default="list", nargs="?"
     )
     parser.add_argument("--plugin", choices=sorted(IDS), action="append")
     args = parser.parse_args(argv)
+    if args.command == "schema":
+        print(json.dumps(configuration_schema(), indent=2))
+        return 0
     if args.command == "help":
         names=args.plugin or [entry['id'] for entry in catalog()]
         if 'executor' in names: names=[('redis' if name=='executor' else name) for name in names]
         for entry in catalog():
             if entry['id'] not in names: continue
             print(entry['title']+' — plugins.'+entry['id'])
+            if 'host_command' in entry:
+                print('Command: orcan plugins run ' + entry['id'] + ' [ARG ...]')
             for hint in entry['help']: print(hint)
             for key,rule in entry['fields'].items():
                 if rule.get('hidden'): continue
@@ -168,7 +179,9 @@ def main(argv=None):
         entries = catalog(root / "plugins")
         for entry in entries:
             package = root / "plugins" / entry["id"]
-            if not (package / "README.md").is_file() or not (package / "runtime.sh").is_file():
+            if not (package / "README.md").is_file() or (
+                'host_command' not in entry and not (package / "runtime.sh").is_file()
+            ):
                 raise ValueError("Incomplete bundled plugin package: " + entry["id"])
         schema_path = root / "orcan.config.schema.json"
         if schema_path.is_file() and json.loads(schema_path.read_text())["properties"]["plugins"] != configuration_schema():
@@ -180,7 +193,8 @@ def main(argv=None):
             Path(os.environ.get("ORCAN_PLUGIN_CATALOG", "/opt/orcan/plugins"))
         )
     else:
-        values = [check(name) for name in (args.plugin or [entry["id"] for entry in catalog()])]
+        names = args.plugin or [name for name, entry in ENTRIES.items() if 'host_command' not in entry]
+        values = [check(name) for name in names]
     print(json.dumps(values))
     return int(
         args.command == "doctor"

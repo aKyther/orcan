@@ -237,9 +237,13 @@ class SettingsModel:
         build_changed = new.get('build') != old.get('build')
         if build_changed: actions.append('orcan build')
         history_changed = new['tmux']['history_limit'] != old['tmux']['history_limit']
-        startup_changed = build_changed or history_changed or any(
+        startup_plugins_changed = any(
+            new['plugins'][entry['id']] != old['plugins'][entry['id']]
+            for entry in catalog() if 'host_command' not in entry
+        )
+        startup_changed = build_changed or history_changed or startup_plugins_changed or any(
             new.get(key) != old.get(key)
-            for key in ('image', 'timezone', 'resources', 'workspaces', 'plugins', 'storage', *HOST_PATH_FIELDS)
+            for key in ('image', 'timezone', 'resources', 'workspaces', 'storage', *HOST_PATH_FIELDS)
         )
         if startup_changed:
             actions += ['orcan up --plan', 'orcan up (after active background jobs finish)']

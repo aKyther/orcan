@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import copy
 import json
+import os
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -143,12 +145,15 @@ def test_plugin_settings_ui_groups_and_saves_selection_without_touching_workspac
 def test_bundled_packages_include_runtime_and_documentation():
     root = Path(__file__).resolve().parents[2] / "plugins"
     entries = catalog(root)
-    assert {entry["id"] for entry in entries} == {
+    assert {entry["id"] for entry in entries} >= {
         "ssh", "git", "github", "gitlab", "docker", "network", "ttyd", "redis", "cockpit",
     }
     for entry in entries:
         package = root / entry['id']
-        assert (package/'runtime.sh').is_file()
+        if 'host_command' in entry:
+            assert (package/entry['host_command']).is_file()
+        else:
+            assert (package/'runtime.sh').is_file()
         assert 'Operating rules' in (package/'README.md').read_text()
         if 'compose' in entry: assert (package/entry['compose']).is_file()
 
@@ -157,6 +162,59 @@ def test_shared_schema_matches_package_fields():
     from orcan.plugin_registry import configuration_schema
     root = Path(__file__).resolve().parents[2]
     assert json.loads((root/'orcan.config.schema.json').read_text())['properties']['plugins'] == configuration_schema()
+
+
+def test_host_plugin_is_excluded_from_startup_hooks():
+    config = {'plugins': {'workspace-export': {'enabled': True}}}
+    result = planner.plan(config, [])
+    assert 'workspace-export' not in result['ORCAN_ACTIVE_PLUGINS'].split()
+    assert json.loads(result['ORCAN_PLUGINS_JSON'])['workspace-export']['enabled']
+    with pytest.raises(ValueError, match='not a startup plugin'):
+        planner.plan(config, ['--with', 'workspace-export'])
+    with pytest.raises(ValueError, match='Unknown settings'):
+        resolve({'plugins': {'workspace-export': {'host_command': 'other.py'}}})
+
+
+@pytest.mark.integration
+def test_host_plugin_uses_saved_settings_without_starting_docker(tmp_path):
+    root = Path(__file__).resolve().parents[2]
+    config = tmp_path / 'orcan.config.json'
+    config.write_text(json.dumps({'workspaces': [], 'workspaces_root': str(tmp_path / 'metadata')}))
+    path = tmp_path / 'metadata' / 'demo' / '.manifest.json'
+    path.parent.mkdir(parents=True)
+    manifest = {'workspace': {'name': 'demo'}, 'projects': [{'name': 'demo-project'}]}
+    path.write_text(json.dumps(manifest))
+    guard = tmp_path / 'guard.sh'
+    guard.write_text('docker() { echo DOCKER_RAN >&2; exit 99; }\n')
+    env = {**os.environ, 'ORCAN_HOME': str(tmp_path), 'ORCAN_CONFIG_FILE': str(config),
+           'ORCAN_DATA': str(tmp_path / 'data'), 'CONFIG': '', 'BASH_ENV': str(guard)}
+    command = [str(root / 'bin/orcan'), 'plugins', 'run', 'workspace-export']
+
+    def invoke(workspace):
+        return subprocess.run([*command, workspace], cwd=root, env=env, capture_output=True, text=True)
+
+    disabled = invoke('demo')
+    assert disabled.returncode == 2 and 'orcan settings' in disabled.stderr
+    tui = load_script('settings_tui.py')
+    model = tui.SettingsModel(config)
+    model.toggle_plugin('workspace-export')
+    assert ('pretty', 'Indent JSON', 'True') in tui.detail_rows(model, 'plugin:workspace-export')
+    assert model.save() == ['orcan sync']
+    pretty = invoke('demo')
+    assert pretty.returncode == 0, pretty.stderr
+    assert pretty.stdout == json.dumps(manifest, indent=2) + '\n'
+
+    saved = tui.SettingsModel(config)
+    saved.set_plugin('workspace-export', 'pretty', False)
+    saved.save()
+    compact = invoke('demo')
+    assert compact.returncode == 0, compact.stderr
+    assert compact.stdout == json.dumps(manifest, separators=(',', ':')) + '\n'
+    assert 'DOCKER_RAN' not in compact.stderr
+    assert invoke('../demo').returncode == 2
+    assert 'orcan sync' in invoke('missing').stderr
+    (path.parent.parent / 'linked').symlink_to(path.parent, target_is_directory=True)
+    assert invoke('linked').returncode == 2
 
 
 @pytest.mark.parametrize('name,updates', [

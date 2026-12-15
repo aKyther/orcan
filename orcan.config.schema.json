@@ -403,6 +403,21 @@
               "description": "Authentication (none/basic)"
             }
           }
+        },
+        "workspace-export": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false
+            },
+            "pretty": {
+              "type": "boolean",
+              "default": true,
+              "description": "Indent JSON"
+            }
+          }
         }
       }
     },

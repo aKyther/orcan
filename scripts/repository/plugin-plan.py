@@ -21,7 +21,7 @@ def plan(cfg: dict, arguments: list[str], saved: dict | None = None, *, preview:
     by_name = {entry['id']:entry for entry in entries}
     names = aliases(entries)
     values = resolve(cfg)
-    flags = {flag:entry for entry in entries for flag in entry['flags'] if flag.startswith('--')}
+    flags = {flag:entry for entry in entries for flag in entry.get('flags', []) if flag.startswith('--')}
     fields = {rule['flag']:(entry['id'],key,rule) for entry in entries for key,rule in entry['fields'].items() if 'flag' in rule}
     secrets = {flag:entry for entry in entries for flag in entry.get('secret_flags', [])}
     changed = set()
@@ -39,7 +39,7 @@ def plan(cfg: dict, arguments: list[str], saved: dict | None = None, *, preview:
             if i == len(arguments) or arguments[i] not in names:
                 raise ValueError(flag + ' requires a bundled plugin name')
             name = names[arguments[i]]; i += 1
-            if by_name[name].get('configurable') is False:
+            if by_name[name].get('configurable') is False or 'host_command' in by_name[name]:
                 raise ValueError(name + ' is not a startup plugin')
             values[name]['enabled'] = flag == '--with'
             changed.add(name)
@@ -108,7 +108,7 @@ def plan(cfg: dict, arguments: list[str], saved: dict | None = None, *, preview:
     exports['ORCAN_PLUGINS_JSON'] = json.dumps(values,separators=(',',':'))
     active = [
         entry for entry in entries
-        if entry.get('configurable', True) and values[entry['id']]['enabled']
+        if entry.get('configurable', True) and 'host_command' not in entry and values[entry['id']]['enabled']
     ]
     exports['ORCAN_ACTIVE_PLUGINS'] = ' '.join(entry['id'] for entry in active)
     startup_overlays = [

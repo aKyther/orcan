@@ -45,6 +45,18 @@ def catalog(root: Path | None = None) -> list[dict]:
                 raise ValueError('Invalid plugin process variable: ' + name)
         if 'compose' in value and (Path(value['compose']).name != value['compose'] or not (path.parent / value['compose']).is_file()):
             raise ValueError('Invalid package Compose overlay: ' + name)
+        if 'host_command' in value:
+            command = value['host_command']
+            if (
+                not isinstance(command, str)
+                or not re.fullmatch(r'[a-z][a-z0-9_]*\.py', command)
+                or not (path.parent / command).is_file()
+                or (path.parent / command).is_symlink()
+                or path.parent.is_symlink()
+                or not value.get('configurable', True)
+                or any(value.get(key) for key in ('compose', 'replaces_keepalive', 'published_port', 'image_requires', 'flags', 'secret_flags'))
+            ):
+                raise ValueError('Invalid host command package: ' + name)
         replaces_keepalive = value.get('replaces_keepalive', False)
         if type(replaces_keepalive) is not bool or (replaces_keepalive and 'compose' not in value):
             raise ValueError('Invalid keepalive replacement: ' + name)

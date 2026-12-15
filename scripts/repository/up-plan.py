@@ -29,7 +29,7 @@ def preview(config: Path, home: Path, arguments: list[str], saved_path: Path | N
     resolved = planner(cfg, arguments, saved, preview=True)
     plugins = json.loads(resolved['ORCAN_PLUGINS_JSON'])
     host = host_environment(cfg, home, runtime)
-    selected = [entry['id'] for entry in catalog() if entry.get('configurable', True) and plugins[entry['id']]['enabled']]
+    selected = resolved['ORCAN_ACTIVE_PLUGINS'].split()
     mounts = [
         {'source':host['ORCAN_CONFIG_HOST'], 'target':'/etc/orcan/config.json', 'read_only':True, 'purpose':'runtime configuration'},
         {'source':host['ORCAN_PROJECTS_ROOT'], 'target':host['ORCAN_PROJECTS_ROOT'], 'read_only':False, 'purpose':'managed projects'},

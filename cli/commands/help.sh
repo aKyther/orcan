@@ -31,7 +31,7 @@ Find information:
 
 Other tools:
   context   View or edit workspaces and manage Git worktrees
-  plugins   List optional services and check their status
+  plugins   List plugins, run host commands or check service status
   executor  Run reviewed project checks in the background
   actions   Try experimental local action suggestions
   memory    Save project notes or a short session handoff

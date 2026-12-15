@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "id": "workspace-export",
+  "kind": "host",
+  "title": "Workspace manifest export",
+  "group": "services",
+  "enabled": false,
+  "host_command": "export_manifest.py",
+  "fields": {
+    "pretty": {
+      "type": "boolean",
+      "default": true,
+      "label": "Indent JSON",
+      "help": "Use indented JSON instead of a single compact line."
+    }
+  },
+  "help": [
+    "Exports the generated .manifest.json to standard output on the host.",
+    "Run orcan plugins run workspace-export WORKSPACE after orcan sync."
+  ],
+  "examples": [
+    "{\"plugins\":{\"workspace-export\":{\"enabled\":true,\"pretty\":false}}}"
+  ]
+}
