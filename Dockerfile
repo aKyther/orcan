@@ -695,7 +695,9 @@ RUN set -eux; \
 # ------------------------------------------------------------------------------
 
 # Workspace tools share an image entry point for interactive and exec calls.
-RUN install -d -m 0700 -o "${USERNAME}" -g "$(id -gn "${USERNAME}")" /var/lib/orcan/runtime \
+RUN install -d -m 0755 -o root -g root /var/lib/orcan \
+    && install -d -m 0700 -o "${USERNAME}" -g "$(id -gn "${USERNAME}")" /var/lib/orcan/runtime /var/lib/orcan/user-pycache \
+    && install -d -m 0700 -o root -g root /var/lib/orcan/pycache \
     && install -d /opt/orcan/project-tools \
     && ln -s /usr/local/bin/orcan-python-tool /usr/local/bin/orcan-project-tool \
     && for tool in uv pytest ruff mypy; do \
@@ -819,6 +821,10 @@ LABEL io.orcan.identity.version="1" \
       org.opencontainers.image.version="${ORCAN_VERSION}"
 
 ENV ORCAN_VERSION="${ORCAN_VERSION}"
+# Keep raw execs out of checkouts. The fallback is root-owned so a root exec
+# can never import bytecode written by the developer account.
+ENV PYTHONDONTWRITEBYTECODE=""
+ENV PYTHONPYCACHEPREFIX=/var/lib/orcan/pycache
 
 USER ${USERNAME}
 

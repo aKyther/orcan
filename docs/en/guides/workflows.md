@@ -176,6 +176,9 @@ Run `uv run` from the project directory inside Orcan. Each workspace and project
 gets its own Python environment and tool caches under `/var/lib/orcan/runtime`.
 The host's checkout and Python environment stay independent. Downloaded uv
 packages remain in the shared `~/.cache/uv`.
+Managed Python commands store compiled bytecode in each project's runtime
+cache. Set `PYTHONDONTWRITEBYTECODE=1` to skip writing bytecode, or set
+`PYTHONPYCACHEPREFIX` to use a different cache location.
 
 Detaching from tmux preserves the environment. After removing a workspace, run
 `orcan sync` again once its sessions and managed tool commands have ended to reclaim

@@ -18,6 +18,12 @@ See [Configuration reference](configuration.md) for the corresponding JSON field
 | `TTYD_CREDENTIAL` | Temporary process-only browser authentication; never persisted |
 | `SSH_AUTH_SOCK` | Optional host SSH agent forwarded with `--with-ssh` |
 
+Host `orcan sync` uses a private bytecode cache in the user's runtime directory
+or the system temporary directory. The cache is separate from project trees.
+Set `PYTHONDONTWRITEBYTECODE=1` to disable writes, or set
+`PYTHONPYCACHEPREFIX` to select an existing trusted location. Read-only setup
+and startup previews disable writes.
+
 UID/GID, the Docker socket group and global Git identity are detected from the host.
 Resource, ttyd and executor variables are internal translations of JSON fields;
 setting a stale `CPUS` or `TTYD_HOST_PORT` in the shell cannot override JSON.

@@ -1,6 +1,67 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 
+orcan_sync_cache_parent() {
+    local requested="${XDG_RUNTIME_DIR:-/tmp}" canonical directory unsafe
+    [[ "${requested}" == /* ]] || return 1
+    if [[ -n "${XDG_RUNTIME_DIR:-}" ]]; then
+        [[ -d "${requested}" && ! -L "${requested}" && -O "${requested}" ]] || return 1
+        [[ -n "$(find -P "${requested}" -prune -perm 0700 -print 2>/dev/null)" ]] || return 1
+    fi
+    canonical="$(cd -P -- "${requested}" && pwd -P)" || return 1
+    local -a ancestors=("${canonical}")
+    directory="${canonical}"
+    while [[ "${directory}" != / ]]; do
+        directory="${directory%/*}"
+        directory="${directory:-/}"
+        ancestors+=("${directory}")
+    done
+    # A writable parent needs sticky-bit protection (as in /tmp) to keep
+    # another user from replacing a path we will later import bytecode from.
+    unsafe="$(find -P "${ancestors[@]}" -prune \
+        \( \( ! -uid 0 ! -uid "${EUID}" \) -o \( \( -perm -020 -o -perm -002 \) ! -perm -1000 \) \) \
+        -print 2>/dev/null)" || return 1
+    [[ -z "${unsafe}" ]] || return 1
+    printf '%s\n' "${canonical}"
+}
+
+orcan_sync_python_cache() {
+    if [[ "${ORCAN_READ_ONLY:-0}" == 1 ]]; then
+        export PYTHONDONTWRITEBYTECODE=1
+        return
+    fi
+    local no_bytecode="${PYTHONDONTWRITEBYTECODE:-}"
+    local zero=$'^[ \t\n\r\v\f]*[+-]?0+$'
+    # CPython treats an explicitly empty value or numeric zero as enabled.
+    if [[ ( -n "${no_bytecode}" && ! "${no_bytecode}" =~ ${zero} ) ||
+        ( -n "${PYTHONPYCACHEPREFIX:-}" && "${PYTHONPYCACHEPREFIX}" != /var/lib/orcan/pycache ) ]]; then
+        return
+    fi
+
+    local parent cache checkout workdir
+    if ! parent="$(orcan_sync_cache_parent)"; then
+        export PYTHONDONTWRITEBYTECODE=1
+        return
+    fi
+    checkout="$(cd -P -- "${ORCAN_ROOT}" && pwd -P)" || checkout="${ORCAN_ROOT}"
+    workdir="$(pwd -P)"
+    cache="${parent%/}/orcan-python-${EUID}"
+    if [[ "${cache}" == "${checkout}" || "${cache}" == "${checkout%/}/"* ||
+        "${cache}" == "${workdir}" || ( "${workdir}" != / && "${cache}" == "${workdir%/}/"* ) ]]; then
+        export PYTHONDONTWRITEBYTECODE=1
+        return
+    fi
+    if [[ ! -e "${cache}" && ! -L "${cache}" ]]; then
+        mkdir -m 700 -- "${cache}" 2>/dev/null || true
+    fi
+    if [[ -d "${cache}" && ! -L "${cache}" && -O "${cache}" && -w "${cache}" ]] &&
+        [[ -n "$(find -P "${cache}" -prune -perm 0700 -print 2>/dev/null)" ]]; then
+        export PYTHONPYCACHEPREFIX="${cache}"
+    else
+        export PYTHONDONTWRITEBYTECODE=1
+    fi
+}
+
 orcan_cmd_sync() {
     local prune_orphans=0 timings=0 sync_stage_started=''
     local -a timing_args=()
@@ -34,6 +95,11 @@ orcan_cmd_sync() {
     done
 
     orcan_require_python
+    local inherited_python_cache="${PYTHONPYCACHEPREFIX:-}"
+    orcan_sync_python_cache
+    if [[ -n "${PYTHONPYCACHEPREFIX:-}" && "${PYTHONPYCACHEPREFIX}" != "${inherited_python_cache}" ]]; then
+        ownership_args+=(--chown-exclude "${PYTHONPYCACHEPREFIX}")
+    fi
     mkdir -p "${ORCAN_HOME}"
 
     local cfg=""

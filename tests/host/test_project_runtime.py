@@ -43,6 +43,7 @@ def test_project_runtime_is_lazy_and_distinguishes_same_named_worktrees(tmp_path
     inherited = {
         "UV_CACHE_DIR": str(shared_cache),
         "PYTEST_ADDOPTS": "-p no:cacheprovider -q",
+        "PYTHONPYCACHEPREFIX": runtime.IMAGE_PYTHON_CACHE,
     }
     with runtime.workspace_lease(runtime_root, runtime.workspace_id("demo")):
         first_env = runtime.project_environment(first, runtime_root, inherited)
@@ -56,6 +57,8 @@ def test_project_runtime_is_lazy_and_distinguishes_same_named_worktrees(tmp_path
         assert env["UV_PROJECT_ENVIRONMENT"] == str(project_path / "python/venv")
         assert env["RUFF_CACHE_DIR"] == str(project_path / "cache/ruff")
         assert env["MYPY_CACHE_DIR"] == str(project_path / "cache/mypy")
+        assert env["PYTHONPYCACHEPREFIX"] == str(project_path / "cache/pycache")
+        assert "PYTHONDONTWRITEBYTECODE" not in env
         assert shlex.split(env["PYTEST_ADDOPTS"])[-2:] == [
             "-o",
             f"cache_dir={project_path / 'cache/pytest'}",
@@ -66,6 +69,28 @@ def test_project_runtime_is_lazy_and_distinguishes_same_named_worktrees(tmp_path
     nested = runtime.resolve_project(config, paths[0] / "nested")
     assert nested.root == paths[0] / "nested"
     assert nested.runtime_path != first.runtime_path
+
+
+@pytest.mark.parametrize("custom_prefix", [False, True])
+@pytest.mark.parametrize(
+    "flag,writes", [("1", False), ("0", True), ("", True), (" 0", True),
+                    ("0 ", False), (" \t", False)],
+)
+def test_project_python_cache_preserves_explicit_environment(tmp_path, custom_prefix, flag, writes):
+    root = tmp_path / "project"
+    root.mkdir()
+    runtime_root = tmp_path / "runtime"
+    runtime_root.mkdir()
+    project = runtime.Project("demo", root, root)
+    inherited = {"PYTHONDONTWRITEBYTECODE": flag}
+    if custom_prefix:
+        inherited["PYTHONPYCACHEPREFIX"] = str(tmp_path / "custom-cache")
+    env = runtime.project_environment(project, runtime_root, inherited)
+    assert {key: env[key] for key in inherited} == inherited
+    cache = runtime_root / project.runtime_path / "cache/pycache"
+    assert cache.exists() == (writes and not custom_prefix)
+    if writes and not custom_prefix:
+        assert env["PYTHONPYCACHEPREFIX"] == str(cache)
 
 
 def test_cleanup_preserves_detached_tmux_and_shared_cache(tmp_path, monkeypatch):

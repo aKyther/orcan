@@ -67,9 +67,13 @@ def setup_cli(tmp_path):
     assert not (tmp_path / "unexpected-docker-command").exists()
 
 
-def test_fresh_setup_reports_planned_paths_without_creating_them(setup_cli):
+def test_fresh_setup_reports_planned_paths_without_creating_them(setup_cli, tmp_path):
     run, home, data = setup_cli
-    output = run("setup", TEST_DOCKER="unavailable")
+    bytecode = tmp_path / "bytecode"
+    output = run(
+        "setup", TEST_DOCKER="unavailable",
+        PYTHONPYCACHEPREFIX=str(bytecode), PYTHONDONTWRITEBYTECODE="",
+    )
     assert str(home / "orcan.config.json") in output
     assert str(data / "sandbox") in output
     assert str(data / "sandbox" / ".worktrees") in output
@@ -77,6 +81,7 @@ def test_fresh_setup_reports_planned_paths_without_creating_them(setup_cli):
     assert "orcan init" in output
     assert not home.exists()
     assert not data.exists()
+    assert not bytecode.exists()
 
 
 @pytest.mark.parametrize(

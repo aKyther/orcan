@@ -13,6 +13,8 @@ pytestmark = pytest.mark.integration
 
 @pytest.fixture
 def shell(tmp_path):
+    session_dir = tmp_path / "session"
+    session_dir.mkdir(mode=0o700)
     with tempfile.TemporaryDirectory(
         prefix=".orcan-test.setup-", dir=ROOT
     ) as executable:
@@ -62,6 +64,7 @@ docker(){
                     "ORCAN_CONFIG_FILE": str(tmp_path / "home/orcan.config.json"),
                     "ORCAN_ROOT": str(ROOT),
                     "ORCAN_SCRIPTS": executable,
+                    "XDG_RUNTIME_DIR": str(session_dir),
                     **environment,
                 },
                 capture_output=True,
@@ -71,6 +74,64 @@ docker(){
             )
 
         yield run
+
+
+@pytest.mark.parametrize(
+    "mode",
+    ["default", "explicit", "disabled", "zero", "leading-space", "trailing-space", "whitespace",
+     "read-only", "symlink", "public", "checkout",
+     "checkout-root", "writable-ancestor"],
+)
+def test_sync_python_cache_respects_boundaries(shell, tmp_path, mode):
+    cache = tmp_path / "session" / f"orcan-python-{os.geteuid()}"
+    env = {"PYTHONPYCACHEPREFIX": "", "PYTHONDONTWRITEBYTECODE": "", "ORCAN_READ_ONLY": ""}
+    if mode == "explicit":
+        env["PYTHONPYCACHEPREFIX"] = str(tmp_path / "custom")
+    elif mode in ("disabled", "zero", "leading-space", "trailing-space", "whitespace"):
+        env["PYTHONDONTWRITEBYTECODE"] = {
+            "disabled": "1", "zero": "0", "leading-space": " 0",
+            "trailing-space": "0 ", "whitespace": " \t",
+        }[mode]
+    elif mode == "read-only":
+        env["ORCAN_READ_ONLY"] = "1"
+    elif mode == "symlink":
+        cache.symlink_to(tmp_path / "missing-target")
+    elif mode == "public":
+        cache.mkdir()
+        cache.chmod(0o755)
+    elif mode == "checkout":
+        env["ORCAN_ROOT"] = str(tmp_path)
+    elif mode == "checkout-root":
+        cache.mkdir(mode=0o700)
+        env["ORCAN_ROOT"] = str(cache)
+    elif mode == "writable-ancestor":
+        shared = tmp_path / "shared"
+        session = shared / "session"
+        session.mkdir(mode=0o700, parents=True)
+        shared.chmod(0o777)
+        env["XDG_RUNTIME_DIR"] = str(session)
+        cache = session / cache.name
+
+    result = shell(
+        'orcan_sync_python_cache; printf "%s:%s" "$PYTHONPYCACHEPREFIX" "$PYTHONDONTWRITEBYTECODE"',
+        **env,
+    )
+    assert result.returncode == 0, result.stderr
+    if mode in ("default", "zero", "leading-space"):
+        assert result.stdout == f"{cache}:{env['PYTHONDONTWRITEBYTECODE']}"
+        assert cache.stat().st_mode & 0o777 == 0o700
+        assert shell(
+            'orcan_sync_python_cache; printf "%s" "$PYTHONPYCACHEPREFIX"', **env
+        ).stdout == str(cache)
+    elif mode == "explicit":
+        assert result.stdout == f"{tmp_path / 'custom'}:"
+        assert not cache.exists()
+    else:
+        assert result.stdout == f":{env['PYTHONDONTWRITEBYTECODE'] or '1'}"
+        if mode == "checkout-root":
+            assert list(cache.iterdir()) == []
+        elif mode not in ("symlink", "public"):
+            assert not cache.exists()
 
 
 def test_public_help_points_to_setup_and_session_help(tmp_path):

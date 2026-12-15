@@ -8,8 +8,15 @@ if [[ -x /opt/orcan/project-tools/uv && "${PATH}" != /opt/orcan/project-tools:* 
     export PATH="/opt/orcan/project-tools:${PATH}"
 fi
 
-# Python: no __pycache__ / .pyc beside sources; unbuffered logs for agents
-if [[ -z "${PYTHONDONTWRITEBYTECODE+x}" ]]; then
+# Use the developer's cache only in shells owned by that account. The image
+# prefix remains private to root for raw privileged execs.
+if [[ "${PYTHONPYCACHEPREFIX:-}" == /var/lib/orcan/pycache &&
+    -d /var/lib/orcan/user-pycache && ! -L /var/lib/orcan/user-pycache &&
+    -O /var/lib/orcan/user-pycache ]]; then
+    export PYTHONPYCACHEPREFIX=/var/lib/orcan/user-pycache
+fi
+# Keep bytecode out of source trees even when sourced outside the image.
+if [[ -z "${PYTHONDONTWRITEBYTECODE+x}" && -z "${PYTHONPYCACHEPREFIX:-}" ]]; then
     export PYTHONDONTWRITEBYTECODE=1
 fi
 if [[ -z "${PYTHONUNBUFFERED+x}" ]]; then

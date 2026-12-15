@@ -23,6 +23,8 @@ PROJECT_MARKERS = {
 }
 
 RUNTIME_ROOT = Path("/var/lib/orcan/runtime")
+IMAGE_PYTHON_CACHE = "/var/lib/orcan/pycache"
+SHELL_PYTHON_CACHE = "/var/lib/orcan/user-pycache"
 SYSTEM_RUSTUP_HOME = Path("/usr/local/rustup")
 WORKSPACE_ID = re.compile(r"[0-9a-f]{64}")
 
@@ -144,16 +146,21 @@ def project_environment(project: Project, runtime: Path, environ: dict) -> dict:
         private_directory(directory)
     cache = path / "cache"
     env = dict(environ)
+    flag = env.get("PYTHONDONTWRITEBYTECODE", "")
+    bytecode_enabled = not flag or re.fullmatch(r"[ \t\n\r\v\f]*[+-]?0+", flag) is not None
+    if bytecode_enabled and env.get("PYTHONPYCACHEPREFIX") in (
+        None, "", IMAGE_PYTHON_CACHE, SHELL_PYTHON_CACHE
+    ):
+        bytecode = cache / "pycache"
+        private_directory(bytecode)
+        env["PYTHONPYCACHEPREFIX"] = str(bytecode)
     env.update(
         UV_PROJECT_ENVIRONMENT=str(path / "python/venv"),
         UV_LINK_MODE="copy",
         RUFF_CACHE_DIR=str(cache / "ruff"),
         MYPY_CACHE_DIR=str(cache / "mypy"),
-        PYTHONDONTWRITEBYTECODE="1",
     )
-    # Keep explicit disabling from the image. If a profile enables the
-    # provider, it still has a safe cache directory. Pytest allocates numbered
-    # temporary dirs under TMPDIR for independent invocations.
+    # Pytest allocates numbered temporary dirs under TMPDIR for independent runs.
     private_directory(path / "tmp")
     env["TMPDIR"] = str(path / "tmp")
     addopts = shlex.split(

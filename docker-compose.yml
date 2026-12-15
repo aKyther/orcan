@@ -79,7 +79,6 @@ services:
       MYPY_CACHE_DIR: /home/developer/.cache/mypy
       PIP_CACHE_DIR: /home/developer/.cache/pip
       PRE_COMMIT_HOME: /home/developer/.cache/pre-commit
-      PYTHONDONTWRITEBYTECODE: "1"
       PYTHONUNBUFFERED: "1"
       PYTEST_ADDOPTS: "-p no:cacheprovider"
       CLAUDE_CONFIG_DIR: /home/developer/.claude
