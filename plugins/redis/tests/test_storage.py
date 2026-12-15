@@ -244,15 +244,20 @@ def test_incomplete_worktree_report_does_not_change_storage_readiness(monkeypatc
     monkeypatch.setattr(storage, "size", lambda *a, **k: {
         "allocated_bytes": 100000000000, "entries": 150000, "incomplete": True,
     })
-    assert storage.report()["ready"]
-    assert storage.report()["worktrees"]["incomplete"]
+    report = storage.report()
+    assert report["ready"]
+    assert report["worktrees"]["incomplete"]
 
 
 def test_admission_never_scans_worktree_contents(repo, monkeypatch):
-    monkeypatch.setattr(storage, "size", Mock(side_effect=AssertionError("no scans")))
+    scan = Mock(side_effect=AssertionError("admission must not scan worktrees"))
+    monkeypatch.setattr(storage, "size", scan)
     job = submit(repo)
     assert store.start(job["id"], storage.worktree_root() / job["id"])
-    assert store.get(job["id"])["admission_reason"] is None
+    state = store.get(job["id"])
+    assert state["admission_reason"] is None
+    assert state["attempts"] == 1
+    scan.assert_not_called()
 
 
 def test_low_space_during_execution_stops_process_and_preserves_changes(repo, monkeypatch):

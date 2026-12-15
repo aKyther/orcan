@@ -25,13 +25,6 @@ def test_noisy_command_stops_at_limit_and_cannot_pass(repo, monkeypatch):
     assert 1024**2 - 4096 <= (report.parent / "steps/step-001.log").stat().st_size <= 1024**2
 
 
-def test_silent_command_timeout_is_preserved(repo):
-    (repo / "check.py").write_text("import time\ntime.sleep(20)\n")
-    commit(repo)
-    job = engine.submit(repo, "HEAD", "limits", "quality", [], 1)
-    assert engine.run_job(job["id"])["status"] == "timed_out"
-
-
 def test_oversized_artifact_cannot_pass_and_is_not_copied(repo, monkeypatch):
     monkeypatch.setenv("ORCAN_EXECUTOR_ARTIFACT_LIMIT_MB", "1")
     cfg = json.loads((repo / profiles.CONFIG).read_text())
@@ -124,17 +117,6 @@ def test_opt_in_cleanup_allows_worktree_completion_without_retaining_duplicate_j
     assert result["summary"]["passed"] == 1
     assert not Path(store.get(job["id"])["worktree"]).exists()
     assert (Path(result["report"]).parent / "junit/TEST-0.xml").exists()
-
-
-def test_incomplete_worktree_accounting_does_not_pause_admission(repo, monkeypatch):
-    monkeypatch.setattr(
-        storage,
-        "size",
-        lambda *args, **kwargs: {"allocated_bytes": 0, "entries": 1, "incomplete": True},
-    )
-    job = submit(repo)
-    assert engine.run_job(job["id"])["status"] == "passed"
-    assert store.get(job["id"])["attempts"] == 1
 
 
 def test_budget_preserves_locked_completed_artifacts(repo, monkeypatch):

@@ -56,7 +56,7 @@ def test_configuration_comes_from_commit_not_dirty_files(repo):
     assert engine.run_job(submit(repo)["id"])["status"] == "passed"
 
 
-def test_timeout(repo):
+def test_silent_command_times_out_and_releases_worktree(repo):
     (repo / "check.py").write_text("import time\ntime.sleep(30)\n")
     commit(repo)
     job = submit(repo, timeout=1)
