@@ -91,29 +91,6 @@ def test_ownership_failure_is_reported(tmp_path, monkeypatch):
     assert not ownership.update_ownership(str(tmp_path), 1, 1, [])
 
 
-@pytest.mark.integration
-@pytest.mark.parametrize(
-    "arguments", ["--chown-exclude", "--chown-exclude relative/path"]
-)
-def test_sync_rejects_invalid_exclusion_before_changes(arguments):
-    result = subprocess.run(
-        [
-            "bash",
-            "-c",
-            (
-                'source cli/commands/sync.sh; orcan_usage_error() { echo "$*" >&2; }; '
-                f"orcan_cmd_sync {arguments}"
-            ),
-        ],
-        cwd=ROOT,
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-    assert result.returncode == 2
-    assert "requires an absolute directory path" in result.stderr
-
-
 @pytest.mark.parametrize("pattern", ["external", "extern*", "externa?"])
 def test_name_patterns_match_at_any_depth(tmp_path, monkeypatch, pattern):
     data = tmp_path / "data"
@@ -133,31 +110,33 @@ def test_name_patterns_match_at_any_depth(tmp_path, monkeypatch, pattern):
 
 @pytest.mark.integration
 @pytest.mark.parametrize(
-    "arguments",
+    "arguments, diagnostic",
     [
-        "--no-chown",
-        "--no-chown ''",
-        "--no-chown --prune-orphans",
-        "--no-chown relative/path",
+        (["--chown-exclude"], "requires an absolute directory path"),
+        (["--chown-exclude", "relative/path"], "requires an absolute directory path"),
+        (["--no-chown"], "requires a directory name or glob without slashes"),
+        (["--no-chown", ""], "requires a directory name or glob without slashes"),
+        (["--no-chown", "--prune-orphans"], "requires a directory name or glob without slashes"),
+        (["--no-chown", "relative/path"], "requires a directory name or glob without slashes"),
     ],
 )
-def test_sync_rejects_invalid_name_pattern(arguments):
+def test_sync_rejects_bad_ownership_flags_before_setup(arguments, diagnostic):
     result = subprocess.run(
         [
-            "bash",
-            "-c",
+            "bash", "-c",
             (
                 'source cli/commands/sync.sh; orcan_usage_error() { echo "$*" >&2; }; '
-                f"orcan_cmd_sync {arguments}"
+                'orcan_require_python() { exit 99; }; orcan_cmd_sync "$@"'
             ),
+            "bash", *arguments,
         ],
         cwd=ROOT,
         check=False,
         capture_output=True,
         text=True,
     )
-    assert result.returncode == 2
-    assert "requires a directory name or glob without slashes" in result.stderr
+    assert result.returncode == 2, result.stderr
+    assert diagnostic in result.stderr
 
 
 @pytest.mark.integration
@@ -186,6 +165,7 @@ def test_saved_policy_survives_project_addition_and_prunes_before_stat(
         ],
         capture_output=True,
         text=True,
+        check=False,
     )
     assert result.returncode == 0, result.stderr
     paths, names = ownership.ownership_policy(
@@ -276,6 +256,7 @@ orcan_cmd_init "$@"
         ["bash", "-c", shell, "test", str(init), *flags],
         env={**os.environ, "TEST_HOME": str(tmp_path)},
         capture_output=True, text=True,
+        check=False,
     )
     assert result.returncode == 0, result.stderr
     script = {"path": "config-scaffold.py", "tui": "context_tui.py", "cli": "config-wizard.py"}[mode]
@@ -293,12 +274,15 @@ def test_init_directs_ownership_flags_to_sync_before_wizard(arguments):
         [
             "bash",
             "-c",
-            'source cli/commands/init.sh; orcan_usage_error() { echo "$*" >&2; }; '
-            f"orcan_cmd_init {arguments}",
+            (
+                'source cli/commands/init.sh; orcan_usage_error() { echo "$*" >&2; }; '
+                f"orcan_cmd_init {arguments}"
+            ),
         ],
         cwd=ROOT,
         capture_output=True,
         text=True,
+        check=False,
     )
     assert result.returncode == 2
     assert "belongs to orcan sync" in result.stderr
@@ -322,6 +306,7 @@ def test_update_env_rejects_invalid_saved_policy_before_runtime_materialization(
         },
         capture_output=True,
         text=True,
+        check=False,
     )
     assert result.returncode != 0
     assert "requires absolute directory paths" in result.stderr
@@ -358,6 +343,7 @@ def test_real_init_path_saves_config_without_touching_runtime(tmp_path, existing
              'ORCAN_CONFIG_FILE': str(config), 'ORCAN_RUNTIME_DIR': str(runtime),
              'CONFIG': ''},
         capture_output=True, text=True,
+        check=False,
     )
     assert result.returncode == 0, result.stderr
     data = json.loads(config.read_text())
