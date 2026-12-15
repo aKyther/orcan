@@ -214,6 +214,11 @@ The generated prompt should include, where applicable:
 ### Prompt Quality Requirements
 
 - Generate focused, high-information prompts.
+- Use the shortest prompt that preserves the intended outcome and all mandatory
+  constraints. For a small change, include only the goal, the repository
+  context needed to act, and observable acceptance criteria. Add detail only
+  when omitting it could lead to a materially different implementation or a
+  missed regression.
 - Make the prompt independently understandable.
 - Avoid redundant instructions already covered by AGENTS.md.
 - Describe WHAT and WHY before prescribing HOW.
