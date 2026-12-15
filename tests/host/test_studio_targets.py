@@ -4,13 +4,18 @@ import json
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier
 
 import pytest
+
 from ._scripts_loader import load_script
 
-pytestmark = pytest.mark.integration
-
 target = load_script("studio-target.py")
+
+
+@pytest.fixture(autouse=True)
+def synthetic_host(monkeypatch):
+    monkeypatch.setattr(target, "fingerprint", lambda: "fixture-host")
 
 
 def config(root: Path, name="tester") -> Path:
@@ -28,10 +33,18 @@ def test_probe_never_initializes_and_concurrent_registration_is_stable(tmp_path)
     assert target.snapshot(tmp_path, cfg)["state"] == "unregistered"
     assert cfg.read_bytes() == original
     assert not (tmp_path / "studio-host.json").exists()
+    ready = Barrier(4)
+
+    def register(_):
+        ready.wait(timeout=5)
+        return target.register(tmp_path, cfg)
+
     with ThreadPoolExecutor(max_workers=4) as pool:
-        results = list(pool.map(lambda _: target.register(tmp_path, cfg), range(4)))
-    assert all(item == results[0] for item in results)
-    assert results[0]["state"] == "ready"
+        results = list(pool.map(register, range(4)))
+
+    stored = target.snapshot(tmp_path, cfg)
+    assert stored["state"] == "ready"
+    assert results == [stored] * 4
     assert json.loads(cfg.read_text())["identity"]["name"] == "Kept snapshot"
 
 
@@ -67,20 +80,21 @@ def test_clone_requires_explicit_host_and_container_rekeying(tmp_path, monkeypat
     assert cloned["host_id"] != first["host_id"]
 
 
-def docker_result(monkeypatch, *, exists=False, available=True):
+def docker_result(monkeypatch, *, exists=False, available=True, listed=False):
+    operations = []
+
     def run(args, **kwargs):
-        if args[1] == "inspect":
-            return subprocess.CompletedProcess(
-                args,
-                0 if exists else 1,
-                stdout="sha256:container" if exists else "",
-                stderr="",
-            )
-        if not available:
+        operation = args[1]
+        operations.append(operation)
+        if operation == "inspect":
+            return subprocess.CompletedProcess(args, 0 if exists else 1, "", "")
+        if operation == "info" and not available:
             raise subprocess.CalledProcessError(1, args)
-        return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+        assert operation in {"info", "ps"}, args
+        return subprocess.CompletedProcess(args, 0, "sha256:container" if listed and operation == "ps" else "", "")
 
     monkeypatch.setattr(target.subprocess, "run", run)
+    return operations
 
 
 def test_replacement_archives_only_named_instance_and_allocates_new_id(
@@ -113,16 +127,28 @@ def test_replacement_archives_only_named_instance_and_allocates_new_id(
     assert new["container_id"] != registered["container_id"]
 
 
-@pytest.mark.parametrize("exists,available", [(True, True), (False, False)])
-def test_replacement_refuses_live_container_or_unavailable_docker(
-    tmp_path, monkeypatch, exists, available
+@pytest.mark.parametrize(
+    "docker, error, diagnostic, expected",
+    [
+        ({"exists": True}, ValueError, "Remove the container with Down", ["inspect"]),
+        ({"available": False}, subprocess.CalledProcessError, "docker.*info", ["inspect", "info"]),
+        ({"listed": True}, ValueError, "Container still exists", ["inspect", "info", "ps"]),
+    ],
+    ids=["inspect-found", "daemon-unavailable", "inventory-found"],
+)
+def test_replacement_checks_docker_before_moving_the_instance(
+    tmp_path, monkeypatch, docker, error, diagnostic, expected
 ):
     cfg = config(tmp_path)
     registered = target.register(tmp_path, cfg)
-    docker_result(monkeypatch, exists=exists, available=available)
-    with pytest.raises((ValueError, subprocess.CalledProcessError)):
+    original = cfg.read_bytes()
+    operations = docker_result(monkeypatch, **docker)
+
+    with pytest.raises(error, match=diagnostic):
         target.retire(tmp_path, cfg, "orcan-tester", registered["container_id"], True)
-    assert cfg.exists()
+
+    assert operations == expected
+    assert cfg.read_bytes() == original
 
 
 def test_replacement_refuses_projects_inside_instance_directory(tmp_path, monkeypatch):

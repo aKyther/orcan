@@ -1,4 +1,9 @@
-"""Pure partial-outcome contracts, with no Git or CLI subprocesses."""
+"""Worktree creation reports distinguish resumable and failed attachments."""
+
+import subprocess
+from unittest.mock import Mock
+
+import pytest
 
 from ._scripts_loader import load_script
 
@@ -22,7 +27,7 @@ def test_partial_bind_preserves_completed_steps_and_pending_order(
         tmp_path / "repo",
         "feature",
         tmp_path / "tree",
-        ["first", "second", "third"],
+        ["first", "second", "second", "third"],
         "repo--feature",
     )
     assert report["ok"] is True
@@ -30,8 +35,12 @@ def test_partial_bind_preserves_completed_steps_and_pending_order(
     assert report["result"]["completed"] == ["worktree created", "attached to first"]
     assert report["result"]["pending_workspaces"] == ["second", "third"]
     assert report["result"]["retry"] == "attachments_only"
-    assert len(calls) == 2
-    assert not any("remove" in command for command in calls)
+    assert calls == [
+        ["orcan", "context", "worktree", "create", "--repo", str(tmp_path / "repo"),
+         "--branch", "feature", "--path", str(tmp_path / "tree"),
+         "--workspace", "first", "--project", "repo--feature"],
+        ["orcan", "context", "add", str(tmp_path / "tree"), "--workspace", "second"],
+    ]
 
 
 def test_failure_before_creation_is_not_resumable(monkeypatch, tmp_path):
@@ -46,27 +55,31 @@ def test_failure_before_creation_is_not_resumable(monkeypatch, tmp_path):
     assert report == {"ok": False, "error": "blocked"}
 
 
-def test_creation_then_first_attachment_failure_requires_verified_worktree(
-    monkeypatch, tmp_path
+@pytest.mark.integration
+def test_first_attachment_failure_is_resumable_only_for_matching_real_worktree(
+    monkeypatch, tmp_path, committed_git_repo_factory
 ):
+    repository = committed_git_repo_factory(tmp_path / "repository")
     destination = tmp_path / "tree"
-    destination.mkdir()
-    monkeypatch.setattr(
-        worktree,
-        "run_command",
-        lambda command: worktree.subprocess.CompletedProcess(
-            command, 1, "", "bind failed"
-        ),
+    subprocess.run(
+        ["git", "-C", str(repository), "worktree", "add", "-b", "feature", str(destination)],
+        check=True,
+        capture_output=True,
     )
-    monkeypatch.setattr(worktree, "verified_worktree", lambda *args: True)
+    failed = Mock(side_effect=lambda command: subprocess.CompletedProcess(command, 1, "", "bind failed"))
+    monkeypatch.setattr(worktree, "run_command", failed)
+
     report = worktree.apply_worktree(
-        tmp_path / "repo", "feature", destination, ["first"], "repo--feature"
+        repository, "feature", destination, ["first", "second"], "repo--feature",
     )
-    assert report["result"]["pending_workspaces"] == ["first"]
-    monkeypatch.setattr(worktree, "verified_worktree", lambda *args: False)
-    assert (
-        worktree.apply_worktree(
-            tmp_path / "repo", "feature", destination, ["first"], "repo--feature"
-        )["ok"]
-        is False
+    assert report["outcome"] == "partial"
+    assert report["result"]["completed"] == ["worktree created"]
+    assert report["result"]["pending_workspaces"] == ["first", "second"]
+    assert report["result"]["retry"] == "attachments_only"
+
+    mismatch = worktree.apply_worktree(
+        repository, "different-branch", destination, ["first", "second"], "repo--feature",
     )
+    assert mismatch == {"ok": False, "error": "bind failed"}
+    assert failed.call_count == 2
+    assert destination.is_dir()
