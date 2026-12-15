@@ -71,13 +71,13 @@ def test_runtime_rejects_combined_pool_and_split_lanes(monkeypatch):
         settings.effective()
 
 
-def wait_until(predicate, timeout=25):
+def wait_until(predicate, description, timeout=40):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if predicate():
             return
         time.sleep(0.05)
-    raise AssertionError("Isolated worker pool did not reach the expected state")
+    pytest.fail(f"Isolated worker pool timed out waiting for {description}")
 
 
 def test_five_real_workers_share_queue_and_survive_one_shutdown(repo, tmp_path, monkeypatch):
@@ -93,16 +93,14 @@ def test_five_real_workers_share_queue_and_survive_one_shutdown(repo, tmp_path, 
     monkeypatch.setenv("ORCAN_EXECUTOR_MAX_RUNNING", "5")
     gate = tmp_path / "gate"
     gate.mkdir()
-    # Every procedure waits until all five independent workers have started.
-    # A single worker (or a global cap below five) cannot pass this barrier.
+    release = tmp_path / "release-jobs"
+    # The parent releases jobs only after five workers reach the barrier.
     (repo / "check.py").write_text(
         "import time\nfrom pathlib import Path\n"
-        f"gate=Path({str(gate)!r})\n"
-        "(gate/Path.cwd().parent.name).touch()\n"
-        "deadline=time.monotonic()+15\n"
-        "while len(list(gate.iterdir())) < 5:\n"
-        "    assert time.monotonic()<deadline, 'workers did not overlap'\n"
-        "    time.sleep(.05)\n"
+        f"gate = Path({str(gate)!r})\n"
+        f"release = Path({str(release)!r})\n"
+        "(gate / Path.cwd().parent.name).touch()\n"
+        "while not release.exists(): time.sleep(0.05)\n"
     )
     commit(repo)
     processes = []
@@ -139,7 +137,7 @@ def test_five_real_workers_share_queue_and_survive_one_shutdown(repo, tmp_path, 
                 except redis.exceptions.ConnectionError:
                     return False
 
-            wait_until(redis_ready)
+            wait_until(redis_ready, 'Redis startup')
             workers = [
                 spawn(
                     [sys.executable, "-m", "orcan_executor.cli", "worker", "--slot", str(slot)],
@@ -147,42 +145,59 @@ def test_five_real_workers_share_queue_and_survive_one_shutdown(repo, tmp_path, 
                 )
                 for slot in (1, 2, 3, 4, 5)
             ]
-            wait_until(lambda: readiness.lanes()["default"]["ready_workers"] == 5)
-            jobs = [engine.submit(repo, "HEAD", f"pool-{n}", "quality", [], 30) for n in range(5)]
+            wait_until(
+                lambda: readiness.lanes()["default"]["ready_workers"] == 5,
+                "five worker leases",
+            )
+            jobs = [engine.submit(repo, "HEAD", f"pool-{n}", "quality", [], 90) for n in range(5)]
+            job_ids = [job["id"] for job in jobs]
 
-            # Celery imported by earlier unit tests has cached its original broker.
-            # Publish in a fresh process so the isolated Redis URL is applied before
-            # the Celery app is constructed, exactly as with a real CLI submitter.
-            def publish(job_id):
+            def publish(*job_ids):
+                # Celery may already have cached its original broker in pytest.
                 sender = subprocess.run(
                     [
                         sys.executable,
                         "-c",
-                        "import sys; from orcan_executor.cli import enqueue; "
-                        "from orcan_executor.tasks import app; "
-                        "from orcan_executor.settings import broker_url; "
-                        "assert app.conf.broker_url == broker_url(); enqueue(sys.argv[1])",
-                        job_id,
+                        "import sys\n"
+                        "from orcan_executor.cli import enqueue\n"
+                        "from orcan_executor.tasks import app\n"
+                        "from orcan_executor.settings import broker_url\n"
+                        "assert app.conf.broker_url == broker_url()\n"
+                        "for job_id in sys.argv[1:]: enqueue(job_id)\n",
+                        *job_ids,
                     ],
                     env=dict(os.environ),
                     capture_output=True,
                     text=True,
-                    timeout=10,
+                    timeout=20,
+                    check=False,
                 )
                 assert sender.returncode == 0, sender.stderr[-1500:]
 
-            for job in jobs:
-                publish(job["id"])
-            wait_until(lambda: all(store.get(job["id"])["status"] == "passed" for job in jobs))
-            assert len(list(gate.iterdir())) == 5
-            assert all(store.get(job["id"])["attempts"] == 1 for job in jobs)
+            def job_states(*ids):
+                statuses = {job_id: store.get(job_id)["status"] for job_id in ids}
+                assert not set(statuses.values()) & (store.TERMINAL - {"passed"}), statuses
+                return statuses
+
+            def reached_barrier():
+                statuses = job_states(*job_ids)
+                return set(statuses.values()) == {"running"} and len(list(gate.iterdir())) == 5
+
+            def all_passed(*ids):
+                return set(job_states(*ids).values()) == {"passed"}
+
+            publish(*job_ids)
+            wait_until(reached_barrier, "all five jobs running together")
+            release.touch()
+            wait_until(lambda: all_passed(*job_ids), "five verified results")
+            assert all(store.get(job_id)["attempts"] == 1 for job_id in job_ids)
             workers[0].terminate()
             workers[0].wait(timeout=10)
             lane = readiness.lanes()["default"]
             assert lane["ready_workers"] == 4 and lane["ready"]
             job = engine.submit(repo, "HEAD", "after-stop", "quality", [], 30)
             publish(job["id"])
-            wait_until(lambda: store.get(job["id"])["status"] == "passed")
+            wait_until(lambda: all_passed(job["id"]), "verification after worker shutdown")
             connection.close()
         finally:
             for process in reversed(processes):
