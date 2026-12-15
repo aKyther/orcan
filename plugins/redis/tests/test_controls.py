@@ -144,26 +144,28 @@ def test_worker_consumes_exactly_the_selected_lane(monkeypatch, lane):
         app.conf.task_default_queue = original_queue
 
 
-def test_attention_not_hidden_by_active_jobs_or_recent_window(repo):
-    completed = submit(repo)
-    engine.cancel(completed['id'])
+def test_attention_counts_old_and_recent_results_independently_of_board_and_limit(repo):
+    old = submit(repo)
+    engine.cancel(old["id"])
     with store.database() as db:
-        db.execute("UPDATE jobs SET created='2020-01-01',finished='2020-01-01' WHERE id=?",
-                   (completed['id'],))
-    for _ in range(21):
-        queued = submit(repo)
-        store.publication(queued["id"], "published")
-    overview = store.attention_overview()
-    assert overview['count'] == 1
-    assert overview['jobs'][0]['id'] == completed['id']
-    assert completed['id'] not in [job['id'] for job in store.board(3)['jobs'][:20]]
-    store.acknowledge(completed['id'])
-    assert store.attention_overview() == {'count': 0, 'jobs': []}
+        db.execute(
+            "UPDATE jobs SET created='2020-01-01',finished='2020-01-01' WHERE id=?",
+            (old["id"],),
+        )
+    recent = submit(repo)
+    engine.cancel(recent["id"])
+    active = submit(repo)
+    store.publication(active["id"], "published")
 
+    visible = {job["id"] for job in store.board(3)["jobs"]}
+    assert visible == {recent["id"], active["id"]}
+    limited = store.attention_overview(limit=1)
+    assert limited["count"] == 2
+    assert [job["id"] for job in limited["jobs"]] == [recent["id"]]
 
-def test_attention_total_independent_of_limit(repo):
-    for _ in range(3):
-        engine.cancel(submit(repo)['id'])
-    overview = store.attention_overview(limit=1)
-    assert overview['count'] == 3
-    assert len(overview['jobs']) == 1
+    store.acknowledge(recent["id"])
+    outstanding = store.attention_overview(limit=1)
+    assert outstanding["count"] == 1
+    assert [job["id"] for job in outstanding["jobs"]] == [old["id"]]
+    store.acknowledge(old["id"])
+    assert store.attention_overview() == {"count": 0, "jobs": []}

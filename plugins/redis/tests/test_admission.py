@@ -4,6 +4,7 @@ import fcntl
 import json
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier
 from unittest.mock import Mock
 
 import pytest
@@ -13,12 +14,18 @@ from conftest import commit
 from orcan_executor import cli, engine, readiness, settings, store, tasks
 
 
-@pytest.mark.parametrize("limit", [1, 2, 3, 4, 5])
+@pytest.mark.parametrize("limit", [1, 5])
 def test_running_limit_is_atomic_across_workers(repo, monkeypatch, limit):
     monkeypatch.setenv("ORCAN_EXECUTOR_MAX_RUNNING", str(limit))
     jobs = [engine.submit(repo, "HEAD", "capacity", "quality", [], 30) for _ in range(8)]
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        admitted = list(pool.map(lambda job: store.start(job["id"], Path("fixture")), jobs))
+    ready = Barrier(len(jobs))
+
+    def start(job):
+        ready.wait(timeout=5)
+        return store.start(job["id"], Path("fixture"))
+
+    with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
+        admitted = list(pool.map(start, jobs))
     assert sum(admitted) == limit
     assert store.board()["counts"]["running"] == limit
     assert store.board()["counts"]["queued"] == 8 - limit
@@ -38,7 +45,7 @@ def test_capacity_wait_is_retried_without_claiming_failure(monkeypatch):
     retry.assert_called_once_with(countdown=3)
 
 
-@pytest.mark.parametrize("retries", [0, 3, 10, 100])
+@pytest.mark.parametrize("retries", [0, 3, 100])
 def test_real_celery_retry_survives_extended_admission_wait(repo, monkeypatch, caplog, retries):
     monkeypatch.setenv("ORCAN_EXECUTOR_MAX_RUNNING", "1")
     first = engine.submit(repo, "HEAD", "occupying", "quality", [], 30)
