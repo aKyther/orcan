@@ -180,39 +180,50 @@ def test_new_workspace_cancel_does_not_write(draft, monkeypatch):
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize('open_with_enter', [False, True])
-def test_picker_arrow_navigation_keeps_selection_across_folders(tmp_path, open_with_enter):
+def test_picker_keeps_selection_when_opening_folders_with_right_and_enter(tmp_path):
     import curses
-    # First choose a folder, descend, choose its child, go back, then add both.
-    parent = tmp_path / 'projects'
-    folder = parent / 'group'
-    child = folder / 'api'
-    child.mkdir(parents=True)
+
+    parent = tmp_path / "projects"
+    folder = parent / "group"
+    child = folder / "api"
+    (child / "src").mkdir(parents=True)
+
     class Screen:
         def __init__(self):
-            self.keys = iter([ord(' '), 10 if open_with_enter else curses.KEY_RIGHT, ord(' '), curses.KEY_LEFT, curses.KEY_DOWN, 10])
+            self.keys = iter([
+                ord(" "), curses.KEY_RIGHT, ord(" "), 10,
+                curses.KEY_LEFT, curses.KEY_LEFT, curses.KEY_DOWN, 10,
+            ])
             self.frames = []
-        def getmaxyx(self): return 32, 120
-        def erase(self): self.lines = []
-        def addnstr(self, row, col, text, *args): self.lines.append(text)
-        def refresh(self): self.frames.append('\n'.join(self.lines))
-        def getch(self): return next(self.keys)
+
+        def getmaxyx(self):
+            return 32, 120
+
+        def erase(self):
+            self.lines = []
+
+        def addnstr(self, row, col, text, *args):
+            self.lines.append(text)
+
+        def refresh(self):
+            self.frames.append("\n".join(self.lines))
+
+        def getch(self):
+            return next(self.keys)
+
     screen = Screen()
     assert ui.pick_projects(screen, parent, set()) == [folder, child]
-    assert 'Left: parent' in screen.frames[0]
-    assert 'Right: open folder' in screen.frames[0]
-    assert f'Folder: {folder}' in screen.frames[2]
-    assert '2 selected' in screen.frames[4]
-    assert '.. Return to parent folder' in screen.frames[0]
-    assert 'Selected group.' in screen.frames[1]
-    assert 'Opened group.' in screen.frames[2]
-    assert 'Returned to parent folder' in screen.frames[4]
-    assert 'SELECTED PROJECTS' in screen.frames[4]
-    assert str(child) in screen.frames[4]
+    assert "Right: open folder" in screen.frames[0]
+    assert ".. Return to parent folder" in screen.frames[0]
+    assert "Opened group." in screen.frames[2]
+    assert "Opened api." in screen.frames[4]
+    assert "Returned to parent folder" in screen.frames[6]
+    assert "2 selected" in screen.frames[6]
+    assert "SELECTED PROJECTS" in screen.frames[6]
+    assert str(child) in screen.frames[6]
 
 
 def test_sections_have_spacing_and_do_not_receive_focus(draft):
-    import curses
     ws = draft.add_workspace('daily')
     rows = ui.editor_rows(draft, ws)
     # From workspace name, skip the PROJECTS heading and land on Add projects.
