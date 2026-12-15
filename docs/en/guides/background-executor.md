@@ -1,49 +1,40 @@
 # Background executor
 
-Long checks can fill an agent conversation with build output and delay the next
-turn. The optional executor plugin runs project procedures in the background, checks
-an exact Git commit and sends a small result. Success carries counters, not logs.
-Failures carry up to three short test messages. Read long diagnostics in chunks.
+You can let Orcan run long project checks in the background while you keep
+working with your assistant. The optional executor sends a short report with
+the result and a few failure messages. It keeps full output on disk.
 
 ## Enable the plugin
 
-Build an updated Orcan image, then start it from the host:
+When you are ready to start Orcan, enable the executor for this start.
 
-```sh
+```bash
 orcan up --with-redis
 orcan executor doctor
 ```
 
-The flag enables Redis, one Celery worker, retention maintenance and a read-only
-FastAPI/Uvicorn dashboard in the **same Orcan container**, managed by Supervisor. Redis is
-bound to container loopback and has no published port. The dashboard is published
-at a **separate port on the same host/Tailscale binding as ttyd**. The default
-is port 8765, for example `http://YOUR-TAILSCALE-IP:8765/`.
-`TTYD_BIND` selects the shared host interface; set it to the host's Tailscale IP
-for a Tailscale-only bind. `ORCAN_EXECUTOR_PORT` changes the dashboard port without
-changing ttyd. `orcan executor url` prints the URL; wildcard binds print localhost,
-so use the host's Tailscale address when opening it from another device.
-`--web-terminal-auth USER:PASS` also protects the dashboard with the same credentials.
-Redis remains on container loopback with no published port.
+To enable it by default, select **Redis / background executor** under
+**Optional services** in [Settings](settings.md) and follow the steps after
+saving. An existing image needs to include the executor.
 
-Plain `orcan up` disables the plugin; `orcan up --resume` restores the saved choice.
-It combines with existing SSH, Docker, network and terminal flags. No Docker socket
-is required by the executor itself. Services run as the existing developer user.
-Dependencies are locked in a separate Python 3.12 environment in the image.
-
-Workspace `AGENTS.md` and `CLAUDE.md` are generated at startup and reconcile. They
-show the configured state and teach agents how to submit and consume results.
-A configured flag is not health: `doctor` checks broker and local worker readiness.
-When disabled or unavailable, agents use the usual direct workflow.
+Open **Jobs** in Cockpit, Orcan's terminal menu, to see recent checks. You
+can also run `orcan executor url` to get the address of the read-only dashboard
+on port 8765 by default. See [Dashboard settings](#dashboard-settings) for
+access from another device.
 
 ## Commands for users and agents
 
-Use `orcan executor help` on the host, or `orcan-executor help` inside Orcan.
-`orcan executor url` prints the dashboard URL. The built image installs the CLI,
-locked dependencies and supervised services; users do not need manual uv, Redis,
-Celery or Uvicorn commands. Host commands take the same subcommands and canonical
-repository paths as the container CLI. `orcan up --with-redis` is the only runtime
-opt-in. Agents learn these commands from their generated workspace context.
+Run `orcan executor help` on your computer, or `orcan-executor help` inside
+Orcan. For a first check, follow [First verification after
+startup](#first-verification-after-startup).
+
+### Dashboard settings
+
+The dashboard uses the same host interface as the browser terminal. Set its
+port under the Redis plugin in Settings. If the interface is bound to all
+addresses, `orcan executor url` prints a localhost URL. Use the host's address
+when connecting from another device. Browser terminal authentication also
+protects the dashboard. Redis stays inside the Orcan environment.
 
 ## Caller contract: keep useful evidence, leave successful output on disk
 
@@ -828,11 +819,9 @@ have a small path limit; diagnostic files are copied to the retained report.
 
 ## Executor plugin, admission and consumption
 
-The plugin ID is `executor`; Redis is its internal communication broker, not the
-execution engine. `--with-redis` remains the activation flag for compatibility.
-Use `orcan plugins list`, `orcan plugins validate` and
-`orcan plugins doctor --plugin executor`. Descriptors live in `plugins/` and do
-not execute third-party hooks. No agent message is sent without explicit notification opt-in; no merge or deployment starts automatically.
+Use `orcan plugins doctor --plugin redis` to check the executor package.
+The package ID is `redis`, and `executor` is an alias. Notifications require
+an explicit destination.
 
 Orcan stores named procedures per project outside the source tree. Python/pytest,
 Java/Gradle, Scala/sbt, lint, documentation and small custom checks use the same

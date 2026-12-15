@@ -53,9 +53,19 @@ def test_generated_guidance_enabled_and_disabled():
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize("enabled", ["0", "1"])
-@pytest.mark.parametrize("split,workers", [("0", str(n)) for n in range(1, 11)] + [("1", "1")])
-def test_supervisor_only_installs_module_when_enabled(tmp_path, enabled, split, workers):
+@pytest.mark.parametrize(
+    ("enabled", "split", "workers"),
+    [
+        pytest.param("0", "0", "3", id="disabled"),
+        pytest.param("1", "0", "1", id="one-worker"),
+        pytest.param("1", "0", "3", id="default-pool"),
+        pytest.param("1", "0", "10", id="largest-pool"),
+        pytest.param("1", "1", "1", id="split-lanes"),
+    ],
+)
+def test_supervisor_only_installs_module_when_enabled(
+    tmp_path, enabled, split, workers
+):
     result = subprocess.run(
         ["bash", str(ROOT / "docker/rootfs/usr/local/bin/orcan-supervisord")],
         env={
@@ -80,14 +90,23 @@ def test_supervisor_only_installs_module_when_enabled(tmp_path, enabled, split, 
     )
     assert result.returncode == 0, result.stderr
     programs = {p.stem for p in (tmp_path / "programs").glob("*.conf")}
-    assert ("executor-worker" in programs) == (enabled == "1")
-    assert ("executor-redis" in programs) == (enabled == "1")
-    assert ("executor-web" in programs) == (enabled == "1")
-    assert ("executor-notifications" in programs) == (enabled == "1")
-    assert ("executor-worker-heavy" in programs) == (enabled == "1" and split == "1")
-    assert ("executor-worker-light" in programs) == (enabled == "1" and split == "1")
-    for slot in range(2,11):
-        assert (f"executor-worker-{slot}" in programs) == (enabled == "1" and int(workers) >= slot)
+    expected = set()
+    if enabled == "1":
+        expected = {
+            "executor-maintenance",
+            "executor-notifications",
+            "executor-redis",
+            "executor-web",
+            "executor-worker",
+        }
+        expected.update(
+            f"executor-worker-{slot}" for slot in range(2, int(workers) + 1)
+        )
+        if split == "1":
+            expected.update({"executor-worker-heavy", "executor-worker-light"})
+    assert {
+        program for program in programs if program.startswith("executor-")
+    } == expected
     assert "cache-maintenance" in programs
     assert "keepalive" in programs
 
@@ -127,7 +146,9 @@ def test_dashboard_url_inherits_ttyd_host_and_has_own_port():
 
 @pytest.mark.integration
 @pytest.mark.parametrize("workers,split", [("0", "0"), ("11", "0"), ("2", "1")])
-def test_redis_package_rejects_invalid_pools_before_installing_programs(tmp_path, workers, split):
+def test_redis_package_rejects_invalid_pools_before_installing_programs(
+    tmp_path, workers, split
+):
     result = subprocess.run(
         ["bash", str(ROOT / "docker/rootfs/usr/local/bin/orcan-supervisord")],
         env={
@@ -137,11 +158,18 @@ def test_redis_package_rejects_invalid_pools_before_installing_programs(tmp_path
             "ORCAN_EXECUTOR_WORKERS": workers,
             "ORCAN_SUPERVISOR_DRY_RUN": "1",
             "ORCAN_SUPERVISOR_STATE_D": str(tmp_path),
-            "ORCAN_SUPERVISOR_CONF_D": str(ROOT / "docker/rootfs/etc/orcan/supervisor.d"),
-            "ORCAN_SUPERVISOR_CONF_TEMPLATE": str(ROOT / "docker/rootfs/etc/orcan/supervisord.conf"),
+            "ORCAN_SUPERVISOR_CONF_D": str(
+                ROOT / "docker/rootfs/etc/orcan/supervisor.d"
+            ),
+            "ORCAN_SUPERVISOR_CONF_TEMPLATE": str(
+                ROOT / "docker/rootfs/etc/orcan/supervisord.conf"
+            ),
             "ORCAN_SUPERVISOR_PLUGINS_D": str(ROOT / "plugins"),
             "ORCAN_SUPERVISOR_PYTHON": sys.executable,
-        }, check=False, capture_output=True, text=True,
+        },
+        check=False,
+        capture_output=True,
+        text=True,
     )
     assert result.returncode != 0
     assert not list((tmp_path / "programs").glob("executor-*.conf"))

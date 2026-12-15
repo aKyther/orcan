@@ -46,14 +46,14 @@ executing arbitrary descriptor-provided commands.
 | ssh | Host SSH mount/agent access | Capability marker and mount/socket presence; no remote login |
 | docker | Host Docker socket access | Socket presence/access, without executing project containers |
 | ttyd | Browser terminal | Local listener; authentication is a mode of this plugin |
-| executor | Background queue, worker and result flow | Broker and worker readiness via executor doctor |
+| redis | Background queue, worker and result flow | Broker and worker readiness via executor doctor |
 | cockpit | UI over workspace/tmux | UI/tmux availability and container resource diagnostics |
 
 ```sh
 orcan plugins list
 orcan plugins validate
 orcan plugins doctor
-orcan plugins doctor --plugin executor
+orcan plugins doctor --plugin redis
 ```
 
 `validate` checks that declared flags have CLI handlers. `doctor` is a finite,
