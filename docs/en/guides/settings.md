@@ -42,7 +42,9 @@ Choose **Review and save**. Check the changes and select **Save reviewed
 settings**, **Back to editing**, or **Discard changes and close**. If settings
 changed in another terminal, reload the file before saving again.
 
-After saving, follow the commands shown by Settings. A change to installed
+After saving, follow the commands shown by Settings with the same
+[instance and path selectors](../reference/cli.md#select-an-instance).
+A change to installed
 tools needs a new image. A startup change may need you to finish active work
 and restart Orcan. Setting a value already in effect may only need
 `orcan sync`. Window layout applies to new sessions. Changes to how much terminal history
@@ -211,7 +213,9 @@ suffix such as `assistant-1`. The window status shows the role in square bracket
 
 The coder and reviewer profiles include guidance for Python, Scala, and Java.
 Use the assistant profile to talk through technical decisions, analyze code
-in the workspace, and develop prompts ready to give to another agent.
+in the workspace, and develop prompts ready to give to another agent. The
+profile instructs the assistant to analyze without editing files unless you
+explicitly ask it to make changes.
 
 An exact profile name wins before Orcan tries removing one numeric suffix.
 A name assigned by tmux automatic rename does not assign a role.

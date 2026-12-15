@@ -12,8 +12,11 @@ the same **workspace**, a named group of project folders.
 ## Return to your work
 
 Open your computer's terminal and run `orcan enter`. If Orcan is stopped,
-run `orcan up` and then `orcan enter`. If you changed settings while Orcan
-was stopped, run `orcan sync` before starting.
+start it before entering. Use `orcan up` to use saved configuration or
+`orcan up --resume` to reuse the previous startup choices, such as a browser
+terminal or SSH access. Supply any required authentication again. See
+[Startup flags](../reference/cli.md#orcan-up-flags) for details.
+If you changed settings while Orcan was stopped, run `orcan sync` before starting.
 
 Orcan reopens the last workspace when available or asks you to choose one.
 If your assistant is still running, continue in its terminal. Otherwise, [open your project and

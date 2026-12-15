@@ -20,6 +20,10 @@ wait for it to finish. If a command fails, see [Troubleshooting](../guides/troub
 Run `orcan setup` to see where this instance stores its configuration and
 workspace data, and which step comes next. You can run it again after startup
 to check the running instance. Use `orcan settings` to change saved settings.
+For a named instance or a custom configuration directory, keep the same
+[instance and path selectors](../reference/cli.md#select-an-instance) on each
+command you run. To start fresh in a custom directory on the default instance,
+use `ORCAN_HOME` to select that directory.
 
 ## 1. Choose your project
 
@@ -29,6 +33,11 @@ worktrees.
 ```bash
 orcan init --cli
 ```
+
+If you already use `CONFIG` to select a specific JSON file, open
+`orcan settings` with that selector and choose **Workspaces and projects**
+instead. Use the [workspace editor](../guides/settings.md#workspace-editor),
+then keep `CONFIG` for sync, build and startup.
 
 Press **Enter** to accept a suggested answer. For a numbered menu, type the
 number you want and press **Enter**.
@@ -57,7 +66,11 @@ orcan sync
 ```
 
 **Expected result:** Orcan prepares the files needed to connect your project.
-Repeat this step whenever you change your workspace configuration.
+Repeat this step whenever you change your workspace configuration. If `orcan up`
+later reports that `orcan.config.json` changed since the last sync, run
+`orcan sync` again and retry `orcan up`. The first sync can add the default
+[ownership exclusion](../reference/configuration.md#persistent-ownership-exclusions)
+after preparing the runtime files.
 
 ## 3. Prepare your agent
 

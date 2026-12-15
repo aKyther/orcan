@@ -74,13 +74,21 @@ see [Project folder locations](workflows.md#scenario-optional-git-worktree).
 
 ## Agent or Claude missing
 
-Run `orcan status` in your computer's terminal to check which agents are installed.
-If yours is missing, prepare it using
-[First session, step 3](../getting-started/quickstart.md#3-prepare-your-agent).
+Run `orcan status` in your computer's terminal to check the agent manifest
+for the current local image tag. To check a running container, use `orcan enter`
+and run the following command there. Replace `codex` with `claude` or `agent`
+when checking those clients. This looks for the executable without loading
+Orcan's shell aliases.
 
-A running container still uses its previous image. Finish active work and stop
-it with `orcan down`, then run `orcan up` and `orcan enter`. Launch the agent
-inside your project folder. See [Daily use](daily-use.md) for stopping and returning.
+```bash
+bash --noprofile --norc -c 'command -v codex'
+```
+
+If the image is missing your client, prepare it using
+[First session, step 3](../getting-started/quickstart.md#3-prepare-your-agent).
+A running container keeps the image it started with. To use the new image,
+finish active work, run `orcan down`, and follow
+[Return to your work](daily-use.md#return-to-your-work) to start and enter Orcan.
 
 ## Ask for help
 

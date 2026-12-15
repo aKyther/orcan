@@ -33,6 +33,18 @@ The `orcan` command is **Bash**, but config work on the host uses **Python 3** (
 
 Check with `orcan doctor`. Details: [Installation](../getting-started/installation.md).
 
+## Select an instance
+
+Use `orcan --instance NAME COMMAND` for every command targeting a named
+instance. If you set `ORCAN_INSTANCES_ROOT` to change where named instances
+are stored, keep that value for each command. For the default instance, keep
+any custom `ORCAN_HOME` you used to locate its configuration. Preserve an
+explicit `CONFIG` file selection when using `settings`, `sync`, `build` or
+`up`. To edit workspaces in an existing file selected by `CONFIG`, use
+**Workspaces and projects** in Settings. `init --cli` selects its file from
+the active configuration home. Apply the same selectors to next steps shown
+by `orcan setup` or Settings.
+
 ## Commands
 
 | Command | Role |
@@ -40,7 +52,7 @@ Check with `orcan doctor`. Details: [Installation](../getting-started/installati
 | `orcan setup` | Show effective paths, setup status and the next step. Use it before the first start or to check a configured instance. |
 | `orcan init` | Manage workspaces, project folders and worktrees. Run `orcan sync` after saving. Use `--cli` for the sequential wizard. |
 | `orcan init --scratch` | Prepare a first setup without workspaces or project folders. Continue with [First session](../getting-started/quickstart.md#2-apply-your-choices). |
-| `orcan init PATH` | Connect a project in the saved configuration and print a summary. Run `orcan sync` separately. |
+| `orcan init /absolute/path` | Connect a project in the saved configuration and print a summary. Run `orcan sync` separately. |
 | `orcan sync [--timings] [--prune-orphans] [--no-chown PATTERN] [--chown-exclude PATH]` | Apply saved settings and update workspace metadata, including in a running container. `--timings` reports runtime preparation, ownership, host reconcile and the container check and live reconcile on stderr. `--prune-orphans` also stops sessions for removed workspaces. The ownership flags add exclusions for that run. See [Persistent ownership exclusions](configuration.md#persistent-ownership-exclusions). |
 | `orcan migrate [--yes] [--no-symlink]` | Move configured projects under the managed root (`ORCAN_PROJECTS_ROOT`); dry-run unless `--yes` — fewer future container recreates |
 | `orcan settings [--cli]` | Terminal UI for startup plugins, agent/image selection, container and tmux settings, with review/save and a workspace-manager entry. `--cli` retains the sequential wizard. |
@@ -67,10 +79,10 @@ Check with `orcan doctor`. Details: [Installation](../getting-started/installati
 | `orcan up [--web-terminal \| --web-terminal-auth USER:PASS] [--docker-socket \| --network NAME] [--ssh] [--github [--github-hostname HOST]] [--gitlab [--gitlab-hostname HOST]]` | Start container (`orcan enter` locally; pick **one** browser mode: `--web-terminal` or `--web-terminal-auth`); optional socket **or** network join (pick one) + SSH; hints if a newer release exists |
 | `orcan down` | Stop containers |
 | `orcan build [--agent NAME [...] \| --all-agents] [--force] [--no-cache] [--prune] [--remove-previous]` | Build `orcan:latest` + `orcan:<VERSION>` with explicit clients. `--prune` removes dangling Orcan images. `--remove-previous` asks `[y/n]` before removing previous local `orcan` tags/images after success; images used by containers are kept. Neither option deletes containers, sandbox data, workspaces, or BuildKit cache. Never publishes. |
-| `orcan status` | Product version, installation (`ORCAN_ROOT`), configuration home (`ORCAN_HOME`), data (`ORCAN_DATA`), config file, runtime summary, and the image agent manifest |
+| `orcan status` | Product version, installation (`ORCAN_ROOT`), configuration home (`ORCAN_HOME`), data (`ORCAN_DATA`), config file, container running state, and the agent manifest of the current local image tag |
 | `orcan pull` | Pull portable all-agents `orcan:<VERSION>` → `orcan:latest` |
 | `orcan publish` | Push an all-agents `orcan:latest` (**manual**; partial images are refused) |
-| `orcan url` | Print browser terminal URL (requires `orcan up --web-terminal`) |
+| `orcan url` | Print the browser terminal URL when the current startup enables it through saved settings or startup flags. See [Browser terminal address](#browser-terminal-address). |
 | `orcan enter` / `orcan go-in` | Resume the last workspace used on the tmux server, or select one with `--choose`. Use `--launcher` for Cockpit, `--scratch` for a project-free tmux session, `--shell` for zsh, or `--tmux [SESSION]` to attach to an existing session. |
 | `orcan attach WORKSPACE` | Create or resume a workspace's tmux session in the current terminal. Pass the configured workspace name. Over SSH, allocate a terminal with `ssh -tt HOST 'orcan attach WORKSPACE'`. |
 | `orcan update` | Dev channel: fast-forward this checkout to `origin/main` |
@@ -78,6 +90,13 @@ Check with `orcan doctor`. Details: [Installation](../getting-started/installati
 | `orcan downgrade [--to VERSION]` | Previous SemVer release, or pin an older `--to` (refuses newer targets) |
 | `orcan uninstall [--cli-only] [--purge-data] [--purge-images]` | Stop/remove Orcan runtime and CLI. `--cli-only` keeps containers, images and data; it cannot be combined with purge flags. Data/images are opt-in; `ORCAN_PROJECTS_ROOT` and configured projects are preserved |
 | `orcan version` / `orcan help` | Version / help |
+
+### Browser terminal address
+
+`orcan url` derives the address and port from the current settings. If you
+changed the bind address or port since starting the container, or resumed a
+startup with older settings, check the published address and port with
+`docker port CONTAINER`. Use the container name printed by `orcan status`.
 
 ### Optional
 
@@ -211,7 +230,7 @@ connection configuration.
 
 | Flag | Effect |
 | --- | --- |
-| *(none)* | Local-only container — no published ttyd port; use `orcan enter` |
+| *(none)* | Use saved startup settings. The browser terminal is disabled by default. Use `orcan enter` for local access. |
 | `--web-terminal` \| `--web-terminal-auth USER:PASS` | **Pick one.** `--web-terminal`: browser terminal, no password. `--web-terminal-auth USER:PASS`: same browser terminal **with** HTTP basic auth. Do not pass both. (`TTYD_BIND` defaults to `0.0.0.0`.) |
 | `--docker-socket` \| `--network NAME` | **Pick one.** `--docker-socket`: mount `/var/run/docker.sock` (Docker-from-Docker). `--network NAME`: join an existing Docker network (no socket) |
 | `--resume` | Restart with the flags of the last `orcan up` (kept across `orcan down`, stored in `mounts/last-up.json`, never the ttyd password). A previous `--web-terminal-auth` start must pass `--web-terminal-auth USER:PASS` again. Orcan Studio Start/Restart use this. |

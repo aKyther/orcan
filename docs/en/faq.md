@@ -13,7 +13,9 @@ your account, sign-in and billing.
 
 See [Your first session](getting-started/quickstart.md#3-prepare-your-agent)
 for the first-time choices and [Image profiles](guides/image-profiles.md) for all
-supported clients. Run `orcan status` to see which clients you installed.
+supported clients. `orcan status` reports clients in the current local image.
+See [missing agent](guides/troubleshooting.md#agent-or-claude-missing) to
+check which client is available in a running container.
 
 ## Can I work in my usual terminal?
 
@@ -31,8 +33,8 @@ Follow [Switch workspaces or open another project](guides/daily-use.md#switch-wo
 
 ## Why haven't my settings taken effect?
 
-Run `orcan sync` after saving changes. See the [Configuration guide](getting-started/configuration.md)
-for how to apply settings.
+Run `orcan sync` after saving changes. Some settings also require a new
+image or a recreated container. See the [Configuration guide](getting-started/configuration.md).
 
 ## Will I stay signed in after restarting Orcan?
 
