@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import pty
 import subprocess
 import unittest
 from pathlib import Path
@@ -11,6 +13,55 @@ import pytest
 pytestmark = pytest.mark.integration
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def test_attach_preserves_terminal_and_resolves_container_once(tmp_path: Path) -> None:
+    script = r"""
+        set -Eeuo pipefail
+        trace="$1"
+        ORCAN_CLI_DIR="$PWD/cli"
+        source cli/lib/compose.sh
+        source cli/commands/attach.sh
+        orcan_require_docker() { echo 'checked Docker' >> "$trace"; }
+        orcan_load_config() {
+            echo 'loaded config' >> "$trace"
+            ORCAN_INSTANCE=test
+        }
+        orcan_record_workspace_use() { :; }
+        orcan_info() { :; }
+        docker() {
+            if [[ "$*" == 'ps -q -f name=^orcan-test$' ]]; then
+                echo 'resolved container' >> "$trace"
+                echo 'test-container-id'
+            elif [[ "$*" == "exec orcan-test orcan-workspaces list" ]]; then
+                if IFS= read -r line; then return 42; fi
+                printf 'Main workspace\t/workspace/main\tmain-session\trepo\n'
+            else
+                [[ "$1" == exec && "$2" == -it && "$3" == orcan-test && -t 0 && -t 1 ]] || return 43
+                IFS= read -r line && [[ "$line" == 'queued input' ]]
+            fi
+        }
+        orcan_cmd_attach 'Main workspace'
+    """
+    trace = tmp_path / "trace"
+    master, terminal = pty.openpty()
+    try:
+        os.write(master, b"queued input\n")
+        result = subprocess.run(
+            ["bash", "-c", script, "attach-test", str(trace)],
+            cwd=ROOT,
+            stdin=terminal,
+            stdout=terminal,
+            stderr=subprocess.PIPE,
+            text=True,
+            check=False,
+            timeout=10,
+        )
+    finally:
+        os.close(terminal)
+        os.close(master)
+    assert result.returncode == 0, result.stderr
+    assert trace.read_text() == "checked Docker\nloaded config\nresolved container\n"
 
 
 def run_shell(script: str) -> subprocess.CompletedProcess[str]:
@@ -33,13 +84,17 @@ class AttachCliTests(unittest.TestCase):
             source cli/lib/common.sh
             source cli/commands/attach.sh
             orcan_require_docker() { :; }
+            orcan_load_config() { :; }
+            orcan_running_container_name() { echo orcan-test; }
             orcan_record_workspace_use() { :; }
             orcan_info() { :; }
-            orcan_enter_exec() {
-                if [[ "$1" == "orcan-workspaces" ]]; then
-                    printf 'Main workspace\\t/workspace/main\\tmain-session\\trepo\\n'
-                    return 0
-                fi
+            docker() {
+                [[ "$*" == "exec orcan-test orcan-workspaces list" ]] || return 1
+                printf 'Main workspace\\t/workspace/main\\tmain-session\\trepo\\n'
+            }
+            orcan_exec_in_container() {
+                [[ "$1" == orcan-test ]] || return 1
+                shift
                 printf '%s|' "$@"
             }
             orcan_cmd_attach 'Main workspace'
@@ -72,8 +127,11 @@ class AttachCliTests(unittest.TestCase):
             source cli/lib/common.sh
             source cli/commands/attach.sh
             orcan_require_docker() { :; }
-            orcan_enter_exec() {
-                [[ "$1" == "orcan-workspaces" ]] && printf 'Known\\t/workspace/known\\tknown\\trepo\\n'
+            orcan_load_config() { :; }
+            orcan_running_container_name() { echo orcan-test; }
+            docker() {
+                [[ "$*" == "exec orcan-test orcan-workspaces list" ]] || return 1
+                printf 'Known\\t/workspace/known\\tknown\\trepo\\n'
             }
             orcan_cmd_attach missing
             """

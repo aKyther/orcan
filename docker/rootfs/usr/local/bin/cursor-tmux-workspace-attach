@@ -47,19 +47,25 @@ tmux_cmd() {
 # Keep ORCAN_* out of the tmux *global* environment so session A does not
 # leak into session B's first pane / bashrc.
 clear_global_orcan_env() {
-    tmux_cmd set-environment -gu ORCAN_WORKSPACE_NAME 2>/dev/null || true
-    tmux_cmd set-environment -gu ORCAN_WORKSPACE_ROOT 2>/dev/null || true
-    tmux_cmd set-environment -gu ORCAN_PROJECT_NAME 2>/dev/null || true
-    tmux_cmd set-environment -gu ORCAN_PROJECT_PATH 2>/dev/null || true
-    tmux_cmd set-environment -gu HISTFILE 2>/dev/null || true
+    tmux_cmd \
+        set-environment -gu ORCAN_WORKSPACE_NAME \; \
+        set-environment -gu ORCAN_WORKSPACE_ROOT \; \
+        set-environment -gu ORCAN_PROJECT_NAME \; \
+        set-environment -gu ORCAN_PROJECT_PATH \; \
+        set-environment -gu HISTFILE 2>/dev/null || true
 }
 
 set_session_env() {
-    tmux_cmd set-environment -t "=${SESSION}" ORCAN_WORKSPACE_NAME "${WORKSPACE_LABEL}"
-    tmux_cmd set-environment -t "=${SESSION}" ORCAN_WORKSPACE_ROOT "${WORKSPACE_ROOT}"
-    tmux_cmd set-environment -t "=${SESSION}" ORCAN_PROJECT_NAME "${WORKSPACE_LABEL}"
-    tmux_cmd set-environment -t "=${SESSION}" ORCAN_PROJECT_PATH "${WORKSPACE_ROOT}"
-    tmux_cmd set-environment -t "=${SESSION}" HISTFILE "${WORKSPACE_HISTFILE}"
+    local target="=${SESSION}"
+    # tmux interprets a trailing semicolon in argv as a command separator.
+    local label="${WORKSPACE_LABEL/%;/\\;}"
+    local root="${WORKSPACE_ROOT/%;/\\;}"
+    tmux_cmd \
+        set-environment -t "${target}" ORCAN_WORKSPACE_NAME "${label}" \; \
+        set-environment -t "${target}" ORCAN_WORKSPACE_ROOT "${root}" \; \
+        set-environment -t "${target}" ORCAN_PROJECT_NAME "${label}" \; \
+        set-environment -t "${target}" ORCAN_PROJECT_PATH "${root}" \; \
+        set-environment -t "${target}" HISTFILE "${WORKSPACE_HISTFILE}"
     tmux_cmd set -g mouse on 2>/dev/null || true
     clear_global_orcan_env
 }
@@ -100,18 +106,20 @@ bootstrap_session() {
     clear_global_orcan_env
 
     # -e sets session env *before* the first pane's shell starts (bashrc).
-    tmux_cmd new-session -d -s "${SESSION}" -c "${WORKSPACE_ROOT}" \
-        -e "ORCAN_WORKSPACE_NAME=${WORKSPACE_LABEL}" \
-        -e "ORCAN_WORKSPACE_ROOT=${WORKSPACE_ROOT}" \
-        -e "ORCAN_PROJECT_NAME=${WORKSPACE_LABEL}" \
-        -e "ORCAN_PROJECT_PATH=${WORKSPACE_ROOT}" \
+    local label="${WORKSPACE_LABEL/%;/\\;}"
+    local root="${WORKSPACE_ROOT/%;/\\;}"
+    tmux_cmd new-session -d -s "${SESSION}" -c "${root}" \
+        -e "ORCAN_WORKSPACE_NAME=${label}" \
+        -e "ORCAN_WORKSPACE_ROOT=${root}" \
+        -e "ORCAN_PROJECT_NAME=${label}" \
+        -e "ORCAN_PROJECT_PATH=${root}" \
         -e "HISTFILE=${WORKSPACE_HISTFILE}" \
         -n "${WINDOW_PREFIX}-1"
     set_session_env
 
     for (( i=2; i<=INITIAL_WINDOWS; i++ )); do
         title="${WINDOW_PREFIX}-${i}"
-        tmux_cmd new-window -t "=${SESSION}" -n "${title}" -c "${WORKSPACE_ROOT}"
+        tmux_cmd new-window -t "=${SESSION}" -n "${title}" -c "${root}"
     done
 
     tmux_cmd select-window -t "=${SESSION}:1"

@@ -114,6 +114,10 @@ strictly missing-only.
 
 ## tmux notes (3.6a)
 
+Pane borders show the foreground command and the current directory using tmux
+formats. A tool launched through an interpreter may display the interpreter's
+name, such as `node`.
+
 ### Prefix bindings (after `C-Space`)
 
 | Keys | Action |

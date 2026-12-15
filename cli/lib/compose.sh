@@ -147,6 +147,11 @@ orcan_container_name() {
 orcan_require_running_container() {
     orcan_require_docker
     orcan_load_config
+    orcan_running_container_name
+}
+
+# Check container state after Docker and its configuration have been resolved.
+orcan_running_container_name() {
     local name
     name="$(orcan_container_name)"
     if ! docker ps -q -f "name=^${name}$" 2>/dev/null | grep -q .; then

@@ -71,7 +71,7 @@ Check with `orcan doctor`. Details: [Installation](../getting-started/installati
 | `orcan publish` | Push an all-agents `orcan:latest` (**manual**; partial images are refused) |
 | `orcan url` | Print browser terminal URL (requires `orcan up --web-terminal`) |
 | `orcan enter` / `orcan go-in` | Resume the last workspace used on the tmux server, or select one with `--choose`. Use `--launcher` for Cockpit, `--scratch` for a project-free tmux session, `--shell` for zsh, or `--tmux [SESSION]` to attach to an existing session. |
-| `orcan attach WORKSPACE` | Create or resume one configured workspace's tmux session and attach the current terminal. For a remote native terminal: `ssh -tt HOST 'orcan attach WORKSPACE'` |
+| `orcan attach WORKSPACE` | Create or resume a workspace's tmux session in the current terminal. Pass the configured workspace name. Over SSH, allocate a terminal with `ssh -tt HOST 'orcan attach WORKSPACE'`. |
 | `orcan update` | Dev channel: fast-forward this checkout to `origin/main` |
 | `orcan upgrade [--to VERSION]` | Release channel: newest release tag `vX.Y.Z` (default), or `--to` pins one (up or down) |
 | `orcan downgrade [--to VERSION]` | Previous SemVer release, or pin an older `--to` (refuses newer targets) |

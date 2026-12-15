@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 - Configure the executor dashboard bind address independently from the browser terminal in Settings.
+- Preserve the caller's terminal and resolve the running container once when attaching to a workspace by name.
+- Render pane labels with native tmux formats and batch tmux environment updates when opening a workspace.
 - Use the browser terminal container port in Compose publishing and health checks, as shown in the startup preview.
 - Carry the Settings color and spacing into the workspace editor, host paths and SSH setup help.
 - Clarify version-tag selection and the next steps after changing Orcan versions.

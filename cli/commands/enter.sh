@@ -3,8 +3,14 @@
 # Enter the running container from a local host terminal (alongside ttyd).
 
 orcan_enter_exec() {
-    local cname flags=()
+    local cname
     cname="$(orcan_require_running_container)"
+    orcan_exec_in_container "${cname}" "$@"
+}
+
+orcan_exec_in_container() {
+    local cname="$1" flags=()
+    shift
     if [[ -t 0 && -t 1 ]]; then
         flags=(-it)
     else

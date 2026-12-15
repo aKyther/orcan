@@ -7,7 +7,7 @@
 source "${ORCAN_CLI_DIR}/commands/enter.sh"
 
 orcan_cmd_attach() {
-    local workspace="" rows name root session _repos
+    local workspace="" container rows name root session _repos
 
     case "${1:-}" in
         -h|--help)
@@ -30,20 +30,26 @@ EOF
     [[ -n "${workspace}" ]] || orcan_usage_error "workspace name must not be empty"
 
     orcan_require_docker
-    rows="$(orcan_enter_exec orcan-workspaces list)" \
+    orcan_load_config
+    container="$(orcan_running_container_name)"
+    rows="$(docker exec "${container}" orcan-workspaces list </dev/null)" \
         || orcan_die "could not read workspaces from the running container"
 
     name=""
     root=""
     session=""
     while IFS=$'\t' read -r name root session _repos; do
-        [[ "${name}" == "${workspace}" ]] || continue
-        [[ -n "${root}" && -n "${session}" ]] || break
-        orcan_record_workspace_use "${name}" || true
-        orcan_info "attaching workspace: ${workspace}"
-        orcan_enter_exec cursor-tmux-workspace-attach "${session}" "${root}" "${name}"
-        return $?
+        if [[ "${name}" == "${workspace}" ]]; then
+            break
+        fi
     done <<< "${rows}"
 
-    orcan_die "workspace not found: ${workspace} (run: orcan context show)"
+    if [[ "${name}" != "${workspace}" || -z "${root}" || -z "${session}" ]]; then
+        orcan_die "workspace not found: ${workspace} (run: orcan context show)"
+    fi
+
+    orcan_record_workspace_use "${name}" || true
+    orcan_info "attaching workspace: ${workspace}"
+    # Keep the caller's terminal on stdin when starting tmux.
+    orcan_exec_in_container "${container}" cursor-tmux-workspace-attach "${session}" "${root}" "${name}"
 }
