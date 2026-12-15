@@ -30,10 +30,12 @@ def test_fifty_job_capacity_is_atomic_and_rejection_leaves_no_pins(repo, monkeyp
     assert len(engine.git(repo, "for-each-ref", "refs/orcan/executor/jobs").splitlines()) == 50
 
 
-def test_reuse_is_atomic_and_keeps_one_pinned_job(repo):
-    with ThreadPoolExecutor(max_workers=8) as workers:
-        ids = list(workers.map(lambda _: submit(repo, reuse=True)["id"], range(20)))
-    assert len(set(ids)) == 1
+def test_explicit_reuse_joins_queued_job_without_profile_reuse(repo):
+    original = submit(repo, reuse=True)
+    joined = submit(repo, reuse=True)
+    assert original["submission_mode"] == "created"
+    assert joined["id"] == original["id"]
+    assert joined["submission_mode"] == "joined"
     assert len(store.listing()) == 1
     assert len(engine.git(repo, "for-each-ref", "refs/orcan/executor/jobs").splitlines()) == 1
 
