@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import pytest
-
 import json
 import os
 import subprocess
 from pathlib import Path
+
+import pytest
 
 pytestmark = pytest.mark.integration
 
@@ -122,50 +122,7 @@ def test_probe_emits_only_the_versioned_json_contract(
     ]
 
 
-def test_probe_reports_last_up_flags_without_credentials(tmp_path: Path) -> None:
-    last_up = tmp_path / "last-up.json"
-    last_up.write_text(json.dumps({
-        "WITH_DOCKER": "0", "WITH_GIT": "1", "WITH_NETWORK": "1", "WITH_TTYD": "1",
-        "WITH_TTYD_AUTH": "1", "NETWORK_NAME": "my net", "WITH_GITHUB": "1",
-        "GITHUB_HOSTNAME": "github.company.test", "WITH_GITLAB": "1",
-        "GITLAB_HOSTNAME": "gitlab.company.test",
-    }), encoding="utf-8")
-    result = subprocess.run(
-        [
-            "python3",
-            "scripts/repository/studio-probe.py",
-            "--protocol=1",
-            "--version=test",
-            f"--home={tmp_path}",
-            f"--data={tmp_path}",
-            f"--projects-root={tmp_path}",
-            f"--workspace-index={tmp_path / 'workspaces' / 'index.json'}",
-            f"--config={tmp_path / 'missing.json'}",
-            f"--runtime={tmp_path / 'missing.json'}",
-            "--image=orcan:test",
-            "--container=orcan-test",
-            f"--last-up={last_up}",
-        ],
-        cwd=ROOT,
-        env={**os.environ, "ORCAN_STUDIO_DOCKER": "definitely-not-docker"},
-        text=True,
-        capture_output=True,
-        check=True,
-    )
-
-    assert json.loads(result.stdout)["runtime"]["launch"] == {
-        "recorded": True,
-        "docker": False,
-        "git": True,
-        "github": "github.company.test",
-        "gitlab": "gitlab.company.test",
-        "network": "my net",
-        "ttyd": True,
-        "ttyd_auth": True,
-    }
-
-
-def test_probe_uses_the_last_synced_workspace_index_when_config_is_missing(
+def test_probe_reports_last_launch_and_workspace_index_without_live_config(
     tmp_path: Path,
     git_repo_factory,
 ) -> None:
@@ -185,6 +142,13 @@ def test_probe_uses_the_last_synced_workspace_index_when_config_is_missing(
         ),
         encoding="utf-8",
     )
+    last_up = tmp_path / "last-up.json"
+    last_up.write_text(json.dumps({
+        "WITH_DOCKER": "0", "WITH_GIT": "1", "WITH_NETWORK": "1", "WITH_TTYD": "1",
+        "WITH_TTYD_AUTH": "1", "NETWORK_NAME": "my net", "WITH_GITHUB": "1",
+        "GITHUB_HOSTNAME": "github.company.test", "WITH_GITLAB": "1",
+        "GITLAB_HOSTNAME": "gitlab.company.test",
+    }), encoding="utf-8")
     result = subprocess.run(
         [
             "python3",
@@ -199,15 +163,33 @@ def test_probe_uses_the_last_synced_workspace_index_when_config_is_missing(
             f"--runtime={tmp_path / 'missing-runtime.json'}",
             "--image=orcan:test",
             "--container=orcan-test",
+            f"--last-up={last_up}",
         ],
         cwd=ROOT,
-        env={**os.environ, "ORCAN_STUDIO_DOCKER": "definitely-not-docker"},
+        env={
+            **os.environ,
+            "ORCAN_STUDIO_DOCKER": "definitely-not-docker",
+            "GH_TOKEN": "fixture-studio-github-token",
+            "GITLAB_TOKEN": "fixture-studio-gitlab-token",
+        },
         text=True,
         capture_output=True,
         check=True,
     )
 
     report = json.loads(result.stdout)
+    assert "fixture-studio-github-token" not in result.stdout
+    assert "fixture-studio-gitlab-token" not in result.stdout
+    assert report["runtime"]["launch"] == {
+        "recorded": True,
+        "docker": False,
+        "git": True,
+        "github": "github.company.test",
+        "gitlab": "gitlab.company.test",
+        "network": "my net",
+        "ttyd": True,
+        "ttyd_auth": True,
+    }
     assert report["context"]["configuration"]["state"] == "runtime_index"
     assert report["context"]["configuration"]["source"] == "runtime_index"
     assert report["context"]["configuration"]["editable"] is False
