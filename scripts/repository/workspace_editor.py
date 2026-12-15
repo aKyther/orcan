@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import curses
+import textwrap
 from pathlib import Path
 
 from context_selection import scan_dirs
+from context_tui import _COLOR_INFO, _COLOR_WARN
 from git_worktrees import is_git_repo, is_under_managed_root, suggest_worktree_branch
 from workspace_draft import WorkspaceDraft
 
@@ -13,41 +15,71 @@ def _text(value):
     return ''.join(c if c.isprintable() else ' ' for c in str(value))
 
 
-def frame(screen, title, subtitle, items, cursor, message='', *, hint='Up/Down: choose   Enter: select   Esc: back', footer=None):
+def frame(screen, title, subtitle, items, cursor, message='', *,
+          hint='↑/↓ Move   Enter Select   Esc Back', footer=None, dirty=None):
     """One column, with the selected action explained below the list."""
     screen.erase()
     height, width = screen.getmaxyx()
-    def put(row, value, attr=0):
-        if 0 <= row < height and width > 1:
+    columns = max(1, width - 1)
+    try:
+        accent = curses.color_pair(_COLOR_INFO)
+        warning = curses.color_pair(_COLOR_WARN)
+    except curses.error:
+        accent = warning = 0
+
+    def put(row, value, attr=0, column=0):
+        if 0 <= row < height and column < columns:
             try:
-                screen.addnstr(row, 0, _text(value), width - 1, attr)
+                screen.addnstr(row, column, _text(value), columns - column, attr)
             except curses.error:
                 pass
-    put(0, title, curses.A_BOLD)
-    put(1, subtitle)
-    put(2, hint, curses.A_DIM)
-    # Section headings get a quiet divider and breathing room. They remain
-    # non-interactive and arrow navigation skips them.
+
+    status = 'Unsaved changes' if dirty else 'Saved'
+    if dirty is not None and columns >= 36:
+        status_column = columns - len(status)
+        put(0, title[:status_column - 2], curses.A_BOLD | accent)
+        put(0, status, curses.A_BOLD | warning if dirty else curses.A_DIM, status_column)
+    else:
+        put(0, title, curses.A_BOLD | accent)
+        if dirty is not None:
+            subtitle = status
+    put(1, subtitle, curses.A_DIM)
+    put(2, '─' * columns, accent)
+
     display = []
     selected_row = 0
-    for index, (key, label, description) in enumerate(items):
+    for index, (key, label, _) in enumerate(items):
         heading = key is None and label.isupper()
         if heading:
             if display:
                 display.append(('', 0))
-            label = '── ' + label + ' ' + '─' * max(0, min(width - len(label) - 5, 36))
+            label = '── ' + label
         if index == cursor:
             selected_row = len(display)
-        display.append((('  ' if key is None else '> ' if index == cursor else '  ') + label,
-                        curses.A_REVERSE if index == cursor else curses.A_BOLD if heading else 0))
-    visible = max(1, height - 8)
+        active = key is not None and index == cursor
+        if active:
+            display.append((('›  ' + label).ljust(columns), curses.A_REVERSE | accent))
+        else:
+            style = curses.A_BOLD | accent if heading else curses.A_DIM if key is None else 0
+            display.append(('   ' + label, style))
+
+    detail = _text(items[cursor][2]) if items else ''
+    # Give long paths and action descriptions a second line when space allows.
+    list_top = 4 if height >= 12 else 3
+    status_row = height - 2
+    detail_budget = max(0, min(2, status_row - list_top - 2))
+    detail_lines = textwrap.wrap(detail, columns)[:detail_budget]
+    detail_top = status_row - len(detail_lines)
+    visible = max(0, detail_top - list_top - 1)
     start = max(0, selected_row - visible + 1)
     for row, (label, attr) in enumerate(display[start:start + visible]):
-        put(4 + row, label, attr)
-    if items:
-        put(height - 3, items[cursor][2])
-    put(height - 2, message)
-    put(height - 1, footer or 'Draft only. Save changes creates worktrees and writes configuration; sync is separate.')
+        put(list_top + row, label, attr)
+    if visible:
+        put(detail_top - 1, '─' * columns, accent)
+    for row, line in enumerate(detail_lines, start=detail_top):
+        put(row, line)
+    put(status_row, message or footer or '', curses.A_BOLD | accent if message else curses.A_DIM)
+    put(height - 1, hint, curses.A_BOLD)
     screen.refresh()
 
 
@@ -280,7 +312,10 @@ def editor_rows(draft, ws=None):
 def run(screen, draft, args):
     from context_tui import _init_curses_session, _prompt_line, _confirm_line
     _init_curses_session()
-    curses.curs_set(0)
+    try:
+        curses.curs_set(0)
+    except curses.error:
+        pass
     screen.keypad(True)
     ws = None
     if args.workspace:
@@ -294,8 +329,8 @@ def run(screen, draft, args):
         cursor = min(cursor, len(items) - 1)
         if items[cursor][0] is None:
             cursor = next(i for i, row in enumerate(items) if row[0] is not None)
-        frame(screen, 'Orcan / ' + ('Workspace: ' + ws['name'] if ws else 'Workspaces'),
-              'Unsaved changes' if draft.dirty else 'Configuration matches the saved draft', items, cursor, message)
+        frame(screen, 'Orcan init / ' + ('Workspace: ' + ws['name'] if ws else 'Workspaces'),
+              str(draft.path), items, cursor, message, dirty=draft.dirty)
         key = screen.getch()
         if key in (curses.KEY_DOWN, ord('j')):
             cursor = move(items, cursor, 1)

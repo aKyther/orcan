@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Carry the Settings color and spacing into the workspace editor, host paths and SSH setup help.
 - Clarify version-tag selection and the next steps after changing Orcan versions.
 - Point fresh installations to project setup when `orcan doctor` reports missing runtime files.
 - Show the startup step in Settings when the terminal scrollback limit changes.

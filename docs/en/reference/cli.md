@@ -37,7 +37,7 @@ Check with `orcan doctor`. Details: [Installation](../getting-started/installati
 
 | Command | Role |
 | --- | --- |
-| `orcan init` | No PATH: TUI to create/edit workspaces (default) + show; run `orcan sync` separately. `--cli`: old sequential prompt wizard instead |
+| `orcan init` | Open the workspace editor with a visible draft status and guidance for the selected action. Run `orcan sync` after saving. Use `--cli` for the sequential wizard. |
 | `orcan init --scratch` | Prepare a first setup without workspaces or project folders. Continue with [First session](../getting-started/quickstart.md#2-apply-your-choices). |
 | `orcan init PATH` | Non-interactive: scaffold a single project (scripts/CI) + show; run `orcan sync` separately |
 | `orcan sync [--prune-orphans] [--no-chown PATTERN] [--chown-exclude PATH]` | Apply saved settings and update workspace metadata, including in a running container. `--prune-orphans` also stops sessions for removed workspaces. See [Persistent ownership exclusions](configuration.md#persistent-ownership-exclusions). |
@@ -287,6 +287,10 @@ Claude executor delivery uses only `submit --notify-tmux` from a registered
 ## Plugin defaults
 
 `orcan settings` contains a grouped list of startup plugins and their fields.
+Use **Host paths** to review directory groups and **Artifact storage** to review
+its host mount. For SSH host setup, open **Optional services** → **SSH** →
+**Setup help and examples**.
+
 `orcan up` starts the saved selection; existing flags and `--with NAME` /
 `--without NAME` override one start. See [Startup plugins](../guides/plugins.md)
 for package rules, credential sources and compatibility.

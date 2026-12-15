@@ -33,9 +33,11 @@ def safe_text(text):
     return ''.join(character if character.isprintable() else ' ' for character in str(text))
 
 
-def guidance_rows(lines, width):
+def guidance_rows(lines, width, *, spaced=False):
     result=[]
     for line in lines:
+        if spaced and result:
+            result.append((None, '', ''))
         for part in textwrap.wrap(safe_text(line), max(12, width-2), break_long_words=True, break_on_hyphens=False):
             result.append((None,part,''))
     return result
@@ -58,7 +60,7 @@ def detail_rows(model, page, width=100):
             if 'choices' in rule: limits.append('Choices: '+', '.join(map(str,rule['choices'])))
             if 'minimum' in rule: limits.append('Range: '+str(rule['minimum'])+' to '+str(rule['maximum']))
             result.extend(guidance_rows(([rule['help']] if rule.get('help') else [])+limits,width))
-        result.extend(guidance_rows(['Settings: plugins.'+name+' in orcan.config.json','Copyable help/examples: orcan plugins help --plugin '+name]+entry.get('help',[])+['Example JSON: '+example for example in entry['examples']],width))
+        result.extend(guidance_rows(['Settings: plugins.'+name+' in orcan.config.json','Copyable help/examples: orcan plugins help --plugin '+name]+entry.get('help',[])+['Example JSON: '+example for example in entry['examples']],width, spaced=name == 'ssh'))
         return result
     if page=='agents':
         agents=model.agents(); tools=model.tools()
@@ -174,6 +176,17 @@ def row_group(page, key, label):
         return {'agent': 'Clients', 'tool': 'Toolchains', 'python': 'Python runtimes'}[key.split(':')[0]]
     if page == 'plugins':
         return label.partition(' / ')[0]
+    if page == 'paths':
+        return {
+            'data_root': 'Data and cache',
+            'projects_root': 'Projects and workspaces',
+            'runtime_root': 'Runtime and integrations',
+            None: 'Path guidance',
+        }.get(key)
+    if page == 'storage':
+        return {'path': 'Host mount', 'local': 'Local storage', None: 'Storage guidance'}.get(key)
+    if page == 'plugin:ssh':
+        return {'__enabled__': 'SSH forwarding', 'help:plugin:ssh': 'Host setup'}.get(key)
     return None
 
 
@@ -205,6 +218,10 @@ def draw(screen, model, page, selected, message, top):
     keys = 'Enter Open   r Review   s Review/save   q Exit'
     if page == 'agents':
         subtitle = 'Image contents only. Save, sync, then build to apply image changes.'
+    elif page == 'paths':
+        subtitle = 'Directories on the host. Clear a value to restore its default.'
+    elif page == 'storage':
+        subtitle = 'Choose where Orcan writes artifacts and large temporary files.'
     if page == 'review':
         subtitle = 'Next: ' + (' → '.join(model.next_actions()) or 'no runtime action')
         keys = 'Enter Select   s Save   Esc Back   q Exit'
@@ -243,10 +260,13 @@ def draw(screen, model, page, selected, message, top):
         label = safe_text(label)
         value = safe_text(value)
         label_style = curses.A_BOLD if key is not None else 0
-        value_style = 0 if active else curses.A_DIM
+        is_path = page == 'paths' or (page == 'storage' and key in ('path', 'mount_path'))
+        if is_path and not value:
+            value = '(unset)'
+        value_style = 0 if active else accent if is_path else curses.A_DIM
         start = len(lines)
         if value and columns >= 76 and indent + len(label) < value_column - 1:
-            wrapped = textwrap.wrap(value, columns - value_column)
+            wrapped = textwrap.wrap(value, columns - value_column, break_on_hyphens=not is_path)
             lines.append((active, [(0, marker, 0), (indent, label, label_style),
                                    (value_column, wrapped[0] if wrapped else '', value_style)]))
             lines.extend((active, [(value_column, part, value_style)]) for part in wrapped[1:])
@@ -256,7 +276,8 @@ def draw(screen, model, page, selected, message, top):
             lines.extend((active, [(indent, part, label_style)]) for part in label_lines[1:])
             inset = min(indent + 2, columns - 1)
             lines.extend((active, [(inset, part, value_style)])
-                         for part in textwrap.wrap(value, max(1, columns - inset)))
+                         for part in textwrap.wrap(value, max(1, columns - inset),
+                                                   break_on_hyphens=not is_path))
         if index == selected:
             selected_start, selected_end = start, len(lines)
 
