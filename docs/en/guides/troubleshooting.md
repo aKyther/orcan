@@ -92,7 +92,7 @@ Review diagnostic output before sharing it; omit credentials and private paths.
 ## Browser terminal will not open
 
 For the terminal on your computer, use `orcan enter`. Browser access needs
-the [browser terminal plugin](plugins.md#one-start-overrides).
+the [browser terminal](workflows.md#browser-access).
 
 1. Run `orcan url` on the computer running Orcan.
 2. Open the address it shows. If it reports that browser access is disabled,

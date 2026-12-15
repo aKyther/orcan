@@ -10,9 +10,7 @@ Public interface for Orcan is the **`orcan`** command (Bash). Make targets remai
 
 ## Install
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/aKyther/orcan/main/install.sh | bash
-```
+Follow [Installation](../getting-started/installation.md) to install and check Orcan.
 
 | Path | Role |
 | --- | --- |
@@ -40,7 +38,7 @@ Check with `orcan doctor`. Details: [Installation](../getting-started/installati
 | Command | Role |
 | --- | --- |
 | `orcan init` | No PATH: TUI to create/edit workspaces (default) + show; run `orcan sync` separately. `--cli`: old sequential prompt wizard instead |
-| `orcan init --scratch` | Prepare a first setup without workspaces or project folders. Then use `orcan sync`, `orcan up`, and `orcan enter`. |
+| `orcan init --scratch` | Prepare a first setup without workspaces or project folders. Continue with [First session](../getting-started/quickstart.md#2-apply-your-choices). |
 | `orcan init PATH` | Non-interactive: scaffold a single project (scripts/CI) + show; run `orcan sync` separately |
 | `orcan sync [--prune-orphans] [--no-chown PATTERN] [--chown-exclude /absolute/path]` | Apply `orcan.config.json` → runtime JSON + `mounts/*`; live-reconciles a running container. `--prune-orphans` also kills orphaned tmux sessions from a removed/renamed workspace (default: report only). Use `--no-chown "external"` to skip ownership changes for every matching name at any depth under the data root, including its subtree. Quoted shell-style globs such as `--no-chown "external*"` are supported and case-sensitive; patterns contain no slashes. Repeat either flag for multiple exclusions. Repeat `--chown-exclude` to skip ownership changes for directories and their contents, such as SSHFS mounts. Exclusions are saved in `orcan.config.json` under `ownership.excluded_names` and `ownership.excluded_paths`, and apply to every later sync. `init` saves configuration without running sync. Remove entries there to re-enable ownership changes. They do not remove projects from the workspace. |
 | `orcan migrate [--yes] [--no-symlink]` | Move configured projects under the managed root (`ORCAN_PROJECTS_ROOT`); dry-run unless `--yes` — fewer future container recreates |

@@ -9,40 +9,15 @@ For opening your project, returning tomorrow and stopping Orcan, start with
 Commands run on your computer (the **host**) unless marked **container**.
 See [Core Ideas](../ideas/core-ideas.md) for workspace and context terms.
 
-## Scenario: start the day in one context
+## Use a local terminal { #local-terminal }
 
-Follow [Daily use](daily-use.md#return-to-your-work) for the normal startup
-sequence. The sections below cover additional access methods.
+[Daily use](daily-use.md) covers opening Orcan on the computer running it.
+To open a specific workspace by name, run `orcan attach my-workspace` with
+your workspace name. Use `orcan enter --scratch` to open a terminal without a
+project, or [start from scratch](../getting-started/quickstart.md#1-choose-your-project)
+if you are setting up Orcan for the first time.
 
-## Scenario: local terminal (not only the browser) { #local-terminal }
-
-**When:** you are on the same machine as the container (laptop), and you want a native terminal — or a second client alongside `--web-terminal`.
-
-Plain `orcan up` is local-only (no published port). **`orcan enter`** is the default path on the same machine. Add **`--web-terminal`** when you need the browser (remote / phone).
-
-```bash
-orcan enter
-orcan attach my-workspace
-orcan enter --launcher
-```
-
-With a single workspace, `orcan enter` opens it directly. With more than one,
-it resumes the last workspace used on the running tmux server. If no remembered
-workspace is available, choose by number. Use `orcan enter --choose` to show the
-list again, or `orcan attach WORKSPACE` to select by name.
-
-Inside tmux, press **Ctrl+Space**, then **s**, to switch sessions. The menu shows
-configured workspaces and live sessions. Choosing a workspace marked **(new)**
-starts its session. The active workspace appears on the left of the tmux status bar.
-
-For a first setup without projects, start with `orcan init --scratch`, then
-follow the [first-session steps](../getting-started/quickstart.md#2-apply-your-choices).
-Use `orcan enter --scratch` for a project-free shell in a running container.
-Orcan also uses it when the running configuration lists no workspaces. Files live
-in `.orcan-scratch` under the managed projects root and survive container
-recreation. The session itself lasts until it exits or the container stops.
-
-Alias: `orcan go-in` (same as `enter`). Default container name is `orcan-1` (`ORCAN_INSTANCE`). Detach tmux with prefix + `d` — the session keeps running for ttyd and other clients.
+For a terminal in your browser, see [Browser access](#browser-access).
 
 ## Scenario: remote native terminal
 
@@ -61,33 +36,19 @@ plus `d` without stopping agents. Configure `my-enclave` as an SSH host alias
 in `~/.ssh/config`. This needs SSH access to the **host** running Orcan — it
 does not publish ttyd or add an SSH server to the container.
 
-If ttyd disconnects or the browser page is refreshed, the new cockpit process
-automatically reattaches to its last workspace. tmux restores that session's
-active window and pane. This reconnect hint lives only in `/tmp`, so restarting
-the container may return to the workspace picker; tmux sessions remain intact.
+## Browser access
 
-| Keys | Action |
-| --- | --- |
-| **F4** / workspace pill | Open or close the workspace picker overlay |
-| **F5** | Peek the current workspace session brief |
-| **Click `🌀 orcan`** | About (name, version, docs; close with **Enter** or the visible **Close** button) |
-| **Exit** (top bar) | Close Cockpit and return to the host terminal; container and tmux sessions keep running |
-| **Click current workspace** | Open/close the workspace browser |
-| **F1** (always) · **?** (outside terminal) / rail ? | Shortcuts overlay (not About). With terminal focused, use **F1** — **?** goes to the shell |
-| **Ctrl+P** | Command palette (when focus is not in the terminal) |
-| **i** | Expand/collapse workspace details — root + repos (list focused) |
-| arrows + Enter | Navigate / attach workspace (workspaces list focused) |
+On the computer running Orcan, start it with the browser terminal enabled.
 
-Inside the center terminal, **tmux shortcuts still apply** (prefix **C-Space**;
-**Alt+1**…**Alt+9** select windows; **prefix ?** opens the standalone tmux
-shortcuts popup). The cockpit must forward those keys and resize events to tmux —
-see [Terminal UI — Cockpit + browser](terminal-ui.md#cockpit-browser). Press **F1**
-for the in-app map when the terminal has focus (footer: embedded tmux ≠ native
-attach). Full map: `plugins/cockpit/…/shortcuts.py` (kept in sync with `keybindings.conf`
-by host tests).
+```bash
+orcan up --web-terminal
+orcan url
+```
 
-!!! tip
-    Browser + local terminal can share one session: edit in iTerm/Windows Terminal, keep ttyd open on a phone or second screen.
+Open the address printed by `orcan url`. Press **F1** in Cockpit, the
+terminal menu, to see available shortcuts. To configure access and
+authentication, see [Startup plugins](plugins.md). If the connection drops,
+see [Browser reconnects](troubleshooting.md#frequent-reconnecting-on-phone-mobile-network).
 
 ## Scenario: build a React, Vite, or TypeScript frontend
 
@@ -367,16 +328,19 @@ that checkout on disk.
 
 ## Upgrade / downgrade Orcan
 
-```bash
-orcan upgrade                # newest GitHub Release tag (vX.Y.Z)
-# orcan upgrade --to v0.2.0  # pin a specific release (up or down)
-# orcan update               # dev channel: follow main instead
-orcan downgrade              # one SemVer step back (bad release escape hatch)
-# orcan downgrade --to v0.1.0
-orcan sync                   # if config schema changed
-orcan build --agent codex --force # if Dockerfile/rootfs changed
-orcan down && orcan up
-```
+Run the command that matches the version you want.
+
+| Goal | Command |
+| --- | --- |
+| Install the latest release | `orcan upgrade` |
+| Return to the previous release | `orcan downgrade` |
+| Choose a specific release | Run `orcan upgrade --to` followed by the version tag from [Releases](https://github.com/aKyther/orcan/releases). |
+| Follow development changes on the main branch | `orcan update` |
+
+Read the release notes for any changes to settings or installed tools. If you
+changed settings, run `orcan sync`. If the release needs a new image, follow
+[Image profiles](image-profiles.md#build-once-start-when-ready). Finish active
+work before [stopping and reopening Orcan](daily-use.md#stop-orcan).
 
 ## See also
 

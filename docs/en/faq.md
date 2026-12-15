@@ -18,7 +18,7 @@ supported clients. Run `orcan status` to see which clients you installed.
 ## Can I work in my usual terminal?
 
 Yes. Use the [local terminal](guides/workflows.md#local-terminal) on the computer
-running Orcan. You can also set up [browser access](guides/plugins.md).
+running Orcan. You can also set up [browser access](guides/workflows.md#browser-access).
 
 ## Why does the browser say “reconnecting”?
 
