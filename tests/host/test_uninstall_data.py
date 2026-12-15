@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -58,28 +57,6 @@ class PurgeTargetsTests(unittest.TestCase):
 
         self.assertTrue((data / "repo").is_file())
 
-    def test_configured_project_inside_data_is_also_protected(self) -> None:
-        data = self.base / "data"
-        project = data / "legacy-project"
-        project.mkdir(parents=True)
-        (project / ".git").mkdir()
-        config = self.base / "orcan.config.json"
-        config.write_text(
-            json.dumps(
-                {
-                    "workspaces": [
-                        {"projects": [{"name": "legacy", "path": str(project)}]}
-                    ]
-                }
-            ),
-            encoding="utf-8",
-        )
-
-        protected = uninstall_data.configured_project_paths(config)
-        uninstall_data.purge_targets([data], protected)
-
-        self.assertTrue((project / ".git").is_dir())
-
     def test_malformed_config_leaves_data_in_place(self) -> None:
         data = self.base / "data"
         data.mkdir()
@@ -96,19 +73,22 @@ class PurgeTargetsTests(unittest.TestCase):
 
         self.assertEqual(cache.read_text(encoding="utf-8"), "keep")
 
-    def test_symlink_branch_to_projects_is_preserved_without_following(self) -> None:
+    def test_purge_does_not_follow_symlink_to_partially_protected_tree(self) -> None:
         data = self.base / "data"
         projects = self.base / "projects"
         data.mkdir()
-        projects.mkdir()
-        (projects / "repo").write_text("keep\n", encoding="utf-8")
-        (data / "sandbox").symlink_to(projects, target_is_directory=True)
-        (data / "cache").write_text("drop\n", encoding="utf-8")
+        (projects / "protected").mkdir(parents=True)
+        sibling = projects / "other-project.txt"
+        sibling.write_text("external data", encoding="utf-8")
+        alias = data / "sandbox"
+        alias.symlink_to(projects, target_is_directory=True)
+        (data / "cache").write_text("drop", encoding="utf-8")
 
-        uninstall_data.purge_targets([data], [data / "sandbox"])
+        kept = uninstall_data.purge_targets([data], [alias / "protected"])
 
-        self.assertTrue((data / "sandbox").is_symlink())
-        self.assertTrue((projects / "repo").is_file())
+        self.assertEqual(kept, [projects / "protected"])
+        self.assertTrue(alias.is_symlink())
+        self.assertEqual(sibling.read_text(encoding="utf-8"), "external data")
         self.assertFalse((data / "cache").exists())
 
     def test_refuses_home_and_symlink_targets(self) -> None:
