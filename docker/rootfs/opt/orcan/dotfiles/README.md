@@ -1,21 +1,14 @@
-# User dotfiles for the Orcan container (persisted on the host).
-#
-# Host path:   $ORCAN_DATA/dotfiles   (default: ~/.config/orcan/dotfiles)
-# In container: ~/.config/orcan/dotfiles
-#
-# Image defaults (aliases, tmux under /etc/tmux, skel vim/zsh) stay as-is.
-# Create any of the files below to extend or override — missing files are ignored.
-#
-#   aliases.sh           # sourced after image aliases (zsh + bash)
-#   zshrc.d/*.zsh        # extra zsh snippets (after aliases)
-#   bashrc.d/*.sh        # extra bash snippets
-#   tmux.conf.local      # sourced after /etc/tmux/tmux.conf
-#   vimrc.local          # sourced after default .vimrc
-#   starship.toml        # if present, used as ~/.config/starship.toml
-#   gitconfig.local      # included from ~/.gitconfig when present
-#
-# Examples live next to this README (*.example). Copy and drop the .example suffix.
-#
-# After editing: new shells pick up shell/vim changes; for tmux run
-#   tmux source-file ~/.tmux.conf
-# or detach/reattach. Recreate is NOT required (bind mount).
+# Orcan dotfiles
+
+Use this folder to keep your terminal and editor preferences when Orcan updates.
+It is stored on your computer. To find its location, open **Host paths** in
+`orcan settings`.
+
+To add a setting, copy the matching example and remove the `.example` suffix.
+If you already have that settings file, edit it directly.
+
+Open a new terminal pane to load shell changes. For tmux, run
+`tmux source-file ~/.tmux.conf` inside Orcan.
+
+See the [dotfiles guide](https://akyther.github.io/orcan/latest/guides/dotfiles/)
+for supported filenames.
