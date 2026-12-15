@@ -18,6 +18,6 @@ orcan_cmd_plugins() {
             container="$(orcan_require_running_container)" || return
             docker exec -i "${container}" orcan-plugins "$@"
             ;;
-        *) orcan_usage_error 'usage: orcan plugins list|validate|doctor|help|schema [--plugin NAME], or: orcan plugins run NAME [ARG ...]' ;;
+        *) orcan_usage_error 'usage: orcan plugins list|validate|doctor|help [--plugin NAME], or: orcan plugins schema, or: orcan plugins run NAME [ARG ...]' ;;
     esac
 }

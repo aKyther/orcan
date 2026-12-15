@@ -107,7 +107,9 @@ own directory. The file implements `run(settings, workspaces, arguments)` and
 returns a command exit code. Orcan passes the validated settings for that
 package, the instance's workspace metadata root, and the remaining CLI
 arguments. Host commands are enabled in Settings and invoked on demand.
-`orcan plugins schema` prints the generated plugin section of the JSON schema.
+`orcan plugins schema` prints the complete generated plugin section of the JSON
+schema. Host command fields apply when the command runs. Keep startup flags
+and exported runtime variables in startup plugin packages.
 
 ## Existing configuration
 

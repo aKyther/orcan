@@ -36,6 +36,7 @@ REVIEW_FIELDS = {
     'max_rounds': 'Maximum rounds per cycle',
     'claude_budget_usd': 'Claude estimated USD per call',
     'max_questions': 'Maximum question replies per cycle',
+    'max_diff_kib': 'Maximum patch per call (KiB)',
 }
 
 
@@ -450,7 +451,7 @@ def run_screen(screen,model):
                 value = _prompt_line(screen, items[selected][1], str(current[item]))
                 if value is not None:
                     value = value.strip()
-                    if item in ('max_rounds', 'max_questions'):
+                    if item in ('max_rounds', 'max_questions', 'max_diff_kib'):
                         value = int(value)
                     elif item == 'claude_budget_usd':
                         value = float(value)
@@ -476,14 +477,15 @@ def main():
     if not sys.stdin.isatty() or not sys.stdout.isatty():
         raise SystemExit('orcan settings needs a terminal; use --cli for the sequential wizard')
     while True:
-        model=SettingsModel(args.config)
+        home = os.environ.get('ORCAN_HOME')
+        model=SettingsModel(args.config, home=Path(home) if home else None)
         try:action,steps=curses.wrapper(run_screen,model)
         except KeyboardInterrupt:action,steps='cancel',[]
         if action=='reload': continue
         if action=='workspaces':
             subprocess.run(
                 [sys.executable, str(Path(__file__).with_name('context_tui.py')), '--config', str(model.path)],
-                env=os.environ | host_paths(model.original, model.path.parent),
+                env=os.environ | host_paths(model.original, model.home),
                 check=False,
             )
             continue

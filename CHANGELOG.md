@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Raise the default review patch limit to 256 KiB, make it configurable, and apply it to the patch sent in each call.
+- Isolate review state for named instances, honor the selected config in Settings, and guard tmux delivery against renamed cards and copy-mode.
+- Reject startup field bindings in host commands and reject plugin filters on the full schema command.
 - Add on-demand host plugin commands and a workspace manifest exporter configured in Settings.
 - Configure the executor dashboard bind address independently from the browser terminal in Settings.
 - Configure bounded Claude Code and Codex reviews, with author notes, separate limits for review rounds and clarifications, and optional tmux replies.

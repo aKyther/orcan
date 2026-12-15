@@ -43,6 +43,11 @@ def test_settings_terminal_selection_review_save_and_cancel(tmp_path,save,save_k
     height, width = (24, 80) if section in ('agents', 'paths') else (28, 120)
     fcntl.ioctl(slave,termios.TIOCSWINSZ,struct.pack('HHHH',height,width,0,0))
     env={**os.environ,'TERM':'xterm-256color','ORCAN_HOME':str(tmp_path),'ORCAN_CONFIG_FILE':str(path),'ORCAN_RUNTIME_DIR':str(tmp_path/'mounts'),'CONFIG':''}
+    if section == 'agent-review':
+        path = tmp_path / 'override.json'
+        path.write_bytes(before)
+        env['CONFIG'] = path.name
+        env['ORCAN_CONFIG_FILE'] = str(tmp_path / 'orcan.config.json')
     original_data_root = str(tmp_path / 'old-data')
     new_data_root = str(tmp_path / 'new-data')
     env['ORCAN_DATA'] = original_data_root
@@ -57,7 +62,7 @@ def test_settings_terminal_selection_review_save_and_cancel(tmp_path,save,save_k
             "path.write_text(json.dumps(data))\n"
         )
         env['VISUAL'] = shlex.join([sys.executable, str(editor)])
-    proc=subprocess.Popen([str(ROOT/'bin/orcan'),'settings'],cwd=ROOT,env=env,stdin=slave,stdout=slave,stderr=slave,close_fds=True)
+    proc=subprocess.Popen([str(ROOT/'bin/orcan'),'settings'],cwd=tmp_path if section == 'agent-review' else ROOT,env=env,stdin=slave,stdout=slave,stderr=slave,close_fds=True)
     os.close(slave)
     output=bytearray()
 
@@ -105,7 +110,7 @@ def test_settings_terminal_selection_review_save_and_cancel(tmp_path,save,save_k
             until(b'Maximum rounds per cycle')
             os.write(master, b'jjj\n')
             until(b'Confirm')
-            os.write(master, b'\x7f5\njj\n\x7f2\n')
+            os.write(master, b'\x7f5\njj\n\x7f2\nj\n\x7f\x7f\x7f320\n')
         else:
             os.write(master, b'jjjjjjj\n')
         until(b'unsaved')
@@ -138,7 +143,8 @@ def test_settings_terminal_selection_review_save_and_cancel(tmp_path,save,save_k
             elif section == 'json':
                 assert cfg['cockpit'] == {'peek_chars': 256}
             elif section == 'agent-review':
-                assert cfg['review'] == {'max_rounds': 5, 'max_questions': 2}
+                assert cfg['review'] == {'max_rounds': 5, 'max_questions': 2, 'max_diff_kib': 320}
+                assert (tmp_path / 'orcan.config.json').read_bytes() == before
             else:
                 assert cfg['build']['agents']==['codex','claude']
                 assert 'plugins' not in cfg
@@ -148,6 +154,32 @@ def test_settings_terminal_selection_review_save_and_cancel(tmp_path,save,save_k
         if proc.poll() is None:
             proc.terminate()
             proc.wait(timeout=5)
+        os.close(master)
+
+
+def test_settings_wizard_resolves_relative_config_from_caller(tmp_path):
+    home = tmp_path / 'home'
+    home.mkdir()
+    path = tmp_path / 'override.json'
+    path.write_text('{"workspaces":[]}')
+    before = path.read_bytes()
+    master, slave = pty.openpty()
+    env = os.environ | {'ORCAN_HOME': str(home), 'CONFIG': path.name}
+    proc = subprocess.Popen(
+        [str(ROOT / 'bin/orcan'), 'settings', '--cli'],
+        cwd=tmp_path, env=env, stdin=slave, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+    )
+    os.close(slave)
+    try:
+        os.write(master, b'n\n' * 4)
+        output, _ = proc.communicate(timeout=10)
+        assert proc.returncode == 0, output
+        assert f'Config file: {path}'.encode() in output
+        assert path.read_bytes() == before
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.communicate()
         os.close(master)
 
 

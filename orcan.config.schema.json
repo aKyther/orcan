@@ -38,6 +38,12 @@
           "maximum": 5,
           "default": 0
         },
+        "max_diff_kib": {
+          "type": "integer",
+          "minimum": 16,
+          "maximum": 1024,
+          "default": 256
+        },
         "claude_budget_usd": {
           "type": "number",
           "minimum": 0.01,

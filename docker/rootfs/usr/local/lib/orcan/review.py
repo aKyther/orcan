@@ -7,6 +7,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -16,7 +17,6 @@ from pathlib import Path
 
 from orcan.review_settings import resolve_review
 
-MAX_DIFF_BYTES = 96 * 1024
 MAX_NOTES_CHARS = 4_000
 TIMEOUT_SECONDS = 180
 
@@ -25,19 +25,36 @@ def git(root, *args):
     return subprocess.check_output(["git", *args], cwd=root, text=True).strip()
 
 
-def diff(root, base, head, *, allow_empty=False):
-    # Stop reading at the submission limit, before starting either client.
+def git_diff(root, base, head):
     command = ["git", "diff", "--no-ext-diff", "--no-textconv", base, head, "--"]
-    with subprocess.Popen(command, cwd=root, stdout=subprocess.PIPE) as process:
-        patch = process.stdout.read(MAX_DIFF_BYTES + 1)
-        if len(patch) > MAX_DIFF_BYTES:
+    return subprocess.Popen(command, cwd=root, stdout=subprocess.PIPE)
+
+
+def diff(root, base, head, max_kib):
+    # Stop reading at the submission limit, before starting either client.
+    limit = max_kib * 1024
+    with git_diff(root, base, head) as process:
+        patch = process.stdout.read(limit + 1)
+        if len(patch) > limit:
             process.kill()
-            raise ValueError(f"Committed diff exceeds {MAX_DIFF_BYTES // 1024} KiB; split it into smaller reviews")
+            raise ValueError(f"Review patch exceeds {max_kib} KiB; split it or change the limit in orcan settings")
         if process.wait():
             raise ValueError("Git could not produce the committed diff")
-    if not patch and not allow_empty:
+    if not patch:
         raise ValueError("There is no committed diff to review")
     return patch
+
+
+def diff_fingerprint(root, base, head):
+    # Keep the existing hash format without applying the submission size
+    # limit to a cumulative diff that is never sent to the model.
+    digest = hashlib.sha256()
+    with git_diff(root, base, head) as process:
+        for chunk in iter(lambda: process.stdout.read(64 * 1024), b""):
+            digest.update(chunk)
+        if process.wait():
+            raise ValueError("Git could not fingerprint the cumulative diff")
+    return digest.hexdigest()
 
 
 def save_state(path, state):
@@ -152,15 +169,17 @@ def target_pane(window):
     pane = matches[0]
     if pane == os.environ.get("TMUX_PANE"):
         raise ValueError("Choose a destination other than the current pane")
-    foreground = subprocess.check_output(
-        ["tmux", "display-message", "-p", "-t", pane, "#{pane_current_command}"], text=True
-    ).strip()
+    mode, _, foreground = subprocess.check_output(
+        ["tmux", "display-message", "-p", "-t", pane, "#{pane_in_mode} #{pane_current_command}"], text=True
+    ).strip().partition(" ")
+    if mode != "0":
+        raise ValueError(f"Destination {pane} is in a tmux pane mode; leave it before sending")
     if foreground not in ("codex", "claude"):
         raise ValueError(f"Destination {pane} must have Claude or Codex in the foreground")
     return pane
 
 
-def send_text(pane, message):
+def send_text(window, pane, message):
     # Bracketed paste tells interactive clients when pasted content ends.
     # A burst of send-keys followed immediately by Enter can leave Codex's
     # paste heuristic treating that Enter as part of the draft.
@@ -170,24 +189,35 @@ def send_text(pane, message):
     buffer = f"orcan-review-{uuid.uuid4().hex}"
     subprocess.run(["tmux", "load-buffer", "-b", buffer, "-"], input=text, text=True, check=True)
     try:
-        send_to_agent(pane, f"paste-buffer -p -r -d -b {buffer} -t {pane}")
+        send_to_agent(window, pane, f"paste-buffer -p -r -d -b {buffer} -t {pane}")
     except (ValueError, subprocess.CalledProcessError):
         subprocess.run(["tmux", "delete-buffer", "-b", buffer], check=False)
         raise
-    send_to_agent(pane, f"send-keys -t {pane} Enter")
+    send_to_agent(window, pane, f"send-keys -t {pane} Enter")
 
 
-def send_to_agent(pane, command):
+def send_to_agent(window, pane, command):
     # Check within tmux immediately before each operation. In particular,
     # do not submit text if the agent has since returned to its shell.
-    ready = "#{||:#{==:#{pane_current_command},codex},#{==:#{pane_current_command},claude}}"
+    if target_pane(window) != pane:
+        raise ValueError(f"Destination window {window!r} changed since it was selected")
+    agent = "#{||:#{==:#{pane_current_command},codex},#{==:#{pane_current_command},claude}}"
+    # Store the name as a literal option so punctuation in a window name
+    # cannot change the format parser's comparison.
+    option = f"@orcan-review-{uuid.uuid4().hex}"
+    same_window = "#{==:#{window_name}!,#{" + option + "}}"
+    ready = "#{&&:" + same_window + ",#{&&:#{==:#{pane_in_mode},0}," + agent + "}}"
     refused = "orcan-review-pane-not-agent"
     output = subprocess.check_output(
-        ["tmux", "if-shell", "-F", "-t", pane, ready, command, f"display-message -p {refused}"],
+        [
+            "tmux", "set-option", "-p", "-t", pane, option, window + "!",
+            ";", "if-shell", "-F", "-t", pane, ready, command, f"display-message -p {refused}",
+            ";", "set-option", "-up", "-t", pane, option,
+        ],
         text=True,
     )
     if output.strip() == refused:
-        raise ValueError(f"Destination {pane} must have Claude or Codex in the foreground")
+        raise ValueError(f"Destination window {window!r} changed or stopped accepting review messages")
 
 
 def run_round(args, settings, root, path, lock_fd):
@@ -241,19 +271,25 @@ def run_round(args, settings, root, path, lock_fd):
         raise ValueError("Review question limit reached")
     if state["round"] > limit or (not continuing_question and state["round"] == limit):
         raise ValueError("Review round limit reached")
+    base = state["base"]
+    last_head = state.get("last_head")
+    max_kib = settings["max_diff_kib"]
     if continuing_question:
         notes = state["pending_notes"]
-        patch = diff(root, state.get("last_head", state["base"]), head)
+        patch = diff(root, last_head or base, head, max_kib)
         state["exchanges"].append({"question": state.pop("pending_question"), "answer": text})
         state["questions_used"] += 1
     else:
         notes = text
-        patch = diff(root, state["base"], head, allow_empty="last_head" in state)
-        fingerprint = hashlib.sha256(patch).hexdigest()
+        if last_head:
+            fingerprint = diff_fingerprint(root, base, head)
+        else:
+            patch = diff(root, base, head, max_kib)
+            fingerprint = hashlib.sha256(patch).hexdigest()
         if fingerprint in state["patches"]:
             raise ValueError("This diff has already been reviewed in the current cycle")
-        if "last_head" in state:
-            patch = diff(root, state["last_head"], head)
+        if last_head:
+            patch = diff(root, last_head, head, max_kib)
         state["round"] += 1
         state["patches"].append(fingerprint)
         state["exchanges"] = []
@@ -291,7 +327,7 @@ def run_round(args, settings, root, path, lock_fd):
         print(answer, flush=True)
         print("Continue with answer --text TEXT when the author replies", flush=True)
         if pane:
-            send_text(pane, f"{summary} · awaiting clarification\n{answer}")
+            send_text(args.reply_to, pane, f"{summary} · awaiting clarification\n{answer}")
         return
     state["status"] = (
         "approved" if verdict == "APPROVE"
@@ -307,7 +343,7 @@ def run_round(args, settings, root, path, lock_fd):
     if state["status"] == "exhausted":
         print("Review round limit reached", flush=True)
     if pane:
-        send_text(pane, f"{summary} · {state['status']}\n{answer}")
+        send_text(args.reply_to, pane, f"{summary} · {state['status']}\n{answer}")
 
 
 def resolve_revision(root, revision):
@@ -340,7 +376,7 @@ def main(*, runtime_config=None, state_dir=None):
     args = parser.parse_args()
     try:
         if args.action == "message":
-            send_text(target_pane(args.to), args.text)
+            send_text(args.to, target_pane(args.to), args.text)
             return
         root = Path(git(Path.cwd(), "rev-parse", "--show-toplevel")).resolve()
         config = (runtime_config or args.config).resolve()
@@ -349,6 +385,10 @@ def main(*, runtime_config=None, state_dir=None):
             raise TypeError("Orcan configuration must be an object")
         settings = resolve_review(data)
         directory = state_dir or config.parent / ".review-runs"
+        if runtime_config is not None and (instance := os.environ.get("ORCAN_NAMED_INSTANCE")):
+            if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,47}", instance):
+                raise ValueError("Invalid named instance for review state")
+            directory = directory / "instances" / instance
         directory.mkdir(mode=0o700, parents=True, exist_ok=True)
         key = hashlib.sha256(os.fsencode(str(config)) + b"\0" + os.fsencode(str(root))).hexdigest()
         with (directory / (key + ".lock")).open("a") as lock:

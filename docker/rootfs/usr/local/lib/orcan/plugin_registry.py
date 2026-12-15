@@ -55,6 +55,7 @@ def catalog(root: Path | None = None) -> list[dict]:
                 or path.parent.is_symlink()
                 or not value.get('configurable', True)
                 or any(value.get(key) for key in ('compose', 'replaces_keepalive', 'published_port', 'image_requires', 'flags', 'secret_flags'))
+                or any({'flag', 'env'} & rule.keys() for rule in value['fields'].values())
             ):
                 raise ValueError('Invalid host command package: ' + name)
         replaces_keepalive = value.get('replaces_keepalive', False)

@@ -41,8 +41,9 @@ def validate_host(data, home):
 
 
 class SettingsModel:
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, *, home: Path | None = None):
         self.path = path.resolve()
+        self.home = home if home is not None else self.path.parent
         snapshot = load_config(self.path)
         self.revision = snapshot.revision
         self.original = copy.deepcopy(dict(snapshot))
@@ -155,18 +156,18 @@ class SettingsModel:
         proposed=copy.deepcopy(self.data)
         if key in ('image','timezone'): proposed[key]=value
         else: proposed.setdefault('resources',{})[key]=value
-        validate_host(proposed,self.path.parent)
+        validate_host(proposed,self.home)
         self.data=proposed
 
     def set_storage(self, key, value):
         proposed = copy.deepcopy(self.data)
         proposed['storage'] = resolve_storage(proposed.get('storage')) | {key: value}
         proposed['storage'] = resolve_storage(proposed['storage'])
-        validate_host(proposed, self.path.parent)
+        validate_host(proposed, self.home)
         self.data = proposed
 
     def paths(self, data=None):
-        values = host_paths(self.data if data is None else data, self.path.parent)
+        values = host_paths(self.data if data is None else data, self.home)
         return {key: values[env] for key, env in HOST_PATH_FIELDS.items()}
 
     def set_path(self, key, value):
@@ -175,7 +176,7 @@ class SettingsModel:
             proposed[key] = str(Path(value).expanduser())
         else:
             proposed.pop(key, None)
-        validate_host(proposed, self.path.parent)
+        validate_host(proposed, self.home)
         self.data = proposed
 
     def replace_draft(self, data):
@@ -190,7 +191,7 @@ class SettingsModel:
             for workspace in workspaces
         ):
             raise ValueError("workspaces and projects must be arrays of objects")
-        validate_host(data, self.path.parent)
+        validate_host(data, self.home)
         resolve_review(data)
         self.data = dict(data)
         self._plugins_edited = False
@@ -200,11 +201,11 @@ class SettingsModel:
             raise ValueError('Initial windows must be from 1 to 9')
         proposed=copy.deepcopy(self.data)
         proposed.setdefault('tmux',{})[key]=value
-        validate_host(proposed,self.path.parent)
+        validate_host(proposed,self.home)
         self.data=proposed
 
     def validate(self):
-        validate_host(self.data,self.path.parent)
+        validate_host(self.data,self.home)
         resolve_review(self.data)
         validate_selection(self.plugins())
         if 'build' in self.data: image_profile(self.data)

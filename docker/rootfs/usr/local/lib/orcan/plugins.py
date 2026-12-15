@@ -157,6 +157,8 @@ def main(argv=None):
     parser.add_argument("--plugin", choices=sorted(IDS), action="append")
     args = parser.parse_args(argv)
     if args.command == "schema":
+        if args.plugin:
+            parser.error("schema prints the full plugin schema; omit --plugin")
         print(json.dumps(configuration_schema(), indent=2))
         return 0
     if args.command == "help":

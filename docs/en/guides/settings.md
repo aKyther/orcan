@@ -141,7 +141,11 @@ saving review settings to update the workspace's configuration. Review compares
 committed `HEAD` with its merge base against the supplied local ref, such as
 `origin/main` or `origin/master`. Pass `--revision SHA` to review another
 locally available commit. The client receives the patch and author notes.
-The command accepts patches up to 96 KiB.
+**Maximum patch per call** defaults to **256 KiB** and accepts 16–1024 KiB.
+The cap applies to the patch sent to the model. After the first round, that
+patch contains changes since the last reviewed revision. Oversized patches
+are rejected before the client starts. Split the changes or raise the cap
+in Settings. Larger patches can increase model usage.
 
 ```bash
 orcan settings review start --base origin/main --notes "Explain what changed and why"
@@ -153,8 +157,13 @@ changed patch and run `orcan settings review next --notes "Explain the fixes"`.
 Approval ends the cycle. Failed launches after reservation count toward the
 limit. Use `orcan settings review close` to close an interrupted or failed
 cycle. `--client` and `--model` select overrides when starting a cycle.
-The host and container each keep local cycle state per checkout. Continue a
-cycle from the environment where it started.
+The host and container each keep local cycle state per checkout. Named
+containers also keep state per instance, even when they share the cache.
+After upgrading a named container, start a new review cycle. Continue a
+cycle from the environment and instance where it started.
+
+An explicit `CONFIG` selects the same file for Settings, host review, sync
+and startup. Resolve a relative path from the invoking directory.
 
 **Maximum question replies per cycle** is zero by default. Raise it in
 Settings and pass `--questions N` at start to authorize up to five replies
@@ -171,8 +180,10 @@ To pass a request between tmux windows, run
 To return findings, add `--reply-to coder` to `start`, `next` or `answer`. Use a window
 with a single pane running Claude or Codex in the foreground and ready for
 input. Orcan checks the recipient before starting a review and again before
-pasting and pressing Enter. Messages preserve line breaks and indentation,
-and the result also appears in the review terminal.
+pasting and pressing Enter. Leave tmux copy-mode before sending. If the
+target is renamed or replaced while a review runs, confirm its new name
+before resending the saved result. Messages preserve line breaks and
+indentation, and the result also appears in the review terminal.
 
 TODO: Verify a live Claude Code round, including model selection and budget
 behavior, once Claude credentials are available in a test instance.

@@ -120,7 +120,7 @@ class ApplyConfigE2ETests(unittest.TestCase):
                     "shm_size": "1g",
                     "tmpfs_size": "1g",
                 },
-                "review": {"client": "codex", "max_rounds": 5, "max_questions": 2, "codex_model": "test-sol"},
+                "review": {"client": "codex", "max_rounds": 5, "max_questions": 2, "max_diff_kib": 320, "codex_model": "test-sol"},
             }
             (root / "orcan.config.json").write_text(
                 json.dumps(cfg, indent=2) + "\n", encoding="utf-8"
@@ -170,6 +170,7 @@ class ApplyConfigE2ETests(unittest.TestCase):
             self.assertEqual(runtime_data["ttyd"]["renderer"], "canvas")
             self.assertEqual(runtime_data["review"]["max_rounds"], 5)
             self.assertEqual(runtime_data["review"]["max_questions"], 2)
+            self.assertEqual(runtime_data["review"]["max_diff_kib"], 320)
             self.assertEqual(runtime_data["review"]["codex_model"], "test-sol")
 
             compose_text = compose.read_text(encoding="utf-8")

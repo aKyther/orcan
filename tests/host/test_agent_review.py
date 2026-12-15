@@ -55,7 +55,7 @@ def invoke(tmp_path, checkout, executable_bin):
         executable = fake_bin / client
         executable.write_text(
             f"#!{sys.executable}\n"
-            "import json, os, sys\n"
+            "import json, os, subprocess, sys\n"
             "from pathlib import Path\n"
             "from time import sleep\n"
             "with Path(os.environ['FAKE_CALLS']).open('a') as log:\n"
@@ -66,6 +66,8 @@ def invoke(tmp_path, checkout, executable_bin):
             "if 'FAKE_ERROR' in os.environ:\n"
             "    print(os.environ['FAKE_ERROR'], file=sys.stderr)\n"
             "    sys.exit(1)\n"
+            "if 'FAKE_RENAME' in os.environ:\n"
+            "    subprocess.run(['tmux', 'rename-window', '-t', *json.loads(os.environ['FAKE_RENAME'])], check=True)\n"
             "answer = os.environ.get('FAKE_VERDICT', 'CHANGES_REQUESTED') + '\\napp.txt:1 Check edge case\\n'\n"
             "if '--output-last-message' in sys.argv:\n"
             "    Path(sys.argv[sys.argv.index('--output-last-message') + 1]).write_text(answer)\n"
@@ -81,24 +83,68 @@ def invoke(tmp_path, checkout, executable_bin):
         )
     calls.unlink()
 
-    def call(*args, background=False, **overrides):
+    def call(*args, background=False, runtime_state=None, **overrides):
         env = os.environ | {
             "ORCAN_HOME": str(tmp_path),
             "ORCAN_CONFIG_FILE": str(config),
             "PATH": str(fake_bin) + os.pathsep + os.environ["PATH"],
             "FAKE_CALLS": str(calls),
+            "CONFIG": "",
         } | overrides
         if background:
             return subprocess.Popen(
                 [sys.executable, str(ROOT / "scripts/repository/review-run.py"), "--config", str(config), *args],
                 cwd=repo, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             )
+        command = [str(ROOT / "bin/orcan"), "settings", "review"]
+        if runtime_state is not None:
+            command = [
+                sys.executable, "-c",
+                (
+                    "import sys; from pathlib import Path; sys.path.insert(0, sys.argv.pop(1)); "
+                    "from orcan.review import main; "
+                    "main(runtime_config=Path(sys.argv.pop(1)), state_dir=Path(sys.argv.pop(1)))"
+                ),
+                str(ROOT / "docker/rootfs/usr/local/lib"), str(config), str(runtime_state),
+            ]
         return subprocess.run(
-            [str(ROOT / "bin/orcan"), "settings", "review", *args],
+            [*command, *args],
             cwd=repo, env=env, capture_output=True, text=True, timeout=10, check=False,
         )
 
     return call, calls
+
+
+def test_review_config_override_uses_the_selected_model(tmp_path, invoke):
+    call, calls = invoke
+    override = tmp_path / "override.json"
+    override.write_text(json.dumps({"workspaces": [], "review": {"codex_model": "alternate-sol"}}))
+    result = call(
+        "start", "--base", "review-base", "--client", "codex",
+        CONFIG=str(override), FAKE_VERDICT="APPROVE",
+    )
+    assert result.returncode == 0, result.stderr
+    client, args, _ = json.loads(calls.read_text().splitlines()[0])
+    assert client == "codex"
+    assert args[args.index("--model") + 1] == "alternate-sol"
+
+
+def test_runtime_state_isolated_for_named_instances(tmp_path, invoke):
+    call, _ = invoke
+    cache = tmp_path / "shared-review-cache"
+    start = ("start", "--base", "review-base", "--rounds", "2")
+    for instance in ("", "alpha", "beta"):
+        result = call(*start, runtime_state=cache, ORCAN_NAMED_INSTANCE=instance)
+        assert result.returncode == 0, result.stderr
+    result = call("close", runtime_state=cache, ORCAN_NAMED_INSTANCE="beta")
+    assert result.returncode == 0, result.stderr
+    for directory, status in (
+        (cache, "changes_requested"),
+        (cache / "instances/alpha", "changes_requested"),
+        (cache / "instances/beta", "closed"),
+    ):
+        state, = directory.glob("*.json")
+        assert json.loads(state.read_text())["status"] == status
 
 
 def test_cycle_keeps_model_and_requires_new_diff(invoke, checkout):
@@ -214,6 +260,35 @@ def test_full_revert_reviews_delta_from_previous_revision(invoke, checkout):
     assert "+base" in prompt
 
 
+def test_default_patch_limit_accepts_more_than_96_kib(invoke, checkout):
+    call, calls = invoke
+    _, commit = checkout
+    commit("base\n" + ("x" * 220 + "\n") * 520)
+    result = call("start", "--base", "review-base", FAKE_VERDICT="APPROVE")
+    assert result.returncode == 0, result.stderr
+    _, _, prompt = json.loads(calls.read_text().splitlines()[0])
+    assert len(prompt.encode()) > 96 * 1024
+
+
+def test_configured_cap_applies_to_sent_patch_not_cumulative_diff(invoke, checkout, tmp_path):
+    call, calls = invoke
+    _, commit = checkout
+    config = tmp_path / "orcan.config.json"
+    config.write_text(json.dumps({"workspaces": [], "review": {"max_rounds": 2, "max_diff_kib": 16}}))
+    first = "base\n" + ("a" * 100 + "\n") * 100
+    second = first + ("b" * 100 + "\n") * 100
+    commit(first)
+    assert call("start", "--base", "review-base", "--rounds", "2").returncode == 0
+    commit(second)
+    assert call("next", FAKE_VERDICT="APPROVE").returncode == 0
+    _, _, prompt = json.loads(calls.read_text().splitlines()[-1])
+    assert "+bbbb" in prompt and "+aaaa" not in prompt
+    refused = call("start", "--base", "review-base")
+    assert refused.returncode == 1
+    assert "Review patch exceeds 16 KiB" in refused.stderr
+    assert len(calls.read_text().splitlines()) == 2
+
+
 def test_client_holds_checkout_lock_if_supervisor_is_killed(invoke, tmp_path):
     call, calls = invoke
     release = tmp_path / "release"
@@ -248,7 +323,22 @@ def test_client_holds_checkout_lock_if_supervisor_is_killed(invoke, tmp_path):
 def test_tmux_submits_reply_with_enter(tmp_path, invoke, executable_bin):
     call, calls = invoke
     socket = tmp_path / "tmux.sock"
-    endpoint = ["tmux", "-S", str(socket)]
+    tmux = shutil.which("tmux")
+    endpoint = [tmux, "-S", str(socket)]
+    wrapper = executable_bin / "tmux"
+    wrapper.write_text(
+        f"#!{sys.executable}\n"
+        "import os, subprocess, sys\n"
+        f"tmux = {tmux!r}\n"
+        "race = os.environ.get('FAKE_TMUX_BEFORE_PASTE')\n"
+        "if race and sys.argv[1] == 'set-option' and any(a.startswith('paste-buffer ') for a in sys.argv):\n"
+        "    if race == 'rename':\n"
+        "        subprocess.run([tmux, 'rename-window', '-t', 'review:coder', 'renamed-in-race'], check=True)\n"
+        "    elif race == 'mode':\n"
+        "        subprocess.run([tmux, 'copy-mode', '-t', 'review:coder'], check=True)\n"
+        "os.execv(tmux, [tmux, *sys.argv[1:]])\n"
+    )
+    wrapper.chmod(0o700)
     output = tmp_path / "received"
     ready = tmp_path / "receiver-ready"
     receiver = tmp_path / "receiver.py"
@@ -290,11 +380,40 @@ def test_tmux_submits_reply_with_enter(tmp_path, invoke, executable_bin):
         assert blocked_review.returncode == 1
         assert "must have Claude or Codex in the foreground" in blocked_review.stderr
         assert not calls.exists(), "A shell destination must be rejected before the client launches"
+        subprocess.run([*endpoint, "copy-mode", "-t", "review:coder"], check=True)
+        copy_mode = call("start", "--base", "review-base", "--reply-to", "coder", **env)
+        assert copy_mode.returncode == 1
+        assert "leave it before sending" in copy_mode.stderr
+        assert not calls.exists(), "Copy-mode must be rejected before the client launches"
+        subprocess.run([*endpoint, "send-keys", "-t", "review:coder", "-X", "cancel"], check=True)
         result = call(
             "start", "--base", "review-base", "--reply-to", "coder",
-            FAKE_VERDICT="APPROVE", **env,
+            FAKE_VERDICT="APPROVE", FAKE_RENAME=json.dumps(["review:coder", "renamed"]), **env,
         )
-        assert result.returncode == 0, result.stderr
+        assert result.returncode == 1
+        assert "Expected exactly one pane" in result.stderr
+        assert "APPROVE\napp.txt:1 Check edge case" in result.stdout
+        assert not output.exists()
+        subprocess.run([*endpoint, "rename-window", "-t", "review:renamed", "coder"], check=True)
+        rename_race = call(
+            "message", "--to", "coder", "--text", "Do not deliver after a rename",
+            FAKE_TMUX_BEFORE_PASTE="rename", **env,
+        )
+        assert rename_race.returncode == 1
+        assert "stopped accepting review messages" in rename_race.stderr
+        assert not output.exists()
+        subprocess.run([*endpoint, "rename-window", "-t", "review:renamed-in-race", "coder"], check=True)
+        mode_race = call(
+            "message", "--to", "coder", "--text", "Do not deliver in copy-mode",
+            FAKE_TMUX_BEFORE_PASTE="mode", **env,
+        )
+        assert mode_race.returncode == 1
+        assert "stopped accepting review messages" in mode_race.stderr
+        assert not output.exists()
+        subprocess.run([*endpoint, "send-keys", "-t", "review:coder", "-X", "cancel"], check=True)
+        delivery = call("message", "--to", "coder", "--text", result.stdout.rstrip(), **env)
+        assert delivery.returncode == 0, delivery.stderr
+        assert len(calls.read_text().splitlines()) == 1
         deadline = time.monotonic() + 3
         expected = b"APPROVE\napp.txt:1 Check edge case\x1b[201~\r"
         while time.monotonic() < deadline:

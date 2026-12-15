@@ -2,7 +2,10 @@
 # shellcheck shell=bash
 
 orcan_cmd_settings() {
-    local script=settings_tui.py
+    local script=settings_tui.py config="${CONFIG:-${ORCAN_CONFIG_FILE}}"
+    if [[ -n "${config}" && "${config}" != /* ]]; then
+        config="${PWD}/${config}"
+    fi
     case "${1:-}" in
         --help|-h)
             printf 'usage: orcan settings [--cli]\n'
@@ -14,12 +17,12 @@ orcan_cmd_settings() {
         review)
             shift
             orcan_require_python
-            orcan_host_python "${ORCAN_SCRIPTS}/review-run.py" --config "${ORCAN_CONFIG_FILE}" "$@"
+            orcan_host_python "${ORCAN_SCRIPTS}/review-run.py" --config "${config}" "$@"
             return ;;
         --cli) script=settings-wizard.py; shift ;;
     esac
     [[ $# -eq 0 ]] || { orcan_usage_error 'usage: orcan settings [--cli]'; return 2; }
     orcan_require_python
-    [[ -f "${ORCAN_CONFIG_FILE}" ]] || { orcan_die "no config found at ${ORCAN_CONFIG_FILE} — run 'orcan init' first"; return 1; }
-    ORCAN_HOME="${ORCAN_HOME}" orcan_host_python "${ORCAN_SCRIPTS}/${script}" --config "${ORCAN_CONFIG_FILE}"
+    [[ -f "${config}" ]] || { orcan_die "no config found at ${config} — run 'orcan init' first"; return 1; }
+    ORCAN_HOME="${ORCAN_HOME}" orcan_host_python "${ORCAN_SCRIPTS}/${script}" --config "${config}"
 }

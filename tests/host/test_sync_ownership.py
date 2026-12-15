@@ -290,20 +290,23 @@ def test_init_directs_ownership_flags_to_sync_before_wizard(arguments):
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize("relative", [False, True])
 def test_update_env_rejects_invalid_saved_policy_before_runtime_materialization(
-    tmp_path,
+    tmp_path, relative,
 ):
     import json
 
     config = tmp_path / "orcan.config.json"
     config.write_text(json.dumps({"ownership": {"excluded_paths": ["relative"]}}))
+    home = tmp_path / "home"
     result = subprocess.run(
         ["bash", str(ROOT / "scripts/repository/sync-runtime.sh")],
+        cwd=tmp_path,
         env={
             **os.environ,
             "ORCAN_ROOT": str(ROOT),
-            "ORCAN_HOME": str(tmp_path),
-            "CONFIG": str(config),
+            "ORCAN_HOME": str(home),
+            "CONFIG": config.name if relative else str(config),
         },
         capture_output=True,
         text=True,
@@ -311,8 +314,8 @@ def test_update_env_rejects_invalid_saved_policy_before_runtime_materialization(
     )
     assert result.returncode != 0
     assert "requires absolute directory paths" in result.stderr
-    assert not (tmp_path / "mounts").exists()
-    assert not (tmp_path / ".env").exists()
+    assert not (home / "mounts").exists()
+    assert not (home / ".env").exists()
 
 
 def test_absent_configuration_does_not_create_an_empty_workspace_policy(tmp_path):

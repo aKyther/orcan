@@ -175,6 +175,19 @@ def test_host_plugin_is_excluded_from_startup_hooks():
         resolve({'plugins': {'workspace-export': {'host_command': 'other.py'}}})
 
 
+@pytest.mark.parametrize('startup_field', [{'flag': '--export-pretty'}, {'env': 'ORCAN_EXPORT_PRETTY'}])
+def test_catalog_rejects_startup_fields_in_host_plugin(tmp_path, startup_field):
+    root = Path(__file__).resolve().parents[2] / "plugins"
+    package = tmp_path / 'workspace-export'
+    package.mkdir()
+    descriptor = json.loads((root / 'workspace-export/plugin.json').read_text())
+    descriptor['fields']['pretty'].update(startup_field)
+    (package / 'plugin.json').write_text(json.dumps(descriptor))
+    (package / 'export_manifest.py').write_text('')
+    with pytest.raises(ValueError, match='Invalid host command package'):
+        catalog(tmp_path)
+
+
 @pytest.mark.integration
 def test_host_plugin_uses_saved_settings_without_starting_docker(tmp_path):
     root = Path(__file__).resolve().parents[2]
@@ -215,6 +228,12 @@ def test_host_plugin_uses_saved_settings_without_starting_docker(tmp_path):
     assert 'orcan sync' in invoke('missing').stderr
     (path.parent.parent / 'linked').symlink_to(path.parent, target_is_directory=True)
     assert invoke('linked').returncode == 2
+    schema_filter = subprocess.run(
+        [str(root / 'bin/orcan'), 'plugins', 'schema', '--plugin', 'workspace-export'],
+        cwd=root, env=env, capture_output=True, text=True, check=False,
+    )
+    assert schema_filter.returncode == 2
+    assert 'omit --plugin' in schema_filter.stderr
 
 
 @pytest.mark.parametrize('name,updates', [

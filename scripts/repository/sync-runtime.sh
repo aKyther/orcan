@@ -33,6 +33,10 @@ done
 SCRIPT_DIR="$(cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ORCAN_ROOT="${ORCAN_ROOT:-$(cd -- "${SCRIPT_DIR}/../.." && pwd)}"
 ORCAN_HOME="${ORCAN_HOME:-${ORCAN_ROOT}}"
+CONFIG="${CONFIG:-}"
+if [[ -n "${CONFIG}" && "${CONFIG}" != /* ]]; then
+    CONFIG="${PWD}/${CONFIG}"
+fi
 mkdir -p "${ORCAN_HOME}"
 cd "${ORCAN_HOME}"
 
@@ -40,7 +44,6 @@ cd "${ORCAN_HOME}"
 source "${ORCAN_ROOT}/scripts/repository/validate-project-dir.sh"
 
 REQUESTED_PROJECT_DIR="${PROJECT_DIR:-${ORCAN_HOME}}"
-CONFIG="${CONFIG:-}"
 USER_UID="$(id -u)"
 USER_GID="$(id -g)"
 DOCKER_GID="999"

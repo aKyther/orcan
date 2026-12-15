@@ -7,6 +7,7 @@ DEFAULTS = {
     "codex_model": "gpt-6.2-sol",
     "max_rounds": 1,
     "max_questions": 0,
+    "max_diff_kib": 256,
     "claude_budget_usd": 0.50,
 }
 
@@ -27,6 +28,9 @@ def resolve_review(config):
     questions = values["max_questions"]
     if type(questions) is not int or not 0 <= questions <= 5:
         raise ValueError("Maximum question replies must be between 0 and 5")
+    diff_kib = values["max_diff_kib"]
+    if type(diff_kib) is not int or not 16 <= diff_kib <= 1024:
+        raise ValueError("Maximum review patch size must be between 16 and 1024 KiB")
     budget = values["claude_budget_usd"]
     if type(budget) not in (int, float) or not 0.01 <= budget <= 100:
         raise ValueError("Claude estimated budget per call must be between 0.01 and 100 USD")
