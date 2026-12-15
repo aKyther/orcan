@@ -88,7 +88,10 @@ class PurgeTargetsTests(unittest.TestCase):
         config = data / "orcan.config.json"
         config.write_text("{broken", encoding="utf-8")
 
-        with patch("sys.argv", ["uninstall_data.py", "--target", str(data), "--config", str(config)]):
+        with patch(
+            "sys.argv",
+            ["uninstall_data.py", "--target", str(data), "--config", str(config)],
+        ):
             self.assertEqual(uninstall_data.main(), 2)
 
         self.assertEqual(cache.read_text(encoding="utf-8"), "keep")

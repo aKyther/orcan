@@ -85,15 +85,20 @@ class AttachCliTests(unittest.TestCase):
 @pytest.mark.parametrize(
     ("arguments", "rows", "expected"),
     [
-        ("", r"Main workspace\t/workspace/main\tmain-session\n",
-         "cursor-tmux-workspace-attach|main-session|/workspace/main|Main workspace|"),
+        (
+            "",
+            r"Main workspace\t/workspace/main\tmain-session\n",
+            "cursor-tmux-workspace-attach|main-session|/workspace/main|Main workspace|",
+        ),
         ("", "", "scratch\n"),
         ("--scratch", r"Main workspace\t/workspace/main\tmain-session\n", "scratch\n"),
         ("--launcher", "", "agent-launcher|"),
         ("--tmux main-session", "", "tmux|attach|-t|main-session|"),
     ],
 )
-def test_enter_routes_to_tmux_by_default(arguments: str, rows: str, expected: str) -> None:
+def test_enter_routes_to_tmux_by_default(
+    arguments: str, rows: str, expected: str
+) -> None:
     result = run_shell(
         f"""
         set -Eeuo pipefail

@@ -1,33 +1,7 @@
 # Deployment
 
-How Orcan itself is installed and how the **versioned** docs site is published.
-
-## Product runtime (your machine / VPS)
-
-Orcan is **not** deployed as a pulled image from GHCR.
-
-### Steps
-
-1. Clone a release tag or `main`
-2. Configure `orcan.config.json`
-3. `orcan sync`
-4. `orcan build --agent codex` (or choose another explicit client set)
-5. `orcan up` (local — `orcan enter`) or `orcan up --web-terminal` (browser) or `orcan up --docker-socket | --network NAME` (pick one)
-
-```bash
-git clone https://github.com/aKyther/orcan.git
-cd orcan
-git checkout v0.1.0
-orcan init /absolute/path/to/your/repo
-orcan sync
-orcan build --agent codex
-orcan up
-# remote browser: orcan up --web-terminal && orcan url
-```
-
-### Multi-host
-
-On each host: `orcan build --agent codex` (or `--all-agents`; build is local and never publishes). CI does not publish images.
+For installing Orcan on your computer, follow [Installation](getting-started/installation.md).
+This page describes how maintainers publish the documentation site.
 
 ## Documentation site (versioned, mike)
 
@@ -36,22 +10,20 @@ Docs use [mike](https://github.com/jimporter/mike) + Material’s version select
 | Alias / version | Meaning | Typical URL |
 | --- | --- | --- |
 | `latest` | Rolling tip of `main` — default landing page | https://akyther.github.io/orcan/latest/ |
-| `0.1.0` | Pinned snapshot for that SemVer, from a `make release` | https://akyther.github.io/orcan/0.1.0/ |
-| `26.3` | Alias to that same release's snapshot (its CalVer label) | https://akyther.github.io/orcan/26.3/ |
+| `X.Y.Z` | Documentation snapshot published for a release | `/X.Y.Z/` |
+| Legacy calendar alias | Existing alias kept for older documentation | `/26.3/` |
 | `/` | Redirects to default alias (`latest`) | https://akyther.github.io/orcan/ |
 
-`latest` here means "what's on `main` right now", not "last release" —
-see [Release process](development/release.md) for the full `make tag` /
-`make release` keeps the English documentation under the same version prefix,
-for example `/latest/` and `/0.1.0/`.
+The `latest` alias follows documentation changes on `main`. Release snapshots
+are published separately through the [Release process](development/release.md).
 
 ### What publishes what
 
 | Git event | Docs action |
 | --- | --- |
-| Push tag `vX.Y.Z` (from `make release`) | `mike deploy X.Y.Z` + alias `YY.Q` (Release workflow) — `latest` untouched |
-| Push to `main` | `mike deploy` alias `latest` + set-default (CI) |
-| Pull request | Build/check only — **no** publish |
+| Run the Release workflow for `vX.Y.Z` | Publish the `X.Y.Z` snapshot |
+| Push documentation changes to `main` | Update `latest` and set it as the default |
+| Pull request with documentation changes | Build and check the docs |
 
 CI `docs-dev` and Release share concurrency group `docs-gh-pages` so they do not push the branch at the same time. `docs-mike.sh` also re-fetches `gh-pages` before each deploy and retries on push rejection.
 

@@ -22,8 +22,18 @@ SCAFFOLD = ROOT / "scripts" / "repository" / "config-scaffold.py"
     ("existing", "expected"),
     [
         (None, {"workspaces": []}),
-        ({"tmux": {"initial_windows": 1}}, {"tmux": {"initial_windows": 1}, "workspaces": []}),
-        ({"workspaces": [{"name": "dev", "projects": [{"name": "repo", "path": "/repo"}]}]}, None),
+        (
+            {"tmux": {"initial_windows": 1}},
+            {"tmux": {"initial_windows": 1}, "workspaces": []},
+        ),
+        (
+            {
+                "workspaces": [
+                    {"name": "dev", "projects": [{"name": "repo", "path": "/repo"}]}
+                ]
+            },
+            None,
+        ),
         ({"projects": [{"name": "repo", "path": "/repo"}]}, None),
     ],
 )

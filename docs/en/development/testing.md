@@ -47,61 +47,23 @@ determine selection. These modes are developer shortcuts, not replacements
 for full CI. `TEST_ARGS` also accepts pytest paths, node IDs and `-k` filters;
 it applies to `test-host`, `test-fast`, `test-integration` and `test-coverage`.
 
-Desktop UI, Tauri, Rust and fixture-browser checks run in the separate
+When testing configuration paths from inside Orcan, pass a unique
+`--basetemp` path outside protected system trees. Pytest uses that location for
+`tmp_path` fixtures, including project folders and startup settings.
+
+```bash
+orcan_test_base=$(mktemp -d /tmp/orcan-host-tests.XXXXXX)
+make test-host TEST_ARGS="tests/host/test_up_plan.py --tb=short --basetemp $orcan_test_base"
+```
+
+Pure worktree contracts live in `test_git_worktrees.py`. Real Git operations in
+`test_git_worktrees_integration.py` use a separate copy of the test repository.
+Reuse `git_repo_factory` for an empty repository and
+`committed_git_repo_factory` when you need an initial commit.
+
+Orcan retains tests for the `orcan studio …` host bridge. Desktop UI, Tauri,
+Rust and browser checks live in the
 [Orcan Studio repository](https://github.com/aKyther/orcan-studio).
-Orcan retains tests for its `orcan studio …` host bridge.
-
-Full host checks always run. Changed-path selection controls image/Trivy and docs
-jobs. Unknown paths, unavailable Git history, manual dispatch and the weekly
-schedule run the full scope. The classifier and its tests are `ci_scope.py` and
-`test_ci_scope.py`. Host checks share uv dependencies
-instead of installing the test requirements into two Python environments.
-
-Pure worktree contracts live in `test_git_worktrees.py`; real Git operations
-live in `test_git_worktrees_integration.py`. Use `git_repo_factory` for isolated
-empty repositories: its session template is copied, including `.git`, never
-shared or hardlinked. Keep scenario-specific remotes and commits in each test.
-Use `committed_git_repo_factory` when only an initial HEAD is needed. It copies
-a session template with one empty commit and local fixture identity; branches
-and configuration remain private. Real worktree lifecycle tests reuse this
-template rather than repeating init/config/commit for every checkout.
-UI tests share `tests/helpers.mjs`: TypeScript compilation is cached, but each
-test gets fresh module state. No browser emulator is needed for these contracts.
-
-Container creation options are checked by `studio-enclave.py:build_configuration`;
-`test_studio_creation_options.py` exercises validation without spawning Python.
-The CLI integration suite still checks rejection and absence of config writes.
-Studio inventory and deletion bind to a connection/report snapshot via
-`context-scope.ts`. Changing either expires the pending approval. Worktree/branch
-reads wait until the Worktrees view opens; a new report invalidates loaded views.
-The shared approval gate tests that no mutation callback is sent after a target
-switch, disconnect or report refresh; stable approval sends exactly one. Workspace
-rename/removal, Git parent updates and worktree deletion all use this gate.
-Branch discovery exposes idle/loading/ready/failed states; reopening Worktrees
-retries failed reads without duplicating a pending or successful request.
-Map tests check retained SVG path identity across resize and removal of old edges.
-
-`test_context_presenters.py` contains isolated formatting contracts; Git-backed
-context tests remain in `test_context_tui.py`. Labels and rows live in
-`scripts/repository/context_presenters.py`, without curses or command execution.
-Directory/selection/history models live in `context_selection.py`. Presenter
-tests import these small modules directly, not the terminal application.
-Native context endpoints share argument builders in `context.rs`. Branch discovery
-and the activity view own their DOM/state in `branch-picker.ts` and `activity-panel.ts`;
-the main UI coordinates them through callbacks. `container-creator.ts` owns the
-complete creation form and readiness/approval snapshot. Native CLI installation
-is in `installation.rs`; bounded execution in `execution.rs`. Curses-free config
-mutations live in `context_mutations.py`.
-
-CLI archive production has one source, `src-tauri/src/cli_export.sh`, embedded by
-`cli_export.rs`. Host tests exercise archive contents and failure cleanup, not
-the number or location of Rust call sites. Rust tests check optional image arguments.
-Probe Git facts use three local processes per unique path: common directory,
-porcelain-v2 status (branch, upstream, counts, dirtiness), and origin URL. Facts
-are reused only within the current report; updates still recheck live Git state.
-
-Studio browser tests and render measurements moved with the desktop application.
-See its README for the standalone browser test and preview commands.
 
 Default CI coverage measures the test process, not helper subprocesses. All tests
 still run, including real CLI operations. For an accurate extended diagnostic:
@@ -117,25 +79,6 @@ reports are collected in the checkout even for tests running in temporary folder
 Separately installed Python interpreters without coverage and killed processes
 may not contribute. Inline Python version/PATH discovery is not instrumented.
 Normal `test-host`/`test-fast` do not enable instrumentation.
-
-Probe inspection deduplicates canonical paths only within one request. Unknown
-Git status is not clean and cannot authorize an update. Configuration writes use
-unique temporary files and atomic replacement. Host writers serialize commits
-with a bounded parent-directory lock, preserving configuration symlinks.
-
-`load_config` snapshots automatically check their revision before saving; Studio
-supplies its explicit read snapshot. A stale save is rejected, not merged or
-silently overwritten. This is not a transaction with arbitrary
-external editors, which should not write the same configuration concurrently.
-
-Every Docker probe request and read-only worktree Git command has a timeout.
-New images advertise installed agents in labels, avoiding a helper container on
-each probe; legacy images retain the bounded manifest fallback. There is no
-persistent cache of mutable repository status or image tags.
-
-Validation scans source files once using Git's tracked/non-ignored file list,
-excluding build output, dependency folders, virtual environments and secrets.
-Generated build caches are excluded from validation.
 
 ## Smoke tests (Codex selection — local)
 
@@ -273,22 +216,15 @@ Needs Docker and the host socket. Skips cleanly if unavailable. Not run in CI.
 
 ## CI
 
-GitHub Actions (`.github/workflows/ci.yml`) on `main` / PRs:
+The CI workflow runs repository validation, Python format checks, host tests
+with coverage, and executor queue tests. Changed paths decide whether it also
+builds the docs or builds and scans a local Docker image. Unknown change sets,
+manual runs and scheduled runs select both checks. The rules are tested in
+`test_ci_scope.py`.
 
-1. `make validate`
-2. `make test-host`
-3. `make docs-check`
-4. On push to `main` only: `mike deploy` alias **`dev`**
-5. On git tag `vX.Y.Z` (Release workflow): `mike deploy X.Y.Z` + alias **`latest`**
-
-!!! warning
-    CI does **not** build container images and does **not** run `make test`,
-    `make test-path-parity`, or `make dev-*` / `dev-test` / `dev-visual`.
-    A green PR means validate + host tests + docs — not a verified image or
-    browser UX run. Run those locally when Docker or cockpit UX behaviour changes.
-
-Versioned docs URLs: https://akyther.github.io/orcan/latest/ — see [Deployment](../deployment.md).
-
+Container smoke tests, path-parity tests and the developer preview checks run
+locally when their respective areas change. See [Deployment](../deployment.md)
+for documentation publication.
 
 ## See also
 
