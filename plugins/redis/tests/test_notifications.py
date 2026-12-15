@@ -101,26 +101,24 @@ def test_replayed_events_and_concurrent_controllers_do_not_duplicate(repo, tmp_p
     assert len(notifications.listing()) == 1
 
 
-def test_nonzero_exit_is_uncertain_without_silent_retry(repo, tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    "code, delay", [(2, 0), (0, 10)], ids=["provider-error", "provider-timeout"]
+)
+def test_uncertain_delivery_is_never_retried(repo, tmp_path, monkeypatch, code, delay):
     value = job(repo)
-    output = fake_codex(tmp_path, monkeypatch, code=2)
+    output = fake_codex(tmp_path, monkeypatch, code=code, delay=delay)
+    # Allow interpreter startup before the synthetic provider is timed out.
+    monkeypatch.setattr(notifications, "TIMEOUT", 1)
     notifications.register(value["id"], THREAD)
-    notifications.deliver(value["id"])
-    record = notifications.listing()[0]
+
+    assert notifications.deliver(value["id"]) == 1
+    record, = notifications.listing(value["id"])
     assert record["status"] == "unknown"
     assert "provider diagnostics" not in json.dumps(record)
-    notifications.deliver(value["id"])
-    assert len(output.read_text().splitlines()) == 1
 
-
-def test_timeout_is_bounded_and_does_not_retry(repo, tmp_path, monkeypatch):
-    value = job(repo)
-    fake_codex(tmp_path, monkeypatch, delay=10)
-    monkeypatch.setattr(notifications, "TIMEOUT", 0.05)
-    notifications.register(value["id"], THREAD)
-    notifications.deliver(value["id"])
-    assert notifications.listing()[0]["status"] == "unknown"
     assert notifications.deliver(value["id"]) == 0
+    arguments, = [json.loads(line) for line in output.read_text().splitlines()]
+    assert arguments[:3] == ["queue", "--thread", THREAD]
 
 
 def test_missing_codex_is_visible_and_not_reported_as_queued(repo, monkeypatch):
@@ -164,29 +162,48 @@ def test_failure_payload_unicode_control_chars_and_huge_traces_stay_bounded():
     assert parsed["diagnostics"]["omitted_failures"] >= 27
 
 
-def test_controller_startup_recovers_trimmed_events_but_not_uncertain_attempts(
+def test_controller_recovers_pending_delivery_without_resending_after_reconnect(
     repo, tmp_path, monkeypatch
 ):
+    from redis.exceptions import ConnectionError
+
     value = job(repo)
     output = fake_codex(tmp_path, monkeypatch)
     notifications.register(value["id"], THREAD)
-    second = str(uuid4())
-    notifications.register(value["id"], second)
+    interrupted = str(uuid4())
+    notifications.register(value["id"], interrupted)
     with store.database() as db:
-        db.execute("UPDATE deliveries SET status='sending' WHERE thread_id=?", (second,))
-    connection = Mock()
-    connection.xrevrange.return_value = [("10-0", {})]
-    connection.xread.side_effect = KeyboardInterrupt
-    monkeypatch.setattr(notifications.events, "stream_client", lambda: connection)
+        db.execute("UPDATE deliveries SET status='sending' WHERE thread_id=?", (interrupted,))
+
+    offline, recovered, reconnected = Mock(), Mock(), Mock()
+    offline.xrevrange.side_effect = ConnectionError("before reading the stream")
+    recovered.xrevrange.return_value = [("10-0", {})]
+    recovered.xread.side_effect = ConnectionError("after sending the notification")
+    reconnected.xrevrange.return_value = []
+    replay = {"payload": json.dumps({"kind": "finished", "job_id": value["id"]})}
+    reconnected.xread.side_effect = [
+        [(notifications.stream_name(), [("11-0", replay)])],
+        KeyboardInterrupt,
+    ]
+
+    connections = iter([offline, recovered, reconnected])
+    monkeypatch.setattr(notifications.events, "stream_client", lambda: next(connections))
     monkeypatch.setattr(notifications.events, "publish_pending", Mock())
+    monkeypatch.setattr(notifications.time, "sleep", Mock())
+
     with pytest.raises(KeyboardInterrupt):
         notifications.controller()
-    assert len(output.read_text().splitlines()) == 1
-    assert {v["status"] for v in notifications.listing()} == {"queued", "unknown"}
-    connection.xread.assert_called_once_with(
+
+    arguments, = [json.loads(line) for line in output.read_text().splitlines()]
+    assert arguments[:3] == ["queue", "--thread", THREAD]
+    assert {row["thread_id"]: row["status"] for row in notifications.listing()} == {
+        THREAD: "queued", interrupted: "unknown",
+    }
+    recovered.xread.assert_called_once_with(
         {notifications.stream_name(): "10-0"}, count=50, block=0
     )
-    connection.close.assert_called_once()
+    for connection in (offline, recovered, reconnected):
+        connection.close.assert_called_once()
 
 
 def test_reused_job_can_notify_multiple_sessions_and_expiry_removes_subscriptions(repo):
@@ -276,31 +293,6 @@ def test_bounded_log_wire_accounting_matches_the_emitted_jsonl(repo, monkeypatch
     assert stats["detail_bytes"] == 100
     assert stats["detail_wire_bytes"] == len(output.encode())
     assert stats["detail_wire_bytes"] > stats["detail_bytes"]
-
-
-def test_broker_reconnect_recovers_pending_jobs_without_resending_accepted_messages(
-    repo, tmp_path, monkeypatch
-):
-    from redis.exceptions import ConnectionError
-
-    value = job(repo)
-    output = fake_codex(tmp_path, monkeypatch)
-    notifications.register(value["id"], THREAD)
-    broken = Mock()
-    broken.xrevrange.side_effect = ConnectionError("private broker details")
-    live = Mock()
-    live.xrevrange.return_value = []
-    live.xread.side_effect = KeyboardInterrupt
-    connections = iter([broken, live])
-    monkeypatch.setattr(notifications.events, "stream_client", lambda: next(connections))
-    monkeypatch.setattr(notifications.events, "publish_pending", Mock())
-    monkeypatch.setattr(notifications.time, "sleep", Mock())
-    with pytest.raises(KeyboardInterrupt):
-        notifications.controller()
-    assert len(output.read_text().splitlines()) == 1
-    assert notifications.listing()[0]["status"] == "queued"
-    broken.close.assert_called_once()
-    live.close.assert_called_once()
 
 
 @pytest.mark.parametrize(

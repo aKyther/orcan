@@ -89,7 +89,7 @@ def test_partial_stream_failure_preserves_unsent_outbox_and_counts_attempts(monk
 
 @pytest.mark.skipif(shutil.which("redis-server") is None, reason="Redis binary unavailable")
 def test_isolated_redis_aof_restart_preserves_stream_and_health(monkeypatch):
-    with tempfile.TemporaryDirectory(prefix="orcan-rd-") as directory:
+    with tempfile.TemporaryDirectory(prefix="orcan-rd-", dir="/tmp") as directory:
         socket = Path(directory) / "redis.sock"
 
         def connect():
