@@ -30,11 +30,16 @@ startup](#first-verification-after-startup).
 
 ### Dashboard settings
 
-The dashboard uses the same host interface as the browser terminal. Set its
-port under the Redis plugin in Settings. If the interface is bound to all
-addresses, `orcan executor url` prints a localhost URL. Use the host's address
-when connecting from another device. Browser terminal authentication also
-protects the dashboard. Redis stays inside the Orcan environment.
+Set **Dashboard bind address** and **Dashboard host port** under the Redis
+plugin in Settings. The dashboard can run with the browser terminal disabled.
+Existing configurations without `plugins.redis.bind` inherit the browser
+terminal bind address. Set an explicit dashboard address to keep it independent
+of future changes to the browser terminal.
+
+If the dashboard is bound to all addresses, `orcan executor url` prints a
+localhost URL. Use the host's address when connecting from another device.
+Browser terminal authentication also protects the dashboard. Redis stays
+inside the Orcan environment.
 
 ## First verification after startup
 

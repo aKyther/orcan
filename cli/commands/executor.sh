@@ -11,7 +11,7 @@ Host commands: orcan executor COMMAND ...
 Inside Orcan:  orcan-executor COMMAND ...
 
   help / --help             This guide; no running container required
-  url                       Dashboard URL (same ttyd host, separate port; default 8765)
+  url                       Dashboard URL (default port 8765)
   doctor [--lane LANE]       Check broker and the matching local worker lease/lock
   settings                  Effective queue/parallel limits, timeout and retention
   diagnostics               Sanitized Redis/AOF, publication and execution-lock health

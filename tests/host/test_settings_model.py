@@ -30,6 +30,21 @@ def test_draft_cancel_does_not_write_and_keeps_workspace_metadata(tmp_path):
     assert any('plugins.redis.enabled' in line for line in model.review())
 
 
+def test_settings_edits_and_saves_dashboard_bind_independently(tmp_path):
+    model = make_model(tmp_path, plugins={'ttyd': {'bind': '127.0.0.2'}})
+    assert ('bind', 'Dashboard bind address', '127.0.0.2') in tui.detail_rows(model, 'plugin:redis')
+    model.toggle_plugin('redis')
+    model.set_plugin('redis', 'bind', '127.0.0.1')
+    model.set_plugin('ttyd', 'bind', '127.0.0.3')
+    model.save()
+
+    saved = SettingsModel(model.path)
+    assert saved.plugins()['redis']['bind'] == '127.0.0.1'
+    assert saved.plugins()['redis']['enabled'] is True
+    assert saved.plugins()['ttyd']['bind'] == '127.0.0.3'
+    assert saved.plugins()['ttyd']['enabled'] is False
+
+
 def test_explicit_save_migrates_plugin_settings_and_reports_build_steps(tmp_path):
     model=make_model(tmp_path,executor={'workers':3},ttyd={'host_port':17682})
     model.toggle_plugin('redis')

@@ -140,6 +140,11 @@
               "maximum": 86400,
               "description": "Visibility timeout seconds"
             },
+            "bind": {
+              "type": "string",
+              "default": "0.0.0.0",
+              "description": "Dashboard bind address"
+            },
             "port": {
               "type": "integer",
               "default": 8765,
@@ -238,6 +243,11 @@
               "minimum": 22200,
               "maximum": 86400,
               "description": "Visibility timeout seconds"
+            },
+            "bind": {
+              "type": "string",
+              "default": "0.0.0.0",
+              "description": "Dashboard bind address"
             },
             "port": {
               "type": "integer",

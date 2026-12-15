@@ -190,6 +190,7 @@ def host_environment(cfg: dict, home: Path, runtime: dict | None = None) -> dict
         "USER_UID": os.getuid(), "USER_GID": os.getgid(),
         "DOCKER_GID": Path("/var/run/docker.sock").stat().st_gid if Path("/var/run/docker.sock").exists() else 999,
         "TZ": cfg.get("timezone", "UTC"),
+        "ORCAN_EXECUTOR_BIND": settings["plugins"]["redis"]["bind"],
         "ORCAN_EXECUTOR_PORT": settings["plugins"]["redis"]["port"],
     }
     for key, value in settings["ttyd"].items():

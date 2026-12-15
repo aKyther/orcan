@@ -135,13 +135,19 @@ def test_public_help_is_available_without_docker():
 
 
 @pytest.mark.integration
-def test_dashboard_url_inherits_ttyd_host_and_has_own_port():
-    script = 'source cli/lib/runtime.sh\norcan_ttyd_bind() { printf "100.64.0.9"; }\nORCAN_EXECUTOR_PORT=8877\norcan_executor_url\n'
+@pytest.mark.parametrize(
+    'bind, host',
+    [('127.0.0.1', '127.0.0.1'), ('::1', '[::1]'), ('0.0.0.0', 'localhost')],
+)
+def test_dashboard_url_uses_its_own_bind_and_port(bind, host):
     result = subprocess.run(
-        ["bash", "-c", script], cwd=ROOT, check=False, text=True, capture_output=True
+        ["bash", "-c", 'source cli/lib/runtime.sh; orcan_executor_url'],
+        cwd=ROOT, check=False, text=True, capture_output=True,
+        env={**os.environ, 'ORCAN_EXECUTOR_BIND': bind, 'ORCAN_EXECUTOR_PORT': '8877',
+             'TTYD_BIND': '127.0.0.2'},
     )
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "http://100.64.0.9:8877"
+    assert result.stdout.strip() == f"http://{host}:8877"
 
 
 @pytest.mark.integration

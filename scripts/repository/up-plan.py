@@ -81,8 +81,6 @@ def preview(config: Path, home: Path, arguments: list[str], saved_path: Path | N
         mounts.append({'source':str(ssh),'target':'/home/developer/.ssh','read_only':True,'purpose':'ssh plugin','conditional':'host directory exists','available':ssh.is_dir()})
         mounts.append({'source':'SSH_AUTH_SOCK','target':'/run/host-ssh-agent.sock','read_only':False,'purpose':'ssh agent','conditional':'host SSH agent socket exists'})
     ports = json.loads(resolved['ORCAN_PLUGIN_PORTS_JSON'])
-    if plugins['redis']['enabled']:
-        ports.append({'plugin':'redis','bind':plugins['ttyd']['bind'],'host':plugins['redis']['port'],'container':8765})
     credentials = [{'plugin':name,'action':'resolve host login or process credential at startup; not inspected'} for name in ('github','gitlab') if plugins[name]['enabled']]
     if plugins['ttyd']['enabled'] and (plugins['ttyd']['authentication']=='basic' or resolved['with_ttyd_auth']):
         credentials.append({'plugin':'ttyd','action':'transient terminal credential required at startup; not inspected'})

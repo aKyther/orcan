@@ -9,7 +9,7 @@ orcan_cmd_up() {
         printf 'usage: orcan up --plan [--json] [startup flags]\n'
         printf 'usage: orcan up --resume [--web-terminal-auth USER:PASS]\n'
         printf '       orcan up [--web-terminal | --web-terminal-auth USER:PASS] [--docker-socket | --network NAME] [--with-ssh] [--github [--github-hostname HOST]] [--gitlab [--gitlab-hostname HOST]]\n'
-        printf '  --with-redis: enable local background executor, Redis and dashboard (separate port, same ttyd host)\n'
+        printf '  --with-redis: enable local background executor, Redis and dashboard (independent bind address and port)\n'
         printf '  default: start the plugins enabled in orcan settings\n'
         printf '  Requires prepared configuration (orcan sync) and a local image (orcan build).\n'
         printf '  Never runs sync, builds or pulls an image automatically.\n'

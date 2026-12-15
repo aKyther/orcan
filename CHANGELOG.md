@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Configure the executor dashboard bind address independently from the browser terminal in Settings.
 - Use the browser terminal container port in Compose publishing and health checks, as shown in the startup preview.
 - Carry the Settings color and spacing into the workspace editor, host paths and SSH setup help.
 - Clarify version-tag selection and the next steps after changing Orcan versions.

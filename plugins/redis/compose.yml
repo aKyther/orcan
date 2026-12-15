@@ -20,5 +20,7 @@ services:
     volumes:
       - ${ORCAN_EXECUTOR_DATA_DIR:-${ORCAN_DATA}/history/executor/${ORCAN_NAMED_INSTANCE:-default}}:${ORCAN_EXECUTOR_CONTAINER_DIR:-/home/developer/.local/share/orcan/history/executor/${ORCAN_NAMED_INSTANCE:-default}}
     ports:
-      - "${TTYD_BIND:-0.0.0.0}:${ORCAN_EXECUTOR_PORT:?Run through orcan up to resolve Redis plugin settings}:8765"
+      - host_ip: "${ORCAN_EXECUTOR_BIND:?Run through orcan up to resolve Redis plugin settings}"
+        published: "${ORCAN_EXECUTOR_PORT:?Run through orcan up to resolve Redis plugin settings}"
+        target: 8765
     stop_grace_period: 45s

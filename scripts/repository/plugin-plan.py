@@ -120,7 +120,8 @@ def plan(cfg: dict, arguments: list[str], saved: dict | None = None, *, preview:
     exports['ORCAN_STARTUP_OVERLAY'] = next(iter(startup_overlays), '')
     exports['ORCAN_PLUGIN_PORTS_JSON'] = json.dumps([
         {'plugin': entry['id'], **{
-            role: values[entry['id']][field] for role, field in entry['published_port'].items()
+            role: values[entry['id']][field] if isinstance(field, str) else field
+            for role, field in entry['published_port'].items()
         }}
         for entry in active if 'published_port' in entry
     ], separators=(',', ':'))

@@ -82,6 +82,13 @@
       "maximum": 86400,
       "help": "Broker visibility timeout; keep it longer than the longest permitted task to avoid premature redelivery."
     },
+    "bind": {
+      "type": "string",
+      "default": "0.0.0.0",
+      "label": "Dashboard bind address",
+      "env": "ORCAN_EXECUTOR_BIND",
+      "help": "Use 127.0.0.1 for local access or 0.0.0.0 for all IPv4 interfaces. Existing configurations without this field inherit the browser terminal bind."
+    },
     "port": {
       "type": "integer",
       "default": 8765,
@@ -135,6 +142,11 @@
   "requires": [],
   "conflicts": [],
   "compose": "compose.yml",
+  "published_port": {
+    "bind": "bind",
+    "host": "port",
+    "container": 8765
+  },
   "image_requires": [
     "redis",
     "python",

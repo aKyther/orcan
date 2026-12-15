@@ -52,7 +52,10 @@ def catalog(root: Path | None = None) -> list[dict]:
             port = value['published_port']
             types = {'bind': 'string', 'host': 'integer', 'container': 'integer'}
             if not isinstance(port, dict) or port.keys() != types.keys() or any(
-                not isinstance(field, str) or value['fields'].get(field, {}).get('type') != types[role]
+                not (
+                    isinstance(field, str) and value['fields'].get(field, {}).get('type') == types[role]
+                    or role == 'container' and type(field) is int and 1 <= field <= 65535
+                )
                 for role, field in port.items()
             ):
                 raise ValueError('Invalid published port: ' + name)
@@ -123,6 +126,7 @@ def validate_field(plugin: str, key: str, value, rule: dict):
 
 def resolve(cfg: dict, *, check_selection: bool = False) -> dict:
     entries = catalog()
+    by_name = {entry['id']: entry for entry in entries}
     names = aliases(entries)
     raw = cfg.get('plugins', {})
     if not isinstance(raw, dict):
@@ -163,6 +167,11 @@ def resolve(cfg: dict, *, check_selection: bool = False) -> dict:
         if name == 'redis' and resolved['split_lanes'] and resolved['workers'] != 1:
             raise ValueError('plugins.redis.workers must be 1 when split_lanes is enabled')
         result[name] = resolved
+    # Older configurations published the dashboard on the browser terminal's bind.
+    if 'redis' in result and 'ttyd' in result:
+        if 'bind' not in configured.get('redis', {}):
+            result['redis']['bind'] = result['ttyd']['bind']
+        result['redis']['bind'] = result['redis']['bind'] or by_name['redis']['fields']['bind']['default']
     if check_selection:
         validate_selection(result, entries)
     return result

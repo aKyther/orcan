@@ -75,12 +75,12 @@ orcan_terminal_url() {
     printf 'http://%s:%s\n' "${bind}" "$(orcan_ttyd_host_port)"
 }
 
-# The dashboard shares ttyd's host/interface selection, on its own port.
 orcan_executor_url() {
-    local bind
-    bind="$(orcan_ttyd_bind)"
+    local bind="${ORCAN_EXECUTOR_BIND:-0.0.0.0}"
     case "${bind}" in
         0.0.0.0 | :: | "[::]") bind="localhost" ;;
+        \[*\]) ;;
+        *:*) bind="[${bind}]" ;;
     esac
     printf 'http://%s:%s\n' "${bind}" "${ORCAN_EXECUTOR_PORT:-8765}"
 }

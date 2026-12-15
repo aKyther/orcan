@@ -77,6 +77,22 @@ def test_conflicts_are_resolved_after_cli_can_disable_a_default():
     assert planner.plan(cfg,['--without','docker'])['with_network'] == 1
 
 
+@pytest.mark.parametrize("ttyd", [
+    {"ttyd": {"bind": "127.0.0.2"}},
+    {"plugins": {"ttyd": {"bind": "127.0.0.2"}}},
+])
+def test_dashboard_bind_inherits_legacy_ttyd_and_can_be_overridden(ttyd):
+    assert planner.plan(ttyd, ['--with-executor'])['ORCAN_EXECUTOR_BIND'] == '127.0.0.2'
+    configured = copy.deepcopy(ttyd)
+    configured.setdefault('plugins', {})['redis'] = {'bind': '127.0.0.1'}
+    result = planner.plan(configured, ['--with-redis'])
+    assert result['ORCAN_EXECUTOR_BIND'] == '127.0.0.1'
+    assert result['TTYD_BIND'] == '127.0.0.2'
+    snapshot = json.loads(result['ORCAN_PLUGINS_JSON'])
+    resumed = planner.plan(ttyd, ['--resume'], {'plugins': snapshot})
+    assert resumed['ORCAN_EXECUTOR_BIND'] == '127.0.0.1'
+
+
 def test_enabled_network_requires_a_name():
     with pytest.raises(ValueError,match='network name'):
         planner.plan({'plugins':{'network':{'enabled':True}}},[])
@@ -145,7 +161,7 @@ def test_shared_schema_matches_package_fields():
 
 @pytest.mark.parametrize('name,updates', [
     ('ttyd', {'port':8080, 'host_port':8081, 'bind':'127.0.0.1', 'font_size':22, 'renderer':'canvas'}),
-    ('redis', {'workers':1, 'max_running':2, 'max_pending':40, 'timeout_seconds':900, 'retention_seconds':7200}),
+    ('redis', {'bind':'127.0.0.1', 'workers':1, 'max_running':2, 'max_pending':40, 'timeout_seconds':900, 'retention_seconds':7200}),
 ])
 def test_package_editor_saves_fields_and_migrates_legacy_settings(monkeypatch, name, updates):
     wizard = load_script('settings-wizard.py')
@@ -184,7 +200,8 @@ def test_redis_compose_passes_all_resolved_settings_into_container(tmp_path):
     root = Path(__file__).resolve().parents[2]
     planner = load_script('plugin-plan.py')
     configured = {'plugins': {'redis': {
-        'enabled': True, 'workers': 2, 'max_running': 1, 'max_pending': 17,
+        'enabled': True, 'bind': '127.0.0.2', 'port': 18765,
+        'workers': 2, 'max_running': 1, 'max_pending': 17,
         'log_limit_mb': 7, 'artifact_limit_mb': 8, 'detail_budget_mb': 9,
         'worktree_budget_mb': 1234, 'timeout_seconds': 91, 'retention_seconds': 125,
     }}}
@@ -192,16 +209,20 @@ def test_redis_compose_passes_all_resolved_settings_into_container(tmp_path):
     base = tmp_path / 'base.yml'
     base.write_text('services:\n  orcan:\n    image: fixture\n')
     value = subprocess.run(
-        ['docker', 'compose', '-f', str(base), '-f', str(root / 'plugins/redis/compose.yml'),
+        ['docker', 'compose', '--env-file', '/dev/null', '-f', str(base),
+         '-f', str(root / 'plugins/redis/compose.yml'),
          'config', '--format', 'json'],
         env={**os.environ, **{k: str(v) for k, v in resolved.items()}, 'TTYD_CREDENTIAL': ''},
         check=True, capture_output=True, text=True,
     )
-    container = json.loads(value.stdout)['services']['orcan']['environment']
+    service = json.loads(value.stdout)['services']['orcan']
+    port, = service['ports']
+    assert (port['host_ip'], str(port['published']), port['target']) == ('127.0.0.2', '18765', 8765)
+    container = service['environment']
     for entry in catalog():
         if entry['id'] == 'redis':
             for name, rule in entry['fields'].items():
-                if name != 'port':
+                if name not in {'bind', 'port'}:
                     assert container[rule['env']] == str(resolved[rule['env']])
 
 

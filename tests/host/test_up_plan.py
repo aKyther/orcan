@@ -90,6 +90,23 @@ def test_ttyd_compose_publishes_and_checks_the_configured_container_port(tmp_pat
     assert 'TTYD_PORT' in healthcheck and ':7681/' not in healthcheck
 
 
+@pytest.mark.parametrize('ttyd_enabled', [False, True])
+@pytest.mark.parametrize('executor_enabled', [False, True])
+def test_preview_plans_ttyd_and_dashboard_ports_independently(tmp_path, ttyd_enabled, executor_enabled):
+    path = tmp_path / 'orcan.config.json'
+    path.write_text(json.dumps({'workspaces': [], 'plugins': {
+        'ttyd': {'enabled': ttyd_enabled, 'bind': '127.0.0.2', 'host_port': 17681, 'port': 17682},
+        'redis': {'enabled': executor_enabled, 'bind': '127.0.0.1', 'port': 18765},
+    }}))
+    ports = {port['plugin']: port for port in plan.preview(path, tmp_path, [])['ports']}
+    expected = {}
+    if ttyd_enabled:
+        expected['ttyd'] = {'plugin': 'ttyd', 'bind': '127.0.0.2', 'host': 17681, 'container': 17682}
+    if executor_enabled:
+        expected['redis'] = {'plugin': 'redis', 'bind': '127.0.0.1', 'host': 18765, 'container': 8765}
+    assert ports == expected
+
+
 def test_auth_arguments_and_custom_agent_source_never_appear_in_plan(tmp_path):
     path=tmp_path/'orcan.config.json'
     cfg={'workspaces':[],'build':{'agents':[{'name':'codex','source':{'type':'npm','registry':'https://registry.example.test/private-query?key=fixture'}}],'tools':[]}}
