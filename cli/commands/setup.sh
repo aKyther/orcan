@@ -19,40 +19,18 @@ orcan_cmd_setup() {
     if [[ "${config}" != /* ]]; then
         config="${PWD}/${config}"
     fi
-    # Keep launch inputs before the report exports the resolved runtime paths.
-    local prefix='' key value
-    local -a launch_paths=(
-        XDG_CONFIG_HOME ORCAN_DATA ORCAN_CACHE_DIR ORCAN_PROJECTS_ROOT
-        ORCAN_WORKSPACES_DIR ORCAN_RUNTIME_DIR ORCAN_DOTFILES_DIR ORCAN_PLUGINS_DIR
-    )
-    if [[ -n "${ORCAN_NAMED_INSTANCE:-}" ]]; then
-        launch_paths+=(ORCAN_INSTANCES_ROOT)
-    elif [[ "${ORCAN_HOME}" != "${XDG_CONFIG_HOME:-${HOME}/.config}/orcan" ]]; then
-        launch_paths+=(ORCAN_HOME)
-    fi
-    for key in "${launch_paths[@]}"; do
-        value="${!key:-}"
-        [[ -n "${value}" ]] || continue
-        [[ "${value}" == /* ]] || value="${PWD}/${value}"
-        printf -v prefix '%s%s=%q ' "${prefix}" "${key}" "${value}"
-    done
+    local command
+    command="$(orcan_launch_command)"
     local exports
     exports="$(
         orcan_host_python "${ORCAN_SCRIPTS}/runtime-settings.py" --setup-report --home "${ORCAN_HOME}" --config "${config}"
     )" || return
     eval "${exports}"
-    local command="${prefix}orcan"
-    if [[ -n "${ORCAN_NAMED_INSTANCE:-}" ]]; then
-        command+=" --instance ${ORCAN_NAMED_INSTANCE}"
-    fi
     local default_config="${ORCAN_HOME}/orcan.config.json"
     local workspace_label='Manage workspaces' workspace_editor="${command} init"
-    local configured_command="${command}"
-    if [[ "${default_config}" != /* ]]; then
-        default_config="${PWD}/${default_config}"
-    fi
+    local configured_command
+    configured_command="$(orcan_configured_command "${config}" "${command}")"
     if [[ "${config}" != "${default_config}" ]]; then
-        printf -v configured_command 'CONFIG=%q %s' "${config}" "${command}"
         workspace_label='Workspaces menu'
         workspace_editor="${configured_command} settings"
     fi

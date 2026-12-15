@@ -1,5 +1,6 @@
 """Readiness and exit status through the public doctor command."""
 
+import json
 import os
 import subprocess
 from pathlib import Path
@@ -16,6 +17,7 @@ pytestmark = pytest.mark.integration
         ("fresh", "up", "Ready for setup", "orcan init"),
         ("fresh", "down", "Blocked", "Start Docker or restore daemon access"),
         ("init", "up", "Ready for setup", "orcan sync"),
+        ("corrupt", "up", "Repair needed", "orcan sync"),
         ("sync", "up", "Ready for setup", "orcan setup"),
         ("build", "up", "Ready for setup", "orcan up"),
         ("running", "up", "Ready to enter", "orcan enter"),
@@ -24,13 +26,15 @@ pytestmark = pytest.mark.integration
 def test_doctor_readiness(tmp_path, stage, daemon, verdict, next_step):
     home = tmp_path / "config"
     data = tmp_path / "data"
+    config = home / ("alternate config.json" if stage == "corrupt" else "orcan.config.json")
     if stage != "fresh":
         home.mkdir()
-        (home / "orcan.config.json").write_text('{"workspaces":[]}')
-    if stage in {"sync", "build", "running"}:
+        config.write_text('{"workspaces":[]}')
+    if stage in {"sync", "build", "running", "corrupt"}:
         mounts = home / "mounts"
         mounts.mkdir()
-        (mounts / "runtime-config.json").write_text('{"workspaces":[]}')
+        runtime = mounts / "runtime-config.json"
+        runtime.write_text("{" if stage == "corrupt" else '{"workspaces":[]}')
         (mounts / "compose-projects.generated.yml").write_text("services: {}\n")
     fixture = tmp_path / "docker-fixture.sh"
     fixture.write_text(
@@ -46,28 +50,49 @@ def test_doctor_readiness(tmp_path, stage, daemon, verdict, next_step):
 }
 """
     )
+    base_env = os.environ | {
+        "HOME": str(tmp_path),
+        "PATH": f"{ROOT / 'bin'}:{os.environ['PATH']}",
+        "ORCAN_CONFIG_FILE": "",
+        "ORCAN_RUNTIME_DIR": "",
+        "ORCAN_NAMED_INSTANCE": "",
+        "CONFIG": "",
+        "BASH_ENV": str(fixture),
+        "TEST_STAGE": stage,
+        "TEST_DAEMON": daemon,
+    }
     result = subprocess.run(
         [ROOT / "bin/orcan", "doctor"],
         cwd=tmp_path,
-        env=os.environ
-        | {
-            "HOME": str(tmp_path),
+        env=base_env | {
             "ORCAN_HOME": str(home),
             "ORCAN_DATA": str(data),
-            "ORCAN_CONFIG_FILE": "",
-            "ORCAN_RUNTIME_DIR": "",
-            "ORCAN_NAMED_INSTANCE": "",
-            "CONFIG": "",
-            "BASH_ENV": str(fixture),
-            "TEST_STAGE": stage,
-            "TEST_DAEMON": daemon,
+            "CONFIG": str(config) if stage == "corrupt" else "",
         },
         text=True,
         capture_output=True,
         check=False,
     )
     assert result.returncode == 1, result.stdout + result.stderr
-    assert f"Readiness: {verdict}\nNext step: {next_step}" in result.stdout
+    assert f"Readiness: {verdict}" in result.stdout
+    suggested = next(
+        line.removeprefix("Next step: ")
+        for line in result.stdout.splitlines()
+        if line.startswith("Next step: ")
+    )
+    assert next_step in suggested
     assert "Workspace mapping" in result.stdout
     if stage == "fresh":
         assert "TODO config file" in result.stdout
+    if stage == "corrupt":
+        replay = subprocess.run(
+            ["bash", "-c", suggested],
+            cwd="/tmp",
+            env={**base_env, "ORCAN_HOME": "", "ORCAN_DATA": ""},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert replay.returncode == 0, replay.stdout + replay.stderr
+        assert json.loads(runtime.read_text())["workspaces"] == []
+        assert not (home / "orcan.config.json").exists()

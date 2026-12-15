@@ -70,3 +70,36 @@ orcan_config_path() {
     fi
     return 1
 }
+
+# Render a command before config loading replaces launch selectors with effective paths.
+orcan_launch_command() {
+    local prefix='' key value
+    local -a launch_paths=(
+        XDG_CONFIG_HOME ORCAN_DATA ORCAN_CACHE_DIR ORCAN_PROJECTS_ROOT
+        ORCAN_WORKSPACES_DIR ORCAN_RUNTIME_DIR ORCAN_DOTFILES_DIR ORCAN_PLUGINS_DIR
+    )
+    if [[ -n "${ORCAN_NAMED_INSTANCE:-}" ]]; then
+        launch_paths+=(ORCAN_INSTANCES_ROOT)
+    elif [[ "${ORCAN_HOME}" != "${XDG_CONFIG_HOME:-${HOME}/.config}/orcan" ]]; then
+        launch_paths+=(ORCAN_HOME)
+    fi
+    for key in "${launch_paths[@]}"; do
+        value="${!key:-}"
+        [[ -n "${value}" ]] || continue
+        [[ "${value}" == /* ]] || value="${PWD}/${value}"
+        printf -v prefix '%s%s=%q ' "${prefix}" "${key}" "${value}"
+    done
+    printf '%sorcan' "${prefix}"
+    if [[ -n "${ORCAN_NAMED_INSTANCE:-}" ]]; then
+        printf ' --instance %s' "${ORCAN_NAMED_INSTANCE}"
+    fi
+}
+
+orcan_configured_command() {
+    local config="$1" command="$2"
+    if [[ "${config}" != "${ORCAN_HOME}/orcan.config.json" ]]; then
+        printf 'CONFIG=%q %s' "${config}" "${command}"
+    else
+        printf '%s' "${command}"
+    fi
+}

@@ -5,10 +5,11 @@ orcan_cmd_doctor() {
     local fail=0
     local pass=0
     local blocker='' repair='' pending=''
-    local command=orcan
-    if [[ -n "${ORCAN_NAMED_INSTANCE:-}" ]]; then
-        command+=" --instance ${ORCAN_NAMED_INSTANCE}"
-    fi
+    local launch_command command config="${CONFIG:-${ORCAN_CONFIG_FILE}}"
+    [[ "${ORCAN_HOME}" == /* ]] || ORCAN_HOME="${PWD}/${ORCAN_HOME}"
+    [[ "${config}" == /* ]] || config="${PWD}/${config}"
+    launch_command="$(orcan_launch_command)"
+    command="$(orcan_configured_command "${config}" "${launch_command}")"
 
     check() {
         local label="$1"
@@ -36,20 +37,29 @@ orcan_cmd_doctor() {
     }
 
     printf '%s%sorcan doctor%s\n\n' "${ORCAN_CLR_BOLD}" "" "${ORCAN_CLR_RESET}"
-    local config="${CONFIG:-${ORCAN_CONFIG_FILE}}" config_status=0
-    local init_next="${command} init"
+    local config_status=0 runtime_invalid=0 exports
+    local init_next="${launch_command} init"
     if [[ "${config}" != "${ORCAN_HOME}/orcan.config.json" ]]; then
-        init_next="Restore the selected configuration or run: env -u CONFIG -u ORCAN_CONFIG_FILE ${command} init"
+        init_next="Restore the selected configuration or run: env -u CONFIG -u ORCAN_CONFIG_FILE ${launch_command} init"
     fi
     if orcan_have python3; then
         orcan_load_config || config_status=$?
+        if (( config_status != 0 )) && exports="$(
+            orcan_host_python "${ORCAN_SCRIPTS}/runtime-settings.py" --setup-report \
+                --home "${ORCAN_HOME}" --config "${config}" 2>/dev/null
+        )"; then
+            eval "${exports}"
+            if [[ "${ORCAN_SETUP_RUNTIME_VALID}" != 1 ]]; then
+                runtime_invalid=1
+            fi
+        fi
     fi
     printf 'Paths\n'
     check "ORCAN_ROOT" "$([[ -d ${ORCAN_ROOT} && -f ${ORCAN_ROOT}/cli/orcan.sh ]] && echo 1 || echo 0)" "${ORCAN_ROOT}" blocked "Repair the Orcan installation, then run: ${command} doctor"
     check "ORCAN_HOME" "$([[ -d ${ORCAN_HOME} ]] && echo 1 || echo 0)" "${ORCAN_HOME}"
     check "ORCAN_DATA" "$([[ -d ${ORCAN_DATA:-} ]] && echo 1 || echo 0)" "${ORCAN_DATA:-}"
     check "config file" "$([[ -f ${config} ]] && echo 1 || echo 0)" "${config}" pending "${init_next}"
-    if (( config_status != 0 )); then
+    if (( config_status != 0 && ! runtime_invalid )); then
         check "configuration load" 0 "${config}" blocked "Repair the configuration, then run: ${command} doctor"
     fi
 
@@ -65,7 +75,9 @@ orcan_cmd_doctor() {
     fi
 
     printf '\nEnvironment\n'
-    if [[ -f "${config}" ]] && (( config_status == 0 )); then
+    if (( runtime_invalid )); then
+        check "runtime config" 0 "generated configuration unreadable or invalid" repair "${command} sync"
+    elif [[ -f "${config}" ]] && (( config_status == 0 )); then
         local projects="${ORCAN_COMPOSE_PROJECTS:-${ORCAN_RUNTIME_DIR:-${ORCAN_HOME}/mounts}/compose-projects.generated.yml}"
         local runtime="${ORCAN_CONFIG_HOST:-${ORCAN_RUNTIME_DIR:-${ORCAN_HOME}/mounts}/runtime-config.json}"
         check "compose mounts" "$([[ -f ${projects} ]] && echo 1 || echo 0)" "${projects}" pending "${command} sync"
@@ -136,7 +148,9 @@ orcan_cmd_doctor() {
         check "docker daemon" 1
         local cname image_local
         cname="$(orcan_container_name)"
-        if orcan_container_is_running "${cname}"; then
+        if (( config_status != 0 )); then
+            printf '  skip container inspection (configuration load failed)\n'
+        elif orcan_container_is_running "${cname}"; then
             running=1
             check "container ${cname}" "1" "running"
             check "last up flags" "1" "$(orcan_up_state_summary)"
@@ -196,7 +210,7 @@ orcan_cmd_doctor() {
     local runtime_cfg="${ORCAN_CONFIG_HOST:-${ORCAN_RUNTIME_DIR:-${ORCAN_HOME}/mounts}/runtime-config.json}"
     if [[ -f "${runtime_cfg}" ]]; then
         local audit_container="" audit_level audit_label audit_detail
-        if (( docker_ready )); then
+        if (( docker_ready && config_status == 0 )); then
             local audit_cname
             audit_cname="$(orcan_container_name 2>/dev/null || true)"
             if [[ -n "${audit_cname}" ]] && orcan_container_is_running "${audit_cname}"; then
