@@ -17,7 +17,7 @@ orcan_cmd_upgrade() {
                 cat <<'EOF'
 usage: orcan upgrade [--to VERSION]
 
-  Default: checkout the newest SemVer release tag vX.Y.Z (GitHub Release).
+  Default: checkout the newest version tag in vX.Y.Z format.
   --to VERSION: checkout a specific release (vX.Y.Z or X.Y.Z; up or down).
 
   For the dev channel instead: orcan update (fast-forward origin/main)
@@ -35,6 +35,5 @@ EOF
 
     orcan_git_upgrade "${channel}" "${target}"
     orcan_ok "upgrade complete"
-    orcan_info "run: orcan doctor && orcan sync   # if config schema changed"
-    orcan_info "run: orcan build                  # if Dockerfile/rootfs changed"
+    orcan_git_print_update_steps
 }

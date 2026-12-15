@@ -96,13 +96,14 @@ def test_release_navigation_rolls_back_one_step_and_pins_an_explicit_version(tmp
     assert current_tag() == "v0.1.0"
 
 
-def test_version_and_checkpoint_without_release_tag_do_not_allow_implicit_rollback(tmp_path):
+def test_development_tags_do_not_allow_implicit_rollback(tmp_path):
     _init_tagged_repo(tmp_path, ["v0.1.0"])
     _git(tmp_path, "switch", "--detach")
     (tmp_path / "VERSION").write_text("9.9.9\n")
     _git(tmp_path, "add", "VERSION")
     _git(tmp_path, "commit", "-m", "development version")
     _git(tmp_path, "tag", "checkpoint/v9.9.9")
+    _git(tmp_path, "tag", "v9.9.9-rc.1")
     env = {"ORCAN_ROOT": str(tmp_path), "ORCAN_DATA": str(tmp_path / "data")}
 
     latest = _bash("orcan_git_latest_release_tag", env=env)
@@ -139,7 +140,7 @@ class UpdateDowngradeCliTests(unittest.TestCase):
         self.assertEqual(downgrade.returncode, 0, downgrade.stderr)
         self.assertIn("Dev channel", update.stdout)
         self.assertIn("--to VERSION", upgrade.stdout)
-        self.assertIn("upgrade", upgrade.stdout)
+        self.assertIn("version tag in vX.Y.Z format", upgrade.stdout)
         self.assertIn("previous SemVer release", downgrade.stdout)
 
     def test_update_rejects_release_only_arguments(self) -> None:

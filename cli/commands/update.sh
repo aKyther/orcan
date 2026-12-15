@@ -25,6 +25,5 @@ EOF
 
     orcan_git_update
     orcan_ok "update complete"
-    orcan_info "run: orcan doctor && orcan sync   # if config schema changed"
-    orcan_info "run: orcan build                  # if Dockerfile/rootfs changed"
+    orcan_git_print_update_steps
 }

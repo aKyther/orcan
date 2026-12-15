@@ -260,3 +260,9 @@ orcan_git_downgrade() {
     )
     orcan_git_clear_update_hint_cache
 }
+
+orcan_git_print_update_steps() {
+    orcan_info "Run orcan sync if the update changes settings."
+    orcan_info "Run orcan build if installed tools or image files changed."
+    orcan_info "Update guide: https://akyther.github.io/orcan/latest/guides/workflows/#upgrade-downgrade-orcan"
+}

@@ -251,13 +251,14 @@ Run the command that matches the version you want.
 
 | Goal | Command |
 | --- | --- |
-| Install the latest release | `orcan upgrade` |
+| Install the latest version tag | `orcan upgrade` |
 | Return to the previous release from a release installation | `orcan downgrade` |
 | Choose a specific release | Run `orcan upgrade --to` followed by the version tag from [Releases](https://github.com/aKyther/orcan/releases). |
 | Follow development changes on the main branch | `orcan update` |
 
-If your installation follows the main branch and you want to move to a release,
-use `orcan upgrade` or choose a specific release.
+A version tag may be available before its GitHub Release is published. To move
+from the main branch to a published release, choose a specific version from
+[Releases](https://github.com/aKyther/orcan/releases).
 
 Read the release notes for any changes to settings or installed tools. If you
 changed settings, run `orcan sync`. If the release needs a new image, follow

@@ -44,7 +44,7 @@ Other tools:
   bundle    Prepare an offline Orcan installer
   pull      Download an image from a configured registry
   publish   Publish to a configured image registry
-  upgrade   Install a release
+  upgrade   Install a tagged version
   downgrade Return to an older release
   update    Follow changes on the main branch
   uninstall Remove Orcan
