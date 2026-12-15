@@ -1,15 +1,13 @@
-#!/usr/bin/env python3
 """Host tests for orcan update --to / downgrade helpers (cli/lib/git.sh)."""
 
 from __future__ import annotations
 
-import pytest
-
 import os
 import subprocess
-import tempfile
 import unittest
 from pathlib import Path
+
+import pytest
 
 pytestmark = pytest.mark.integration
 
@@ -64,95 +62,61 @@ def _init_tagged_repo(path: Path, tags: list[str]) -> None:
     _git(path, "remote", "add", "origin", str(path))
 
 
-class GitReleaseHelperTests(unittest.TestCase):
-    def test_normalize_accepts_v_or_bare(self) -> None:
-        r = _bash(
-            "orcan_git_normalize_release_tag 1.2.3; orcan_git_normalize_release_tag v9.0.1"
-        )
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(r.stdout.strip().splitlines(), ["v1.2.3", "v9.0.1"])
+def test_release_normalization_accepts_version_and_rejects_branch_name():
+    result = _bash(
+        "orcan_git_normalize_release_tag 1.2.3; "
+        "orcan_git_normalize_release_tag v9.0.1; "
+        "orcan_git_normalize_release_tag main"
+    )
+    assert result.returncode != 0
+    assert result.stdout.splitlines() == ["v1.2.3", "v9.0.1"]
 
-    def test_normalize_rejects_junk(self) -> None:
-        r = _bash("orcan_git_normalize_release_tag main")
-        self.assertNotEqual(r.returncode, 0)
 
-    def test_upgrade_to_can_select_an_older_release(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            _init_tagged_repo(root, ["v0.1.0", "v0.2.0", "v0.3.0"])
-            _git(root, "checkout", "--detach", "v0.3.0")
-            env = {"ORCAN_ROOT": str(root), "ORCAN_DATA": str(root / "data")}
-            r = _bash("orcan_git_upgrade to 0.1.0", env=env)
-            self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
-            desc = subprocess.check_output(
-                ["git", "-C", str(root), "describe", "--tags", "--exact-match"],
-                text=True,
-            ).strip()
-            self.assertEqual(desc, "v0.1.0")
+def test_release_navigation_rolls_back_one_step_and_pins_an_explicit_version(tmp_path):
+    _init_tagged_repo(tmp_path, ["v0.1.0", "v0.2.0", "v0.3.0"])
+    _git(tmp_path, "switch", "--detach", "v0.3.0")
+    env = {"ORCAN_ROOT": str(tmp_path), "ORCAN_DATA": str(tmp_path / "data")}
 
-    def test_downgrade_one_step(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            _init_tagged_repo(root, ["v0.1.0", "v0.2.0", "v0.3.0"])
-            _git(root, "checkout", "--detach", "v0.3.0")
-            env = {"ORCAN_ROOT": str(root), "ORCAN_DATA": str(root / "data")}
-            r = _bash("orcan_git_downgrade", env=env)
-            self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
-            desc = subprocess.check_output(
-                ["git", "-C", str(root), "describe", "--tags", "--exact-match"],
-                text=True,
-            ).strip()
-            self.assertEqual(desc, "v0.2.0")
+    def current_tag():
+        result = _bash("orcan_git_local_release_tag", env=env)
+        assert result.returncode == 0, result.stderr
+        return result.stdout.strip()
 
-    def test_downgrade_refuses_newer_target(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            _init_tagged_repo(root, ["v0.1.0", "v0.2.0", "v0.3.0"])
-            _git(root, "checkout", "--detach", "v0.1.0")
-            env = {"ORCAN_ROOT": str(root), "ORCAN_DATA": str(root / "data")}
-            r = _bash("orcan_git_downgrade v0.3.0", env=env)
-            self.assertNotEqual(r.returncode, 0)
-            self.assertIn("newer", r.stderr)
-            current = _bash("orcan_git_local_release_tag", env=env)
-            self.assertEqual(current.returncode, 0, current.stderr)
-            self.assertEqual(current.stdout.strip(), "v0.1.0")
+    previous = _bash("orcan_git_downgrade", env=env)
+    assert previous.returncode == 0, previous.stderr
+    assert current_tag() == "v0.2.0"
 
-    def test_downgrade_refuses_when_not_on_release_tag(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            _init_tagged_repo(root, ["v0.1.0", "v0.2.0"])
-            # A detached commit without an exact release tag is ambiguous;
-            # downgrade must require an explicit --to target instead.
-            _git(root, "checkout", "--detach", "HEAD")
-            (root / "VERSION").write_text("dev\n", encoding="utf-8")
-            _git(root, "add", "VERSION")
-            _git(root, "commit", "-m", "dev snapshot")
-            env = {"ORCAN_ROOT": str(root), "ORCAN_DATA": str(root / "data")}
-            r = _bash("orcan_git_downgrade", env=env)
-            self.assertNotEqual(r.returncode, 0)
-            self.assertIn("not on a release tag", r.stderr)
+    refused = _bash("orcan_git_downgrade v0.3.0", env=env)
+    assert refused.returncode != 0
+    assert "newer" in refused.stderr
+    assert current_tag() == "v0.2.0"
 
-    def test_version_file_without_a_public_tag_is_not_a_release(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            _init_tagged_repo(root, ["v0.1.0"])
-            (root / "VERSION").write_text("9.9.9\n", encoding="utf-8")
-            _git(root, "add", "VERSION")
-            _git(root, "commit", "-m", "development version")
-            env = {"ORCAN_ROOT": str(root), "ORCAN_DATA": str(root / "data")}
-            r = _bash("orcan_git_local_release_tag", env=env)
-            self.assertNotEqual(r.returncode, 0)
-            self.assertEqual(r.stdout, "")
+    pinned = _bash("orcan_git_upgrade to 0.1.0", env=env)
+    assert pinned.returncode == 0, pinned.stderr
+    assert current_tag() == "v0.1.0"
 
-    def test_checkpoint_tag_is_not_a_release(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            _init_tagged_repo(root, ["v0.1.0"])
-            _git(root, "tag", "checkpoint/v0.2.0")
-            env = {"ORCAN_ROOT": str(root), "ORCAN_DATA": str(root / "data")}
-            r = _bash("orcan_git_latest_release_tag", env=env)
-            self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertEqual(r.stdout.strip(), "v0.1.0")
+
+def test_version_and_checkpoint_without_release_tag_do_not_allow_implicit_rollback(tmp_path):
+    _init_tagged_repo(tmp_path, ["v0.1.0"])
+    _git(tmp_path, "switch", "--detach")
+    (tmp_path / "VERSION").write_text("9.9.9\n")
+    _git(tmp_path, "add", "VERSION")
+    _git(tmp_path, "commit", "-m", "development version")
+    _git(tmp_path, "tag", "checkpoint/v9.9.9")
+    env = {"ORCAN_ROOT": str(tmp_path), "ORCAN_DATA": str(tmp_path / "data")}
+
+    latest = _bash("orcan_git_latest_release_tag", env=env)
+    assert latest.returncode == 0, latest.stderr
+    assert latest.stdout.strip() == "v0.1.0"
+
+    local = _bash("orcan_git_local_release_tag", env=env)
+    assert local.returncode != 0
+    assert local.stdout == ""
+
+    refused = _bash("orcan_git_downgrade", env=env)
+    assert refused.returncode != 0
+    assert "not on a release tag" in refused.stderr
+    assert (tmp_path / "VERSION").read_text() == "9.9.9\n"
 
 
 class UpdateDowngradeCliTests(unittest.TestCase):
