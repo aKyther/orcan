@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Make the generated workspace README show project folder locations and shared instructions.
 - Clarify in build help when changes to installed tools need a new image.
 - Link to the first-session guide after installation and show how to open the local terminal after `orcan init`.
 - Preview the latest handoff and its next step in the Cockpit workspace picker.

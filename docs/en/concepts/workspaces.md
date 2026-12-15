@@ -16,13 +16,16 @@ Each workspace becomes:
 - one **tmux** session with the same name
 - a **context pack** at that root (manifest, shared instructions, ignores)
 
-Each project is a symlink for navigation **and** a path-parity bind mount for Docker.
+Each project has a short folder name inside Orcan and is available at its full
+path on your computer. Open `README.workspace.md` in the workspace folder to
+see those locations side by side.
 
 ## Example layout
 
 ```text
 /home/developer/workspaces/myapp/     # workspace root
   .manifest.json
+  README.workspace.md
   AGENTS.md
   backend  → symlink to /absolute/path/to/backend
   frontend → symlink to /absolute/path/to/frontend

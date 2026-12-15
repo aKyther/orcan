@@ -73,7 +73,7 @@ class ApplyWorkspacesTests(unittest.TestCase):
             cfg, self.defaults_root, self.workspaces_parent, agents={"cursor", "claude"}
         )
 
-    def test_creates_symlink_manifest_and_agents_md(self) -> None:
+    def test_creates_workspace_links_and_documentation(self) -> None:
         cfg = _cfg(
             [
                 _ws(
@@ -97,6 +97,9 @@ class ApplyWorkspacesTests(unittest.TestCase):
             agents, (self.ws_root / "CLAUDE.md").read_text(encoding="utf-8")
         )
         self.assertIn("project's `AGENTS.md` / `CLAUDE.md` is SoT", agents)
+        readme = (self.ws_root / "README.workspace.md").read_text(encoding="utf-8")
+        self.assertIn(f"| `app` | `{self.repo}` | `{self.ws_root / 'app'}` |", readme)
+        self.assertIn("[AGENTS.md](AGENTS.md)", readme)
         self.assertEqual(
             report.workspaces[0].symlinks_created, [str(self.ws_root / "app")]
         )
