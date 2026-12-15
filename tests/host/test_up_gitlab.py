@@ -55,27 +55,34 @@ def test_missing_gitlab_auth_prevents_compose_when_github_is_also_enabled(shell)
     assert "RUN " not in result.stdout
 
 
-def test_plain_start_and_legacy_resume_leave_gitlab_disabled(shell, tmp_path):
+def test_legacy_resume_and_plain_start_keep_both_providers_disabled(shell, tmp_path):
     runtime = tmp_path / "mounts"
     runtime.mkdir()
-    (runtime / "last-up.json").write_text(json.dumps({"WITH_GIT": "0", "WITH_GITHUB": "0"}))
-    result = shell(
-        "orcan_cmd_up --resume\norcan_cmd_up", GITLAB_TOKEN="fixture-inherited"
-    )
-    assert result.returncode == 0, result.stderr
-    assert json.loads((runtime / "last-up.json").read_text())["WITH_GITLAB"] == "0"
-    assert not (runtime / "compose-gitlab.generated.yml").exists()
-    assert not (tmp_path / "glab-calls").exists()
+    record = runtime / "last-up.json"
+    record.write_text(json.dumps({"WITH_GIT": "0", "WITH_TTYD": "0"}))
+    for command in ("orcan_cmd_up --resume", "orcan_cmd_up"):
+        result = shell(
+            command, GH_TOKEN="fixture-github", GITLAB_TOKEN="fixture-gitlab"
+        )
+        assert result.returncode == 0, result.stderr
+        assert "RUN 0 0 0 0 0 up" in result.stdout
+        state = json.loads(record.read_text())
+        assert state["WITH_GITHUB"] == state["WITH_GITLAB"] == "0"
+        for provider, client in (("github", "gh"), ("gitlab", "glab")):
+            assert not (runtime / f"compose-{provider}.generated.yml").exists()
+            assert not (tmp_path / f"{client}-calls").exists()
 
 
 def test_plain_start_resets_provider_flags_from_previous_start(shell, tmp_path):
     record = tmp_path / "mounts/last-up.json"
     enabled = shell(
-        "orcan_cmd_up --github --gitlab",
+        "set -x\norcan_cmd_up --github --gitlab",
         GH_TOKEN="fixture-github",
         GITLAB_TOKEN="fixture-gitlab",
     )
     assert enabled.returncode == 0, enabled.stderr
+    for token in ("fixture-github", "fixture-gitlab"):
+        assert token not in enabled.stdout + enabled.stderr
     state = json.loads(record.read_text())
     assert state["WITH_GITHUB"] == state["WITH_GITLAB"] == "1"
 
@@ -83,14 +90,6 @@ def test_plain_start_resets_provider_flags_from_previous_start(shell, tmp_path):
     assert plain.returncode == 0, plain.stderr
     state = json.loads(record.read_text())
     assert state["WITH_GITHUB"] == state["WITH_GITLAB"] == "0"
-
-
-def test_tracing_does_not_print_gitlab_token(shell):
-    result = shell(
-        "set -x\norcan_cmd_up --gitlab", GITLAB_TOKEN="fixture-sensitive-gitlab"
-    )
-    assert result.returncode == 0, result.stderr
-    assert "fixture-sensitive-gitlab" not in result.stdout + result.stderr
 
 
 def test_github_and_gitlab_overlays_compose_together_with_distinct_tokens(

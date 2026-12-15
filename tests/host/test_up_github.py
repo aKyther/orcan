@@ -73,27 +73,6 @@ def test_saved_login_and_resume_resolve_the_exact_host_again(shell, tmp_path):
     assert "fixture-saved-token" not in result.stdout + result.stderr
 
 
-def test_no_github_and_old_resume_do_not_request_authentication(shell, tmp_path):
-    runtime = tmp_path / "mounts"
-    runtime.mkdir()
-    (runtime / "last-up.json").write_text(json.dumps({"WITH_GIT": "0", "WITH_TTYD": "0"}))
-    result = shell(
-        "orcan_cmd_up --resume\norcan_cmd_up\n", GH_TOKEN="fixture-inherited-token"
-    )
-    assert result.returncode == 0, result.stderr
-    assert "RUN 0 0 0 0 0 up" in result.stdout
-    assert not (tmp_path / "gh-calls").exists()
-    assert not (runtime / "compose-github.generated.yml").exists()
-
-
-def test_trace_output_never_contains_token(shell):
-    result = shell(
-        "set -x\norcan_cmd_up --github\n", GH_TOKEN="fixture-sensitive-value"
-    )
-    assert result.returncode == 0, result.stderr
-    assert "fixture-sensitive-value" not in result.stdout + result.stderr
-
-
 def test_enterprise_token_is_not_used_for_github_com(shell):
     result = shell("orcan_cmd_up --github", GH_ENTERPRISE_TOKEN="fixture-enterprise")
     assert result.returncode != 0
