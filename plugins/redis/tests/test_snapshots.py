@@ -1,5 +1,7 @@
 import json
 import os
+from contextlib import contextmanager
+from pathlib import Path
 
 import pytest
 
@@ -39,12 +41,47 @@ def test_plain_directory_snapshot_is_pinned_isolated_and_reusable(tmp_path):
         assert engine.git(repository, "rev-parse", "HEAD") == first_sha
 
 
-@pytest.mark.parametrize("name", [".env", ".env.local", "runtime.conf", "../escape", ".git/config"])
-def test_sensitive_and_outside_paths_are_rejected_before_read(tmp_path, name):
+@pytest.mark.parametrize(
+    "name, diagnostic",
+    [
+        (".env", "Secret and Git metadata"),
+        (".env.local", "Secret and Git metadata"),
+        ("runtime.conf", "Secret and Git metadata"),
+        (".git/config", "Secret and Git metadata"),
+        ("../escape", "Paths must stay within the snapshot"),
+    ],
+)
+def test_sensitive_and_outside_paths_are_rejected_before_read(tmp_path, name, diagnostic):
     source = project(tmp_path)
-    with pytest.raises(ValueError):
-        with snapshots.snapshot(source, [name]):
-            pytest.fail("Snapshot should be rejected")
+    with pytest.raises(ValueError, match=diagnostic), snapshots.snapshot(source, [name]):
+        pytest.fail("Invalid include reached the snapshot body")
+    assert not (snapshots.state_dir() / "snapshots").exists()
+
+
+def test_source_changed_during_read_leaves_no_snapshot_for_reuse(tmp_path, monkeypatch):
+    source = project(tmp_path)
+    selected = source / "input.txt"
+    real_open = Path.open
+
+    @contextmanager
+    def read_then_edit(path, *args, **kwargs):
+        with real_open(path, *args, **kwargs) as stream:
+            yield stream
+        selected.write_text("changed by the editor")
+
+    def open_path(path, mode="r", *args, **kwargs):
+        opener = read_then_edit if path == selected and mode == "rb" else real_open
+        return opener(path, mode, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", open_path)
+    with (
+        pytest.raises(ValueError, match="Source changed during snapshot"),
+        snapshots.snapshot(source, ["input.txt"]),
+    ):
+        pytest.fail("An inconsistent snapshot was made available")
+
+    assert selected.read_text() == "changed by the editor"
+    assert not (snapshots.state_dir() / "snapshots").exists()
 
 
 def test_symlinks_and_oversized_files_are_rejected(tmp_path):

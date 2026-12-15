@@ -87,18 +87,30 @@ def test_bounded_copy_preserves_existing_destination(tmp_path):
     assert target.read_bytes() == b"keep"
 
 
-def test_archived_report_cleanup_is_explicit_and_preserves_unarchived_or_tracked_files(repo):
-    archive = repo.parent / "archive"
+def test_archived_report_cleanup_previews_and_only_removes_untracked_archived_results(repo, tmp_path):
+    archive = tmp_path / "archive"
     archive.mkdir()
     (archive / "TEST-0.xml").write_text("matching report")
-    (repo / "tracked.xml").write_text("matching report")
+    tracked = repo / "tracked.xml"
+    tracked.write_text("matching report")
     commit(repo)
-    (repo / "generated.xml").write_text("matching report")
-    (repo / "not-archived.xml").write_text("other report")
-    assert worktree_cleanup.archived_reports(repo, archive, {"junit": ["*.xml"]}) == 1
-    assert not (repo / "generated.xml").exists()
-    assert (repo / "tracked.xml").exists()
-    assert (repo / "not-archived.xml").exists()
+    generated = repo / "generated.xml"
+    generated.write_text("matching report")
+    unarchived = repo / "not-archived.xml"
+    unarchived.write_text("other report")
+    definition = {"junit": ["*.xml"]}
+
+    assert worktree_cleanup.archived_reports(repo, archive, definition, dry_run=True) == 1
+    assert generated.exists()
+    link = tmp_path / "linked-archive"
+    link.symlink_to(archive, target_is_directory=True)
+    assert worktree_cleanup.archived_reports(repo, link, definition) == 0
+    assert generated.exists()
+
+    assert worktree_cleanup.archived_reports(repo, archive, definition) == 1
+    assert not generated.exists()
+    assert tracked.read_text() == "matching report"
+    assert unarchived.read_text() == "other report"
 
 
 def test_opt_in_cleanup_allows_worktree_completion_without_retaining_duplicate_junit(repo):
@@ -142,21 +154,6 @@ def test_growing_artifact_removes_partial_destination(tmp_path, monkeypatch):
         storage.bounded_copy(source, target, 10)
     assert not target.exists()
     assert source.stat().st_size == 100
-
-
-def test_archived_report_preview_and_symlink_preservation(repo, tmp_path):
-    archive = tmp_path / "evidence"
-    archive.mkdir()
-    (archive / "TEST.xml").write_text("report")
-    report = repo / "generated.xml"
-    report.write_text("report")
-    definition = {"junit": ["*.xml"]}
-    assert worktree_cleanup.archived_reports(repo, archive, definition, dry_run=True) == 1
-    assert report.exists()
-    link = tmp_path / "linked-evidence"
-    link.symlink_to(archive, target_is_directory=True)
-    assert worktree_cleanup.archived_reports(repo, link, definition) == 0
-    assert report.exists()
 
 
 def test_per_job_log_budget_is_shared_by_steps(repo, monkeypatch):
@@ -243,36 +240,47 @@ def test_generated_profiles_declare_reviewable_output_paths(repo, kind):
     assert definitions["docs"]["cleanup_ignored"]
 
 
-@pytest.mark.parametrize(
-    "output,marker",
-    [
-        (".venv", ".venv/pyvenv.cfg"),
-        (".venv-docs", ".venv-docs/pyvenv.cfg"),
-        ("pkg/__pycache__", None),
-        ("src-tauri/target", "src-tauri/Cargo.toml"),
-        ("target", "target/.rustc_info.json"),
-        ("java/build", "java/build.gradle"),
-        ("java/.build", "java/build.gradle.kts"),
-        ("java/.gradle", "java/settings.gradle"),
-        ("node_modules", "package.json"),
-        ("site", "mkdocs.yml"),
-        ("target", "pom.xml"),
-    ],
-)
-def test_tool_outputs_do_not_retain_completed_executor_worktree(repo, output, marker):
-    (repo / ".gitignore").write_text(output + "/\n")
-    if marker and not marker.startswith(output + "/"):
-        path = repo / marker
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("tool configuration")
-    script = (
+def test_recognizes_each_ignored_tool_output_by_its_own_marker(repo):
+    outputs = {
+        ".venv": ".venv/pyvenv.cfg",
+        ".venv-docs": ".venv-docs/pyvenv.cfg",
+        "pkg/__pycache__": None,
+        "src-tauri/target": "src-tauri/Cargo.toml",
+        "rust/target": "rust/target/.rustc_info.json",
+        "gradle/build": "gradle/build.gradle",
+        "gradle-kts/.build": "gradle-kts/build.gradle.kts",
+        "java/.gradle": "java/settings.gradle",
+        "node_modules": "package.json",
+        "site": "mkdocs.yml",
+        "maven/target": "maven/pom.xml",
+    }
+    (repo / ".gitignore").write_text("".join(f"/{output}/\n" for output in outputs))
+    for output, marker in outputs.items():
+        if marker and not marker.startswith(f"{output}/"):
+            path = repo / marker
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("tool configuration")
+    commit(repo)
+
+    for output, marker in outputs.items():
+        path = repo / output
+        path.mkdir(parents=True, exist_ok=True)
+        (path / "generated").write_text("disposable")
+        if marker and marker.startswith(f"{output}/"):
+            (repo / marker).write_text("tool marker")
+
+    assert set(worktree_cleanup.generated_outputs(repo)) == set(outputs)
+    assert worktree_cleanup.removable(repo, {})
+
+
+def test_executor_releases_checkout_after_procedure_writes_recognized_tool_output(repo):
+    (repo / ".gitignore").write_text("/target/\n")
+    (repo / "check.py").write_text(
         "from pathlib import Path\n"
-        f"output = Path({output!r})\noutput.mkdir(parents=True)\n"
-        '(output / "generated").write_text("disposable")\n'
+        "Path('target').mkdir()\n"
+        "Path('target/.rustc_info.json').write_text('{}')\n"
+        "Path('target/generated').write_text('build output')\n"
     )
-    if marker and marker.startswith(output + "/"):
-        script += f'Path({marker!r}).write_text("tool marker")\n'
-    (repo / "check.py").write_text(script)
     commit(repo)
     job = submit(repo)
     result = engine.run_job(job["id"])
@@ -280,16 +288,16 @@ def test_tool_outputs_do_not_retain_completed_executor_worktree(repo, output, ma
     assert not Path(store.get(job["id"])["worktree"]).exists()
 
 
-@pytest.mark.parametrize("output", [".venv", "target", "build", "site", "node_modules"])
-def test_unidentified_ignored_directories_are_preserved(repo, output):
-    (repo / ".gitignore").write_text(output + "/\n")
+def test_unidentified_ignored_directories_are_preserved(repo):
+    outputs = [".venv", "target", "build", "site", "node_modules"]
+    (repo / ".gitignore").write_text("".join(f"/{output}/\n" for output in outputs))
     commit(repo)
-    path = repo / output
-    path.mkdir()
-    (path / "keep").write_text("not identified as a tool output")
+    for output in outputs:
+        path = repo / output
+        path.mkdir()
+        (path / "keep").write_text("not identified as a tool output")
     assert worktree_cleanup.generated_outputs(repo) == []
     assert not worktree_cleanup.removable(repo, {})
-    assert (path / "keep").exists()
 
 
 def test_recognized_outputs_do_not_hide_user_changes_or_symlinks(repo):
