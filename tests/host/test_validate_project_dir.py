@@ -1,39 +1,50 @@
-"""Shell validate-project-dir.sh must match path_guards.py."""
+"""Validate project paths through the shell entry points used for mounts."""
 
 from __future__ import annotations
 
+import os
 import subprocess
 import tempfile
-import unittest
 from pathlib import Path
 
 import pytest
 
 pytestmark = pytest.mark.integration
-
-ROOT = Path(__file__).resolve().parents[2]
-SCRIPT = ROOT / "scripts" / "repository" / "validate-project-dir.sh"
+SCRIPT = Path(__file__).resolve().parents[2] / "scripts/repository/validate-project-dir.sh"
 
 
-class ValidateProjectDirTests(unittest.TestCase):
-    def _run(self, path: str) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(
-            ["bash", str(SCRIPT), path],
+def test_sourced_validator_exports_canonical_argument_over_environment():
+    with tempfile.TemporaryDirectory(prefix="orcan-validate-", dir="/tmp") as directory:
+        project = Path(directory) / "my project"
+        project.mkdir()
+        alias = Path(directory) / "alias"
+        alias.symlink_to(project, target_is_directory=True)
+        result = subprocess.run(
+            [
+                "bash", "-ec",
+                'source "$1"; validate_project_dir "$2"; printenv PROJECT_DIR',
+                "bash", str(SCRIPT), str(alias),
+            ],
+            env={**os.environ, "PROJECT_DIR": "/etc"},
             capture_output=True,
             text=True,
             check=False,
         )
 
-    def test_allows_home_user_project(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="orcan-validate-", dir="/tmp") as tmp:
-            proc = self._run(tmp)
-            self.assertEqual(proc.returncode, 0, proc.stderr)
-
-    def test_rejects_system_directory(self) -> None:
-        proc = self._run("/etc")
-        self.assertNotEqual(proc.returncode, 0, proc.stderr)
-        self.assertIn("refusing to mount a sensitive path: /etc", proc.stderr)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == [str(project.resolve())]
 
 
-if __name__ == "__main__":
-    unittest.main()
+def test_cli_rejects_environment_path_that_resolves_to_sensitive_directory(tmp_path):
+    alias = tmp_path / "alias"
+    alias.symlink_to("/etc", target_is_directory=True)
+    result = subprocess.run(
+        ["bash", str(SCRIPT)],
+        env={**os.environ, "PROJECT_DIR": str(alias)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 1
+    assert "refusing to mount a sensitive path: /etc" in result.stderr
