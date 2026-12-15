@@ -4,16 +4,29 @@
 orcan_cmd_doctor() {
     local fail=0
     local pass=0
+    local blocker='' repair='' pending=''
+    local command=orcan
+    if [[ -n "${ORCAN_NAMED_INSTANCE:-}" ]]; then
+        command+=" --instance ${ORCAN_NAMED_INSTANCE}"
+    fi
 
     check() {
         local label="$1"
         local ok="$2"
         local detail="${3:-}"
+        local kind="${4:-optional}" next="${5:-}"
         if [[ "${ok}" == "1" ]]; then
             printf '  %s%-4s%s %s' "${ORCAN_CLR_GREEN}" "ok" "${ORCAN_CLR_RESET}" "${label}"
             ((pass++)) || true
         else
-            printf '  %s%-4s%s %s' "${ORCAN_CLR_RED}" "FAIL" "${ORCAN_CLR_RESET}" "${label}"
+            local badge=FAIL
+            case "${kind}" in
+                blocked) blocker="${blocker:-${next}}" ;;
+                repair) repair="${repair:-${next}}" ;;
+                pending) badge=TODO; pending="${pending:-${next}}" ;;
+                optional) badge=WARN ;;
+            esac
+            printf '  %s%-4s%s %s' "${ORCAN_CLR_RED}" "${badge}" "${ORCAN_CLR_RESET}" "${label}"
             ((fail++)) || true
         fi
         if [[ -n "${detail}" ]]; then
@@ -23,30 +36,39 @@ orcan_cmd_doctor() {
     }
 
     printf '%s%sorcan doctor%s\n\n' "${ORCAN_CLR_BOLD}" "" "${ORCAN_CLR_RESET}"
-    orcan_load_config || return
+    local config="${CONFIG:-${ORCAN_CONFIG_FILE}}" config_status=0
+    local init_next="${command} init"
+    if [[ "${config}" != "${ORCAN_HOME}/orcan.config.json" ]]; then
+        init_next="Restore the selected configuration or run: env -u CONFIG -u ORCAN_CONFIG_FILE ${command} init"
+    fi
+    if orcan_have python3; then
+        orcan_load_config || config_status=$?
+    fi
     printf 'Paths\n'
-    check "ORCAN_ROOT" "$([[ -d ${ORCAN_ROOT} && -f ${ORCAN_ROOT}/cli/orcan.sh ]] && echo 1 || echo 0)" "${ORCAN_ROOT}"
+    check "ORCAN_ROOT" "$([[ -d ${ORCAN_ROOT} && -f ${ORCAN_ROOT}/cli/orcan.sh ]] && echo 1 || echo 0)" "${ORCAN_ROOT}" blocked "Repair the Orcan installation, then run: ${command} doctor"
     check "ORCAN_HOME" "$([[ -d ${ORCAN_HOME} ]] && echo 1 || echo 0)" "${ORCAN_HOME}"
-    check "ORCAN_DATA" "$([[ -d ${ORCAN_DATA} ]] && echo 1 || echo 0)" "${ORCAN_DATA}"
-    check "config file" "$([[ -f ${ORCAN_CONFIG_FILE} ]] && echo 1 || echo 0)" "${ORCAN_CONFIG_FILE}"
+    check "ORCAN_DATA" "$([[ -d ${ORCAN_DATA:-} ]] && echo 1 || echo 0)" "${ORCAN_DATA:-}"
+    check "config file" "$([[ -f ${config} ]] && echo 1 || echo 0)" "${config}" pending "${init_next}"
+    if (( config_status != 0 )); then
+        check "configuration load" 0 "${config}" blocked "Repair the configuration, then run: ${command} doctor"
+    fi
 
     printf '\nDependencies\n'
-    check "bash" "$(orcan_have bash && echo 1 || echo 0)" "${BASH_VERSION:-}"
-    check "git" "$(orcan_have git && echo 1 || echo 0)"
-    check "python3" "$(orcan_have python3 && echo 1 || echo 0)"
-    check "docker" "$(orcan_have docker && echo 1 || echo 0)"
+    check "bash" "$(orcan_have bash && echo 1 || echo 0)" "${BASH_VERSION:-}" blocked "Install Bash, then run: ${command} doctor"
+    check "git" "$(orcan_have git && echo 1 || echo 0)" "" blocked "Install Git, then run: ${command} doctor"
+    check "python3" "$(orcan_have python3 && echo 1 || echo 0)" "" blocked "Install Python 3, then run: ${command} doctor"
+    check "docker" "$(orcan_have docker && echo 1 || echo 0)" "" blocked "Install Docker, then run: ${command} doctor"
     if orcan_have docker && docker compose version >/dev/null 2>&1; then
         check "docker compose" "1" "$(docker compose version --short 2>/dev/null || true)"
     else
-        check "docker compose" "0"
+        check "docker compose" "0" "" blocked "Install Docker Compose v2, then run: ${command} doctor"
     fi
 
     printf '\nEnvironment\n'
-    if [[ -f "${ORCAN_CONFIG_FILE}" ]]; then
-        orcan_load_config
+    if [[ -f "${config}" ]] && (( config_status == 0 )); then
         local projects="${ORCAN_COMPOSE_PROJECTS:-${ORCAN_RUNTIME_DIR:-${ORCAN_HOME}/mounts}/compose-projects.generated.yml}"
         local runtime="${ORCAN_CONFIG_HOST:-${ORCAN_RUNTIME_DIR:-${ORCAN_HOME}/mounts}/runtime-config.json}"
-        check "compose mounts" "$([[ -f ${projects} ]] && echo 1 || echo 0)" "${projects}"
+        check "compose mounts" "$([[ -f ${projects} ]] && echo 1 || echo 0)" "${projects}" pending "${command} sync"
         local git_name="${GIT_AUTHOR_NAME:-}"
         local git_email="${GIT_AUTHOR_EMAIL:-}"
         if [[ -n "${git_name}" && -n "${git_email}" ]]; then
@@ -65,22 +87,24 @@ orcan_cmd_doctor() {
         else
             check "host ~/.ssh" "0" "needed for: orcan up --ssh"
         fi
-        check "runtime config" "$([[ -f ${runtime} ]] && echo 1 || echo 0)" "${runtime}"
-        if [[ -f "${ORCAN_CONFIG_FILE}" && -f "${runtime}" ]]; then
-            if [[ "${ORCAN_CONFIG_FILE}" -nt "${runtime}" ]]; then
-                check "config freshness" "0" "orcan.config.json newer than mounts/* — run: orcan sync (no rebuild needed)"
+        check "runtime config" "$([[ -f ${runtime} ]] && echo 1 || echo 0)" "${runtime}" pending "${command} sync"
+        if [[ -f "${runtime}" ]]; then
+            if [[ "${config}" -nt "${runtime}" || "${config}" -nt "${projects}" ]]; then
+                check "config freshness" "0" "orcan.config.json newer than mounts/* — run: orcan sync (no rebuild needed)" repair "${command} sync"
             else
                 check "config freshness" "1"
             fi
         fi
     else
-        check "generated runtime" "0" "run: orcan init --cli, then orcan sync"
+        check "generated runtime" "0" "configuration required before sync" pending "${init_next}"
     fi
 
     # v2.0 renamed space/ → sandbox/. If JSON still points at space/, the next
     # `orcan up` bind-mounts a missing host path and Docker creates it root:root.
-    orcan_load_config 2>/dev/null || true
-    local space_dir="${ORCAN_DATA%/}/space"
+    local data="${ORCAN_DATA:-${ORCAN_HOME}}"
+    local space_dir="${data%/}/space"
+    local migration_next
+    printf -v migration_next 'bash %q' "${ORCAN_ROOT}/scripts/migrations/rename-space-to-sandbox.sh"
     local space_stat="" space_uid="" space_owner=""
     local projects_root="${ORCAN_PROJECTS_ROOT:-}"
     if [[ -d "${space_dir}" ]]; then
@@ -93,24 +117,27 @@ orcan_cmd_doctor() {
         space_owner="${space_stat#* }"
         if [[ "${space_uid}" == "0" ]]; then
             check "legacy space/ dir" "0" \
-                "${space_dir} is ${space_owner} — Docker recreated a missing bind after space→sandbox. orcan down; empty: sudo rmdir; else: bash ${ORCAN_ROOT}/scripts/migrations/rename-space-to-sandbox.sh"
+                "${space_dir} is ${space_owner} — Docker recreated a missing bind after space→sandbox. orcan down; empty: sudo rmdir; else: bash ${ORCAN_ROOT}/scripts/migrations/rename-space-to-sandbox.sh" repair "${migration_next}"
         else
             check "legacy space/ dir" "0" \
-                "${space_dir} leftover (owner ${space_owner}) — bash ${ORCAN_ROOT}/scripts/migrations/rename-space-to-sandbox.sh"
+                "${space_dir} leftover (owner ${space_owner}) — bash ${ORCAN_ROOT}/scripts/migrations/rename-space-to-sandbox.sh" repair "${migration_next}"
         fi
     elif [[ -n "${projects_root}" && "${projects_root}" == "${space_dir}" ]]; then
         check "legacy space/ path" "0" \
-            "ORCAN_PROJECTS_ROOT still ${projects_root} — next orcan up recreates it as root:root. Set projects_root in orcan.config.json to ${ORCAN_DATA%/}/sandbox; bash ${ORCAN_ROOT}/scripts/migrations/rename-space-to-sandbox.sh"
+            "ORCAN_PROJECTS_ROOT still ${projects_root} — next orcan up recreates it as root:root. Set projects_root in orcan.config.json to ${ORCAN_DATA%/}/sandbox; bash ${ORCAN_ROOT}/scripts/migrations/rename-space-to-sandbox.sh" repair "${migration_next}"
     else
         check "legacy space/ dir" "1" "absent (v2 default is sandbox/)"
     fi
 
     printf '\nRuntime\n'
-    if orcan_have docker; then
-        orcan_load_config 2>/dev/null || true
+    local docker_ready=0 running=0 image_next=''
+    if orcan_have docker && docker info --format '{{.ServerVersion}}' >/dev/null 2>&1; then
+        docker_ready=1
+        check "docker daemon" 1
         local cname image_local
         cname="$(orcan_container_name)"
         if orcan_container_is_running "${cname}"; then
+            running=1
             check "container ${cname}" "1" "running"
             check "last up flags" "1" "$(orcan_up_state_summary)"
             if orcan_ttyd_is_active; then
@@ -144,7 +171,7 @@ orcan_cmd_doctor() {
                 fi
             fi
         else
-            check "container ${cname}" "0" "not running — orcan up"
+            check "container ${cname}" "0" "not running" pending
         fi
         image_local="${IMAGE_LOCAL:-orcan:latest}"
         if docker image inspect "${image_local}" >/dev/null 2>&1; then
@@ -154,21 +181,22 @@ orcan_cmd_doctor() {
             if [[ -n "${agents_manifest}" ]]; then
                 check "image agents" "1" "${agents_manifest}"
             else
-                check "image agents" "0" "old image — rebuild with: orcan build --agent codex"
+                check "image agents" "0" "agent manifest unavailable" pending
+                image_next="${command} build"
             fi
         else
-            check "image ${image_local}" "0" "run: orcan build"
+            check "image ${image_local}" "0" "local image missing" pending
+            image_next="${command} build"
         fi
     else
-        check "docker daemon" "0" "needed for: orcan up"
+        check "docker daemon" "0" "Docker is stopped or inaccessible" blocked "Start Docker or restore daemon access, then run: ${command} doctor"
     fi
 
     printf '\nWorkspace mapping\n'
     local runtime_cfg="${ORCAN_CONFIG_HOST:-${ORCAN_RUNTIME_DIR:-${ORCAN_HOME}/mounts}/runtime-config.json}"
     if [[ -f "${runtime_cfg}" ]]; then
         local audit_container="" audit_level audit_label audit_detail
-        if orcan_have docker; then
-            orcan_load_config 2>/dev/null || true
+        if (( docker_ready )); then
             local audit_cname
             audit_cname="$(orcan_container_name 2>/dev/null || true)"
             if [[ -n "${audit_cname}" ]] && orcan_container_is_running "${audit_cname}"; then
@@ -180,7 +208,7 @@ orcan_cmd_doctor() {
             case "${audit_level}" in
                 ok) check "${audit_label}" "1" "${audit_detail}" ;;
                 warn) check "${audit_label}" "1" "WARN: ${audit_detail}" ;;
-                fail) check "${audit_label}" "0" "${audit_detail}" ;;
+                fail) check "${audit_label}" "0" "${audit_detail}" repair "${command} sync" ;;
             esac
         done < <(
             ORCAN_HOME="${ORCAN_HOME}" \
@@ -215,7 +243,22 @@ orcan_cmd_doctor() {
     fi
 
     printf '\n'
+    if [[ -n "${blocker}" ]]; then
+        printf 'Readiness: Blocked\nNext step: %s\n' "${blocker}"
+    elif [[ -n "${repair}" ]]; then
+        printf 'Readiness: Repair needed\nNext step: %s\n' "${repair}"
+    elif [[ -n "${pending}" ]]; then
+        printf 'Readiness: Ready for setup\nNext step: %s\n' "${pending}"
+    elif (( running )); then
+        printf 'Readiness: Ready to enter\nNext step: %s enter\n' "${command}"
+    else
+        printf 'Readiness: Ready for setup\nNext step: %s\n' "${image_next:-${command} up}"
+    fi
     orcan_maybe_hint_upgrade
+
+    if (( config_status != 0 )); then
+        return "${config_status}"
+    fi
 
     if (( fail > 0 )); then
         orcan_error "${fail} check(s) failed, ${pass} passed"

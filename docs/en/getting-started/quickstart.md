@@ -11,6 +11,18 @@ Orcan in a practice folder or connect a folder you already use. A **workspace**
 is the name Orcan gives to one or more connected folders. When you connect an
 existing folder, edits there also affect the files on your computer.
 
+Run this from your computer's terminal any time you want to check where you
+left off.
+
+```bash
+orcan setup
+```
+
+Look for **Next step**. After saving configuration with `init`, it points you
+to `sync`. After `sync`, it tells you whether you need to prepare an image.
+After preparing the image, it points you to `up`. For the available agent
+choices, see [Prepare your agent](#3-prepare-your-agent).
+
 ## Where to type commands
 
 Run steps 1–4 in the same kind of terminal you used to install Orcan. On

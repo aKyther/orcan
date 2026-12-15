@@ -85,9 +85,14 @@ Look for `Installation complete.` Then open a **new terminal window**
 orcan doctor
 ```
 
-Start with the **Dependencies** section of the report. Fix any missing tools
-there before continuing. On a fresh installation, it is normal for the report to show that a project,
-image or running container is missing. You prepare those in the first-session guide.
+Read **Readiness** and **Next step** at the end of the report. If the
+verdict is **Blocked**, fix the prerequisite it names. **Ready for setup**
+means you can continue to your first session. A missing configuration, image,
+or running container is expected along the way.
+
+Doctor exits with status 1 when checks fail, including checks for missing
+first-session files or optional features. Use the verdict to decide what to
+do next.
 
 If `orcan` is not found, see
 [command not found](../guides/troubleshooting.md#orcan-command-not-found).
