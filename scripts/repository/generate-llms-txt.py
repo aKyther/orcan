@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Generate docs/en/llms.txt — curated map of Orcan docs for LLM / agent clients.
 
 Spec: https://llmstxt.org/
@@ -40,7 +39,7 @@ Prefer this file over crawling the whole docs site. In a **live** Orcan workspac
 | **What** | Context orchestrator — workspaces, path parity, context pack; **not** model routing |
 | **Config** | Edit `orcan.config.json`; `orcan settings` edits host paths, plugins, agents and resources, with a full JSON draft editor; `up --plan` previews without side effects; manifests are generated; dotenv files are ignored |
 | **API** | `orcan` CLI; Make is maintainer / `make dev-*` preview only |
-| **Ritual** | `orcan init` → `orcan sync` → `orcan build` (if needed) → `orcan up` (does **not** sync) |
+| **Setup** | [First session]({SITE}/getting-started/quickstart/) |
 | **UX preview** | `make dev-restart` / `dev-doctor` / `dev-smoke` / `dev-visual` under isolated `orcan:dev-ux` |
 | **Where** | CLI `bin/orcan`+`cli/`; cockpit `plugins/cockpit/`; image `docker/rootfs/`; helpers `scripts/repository/`; previews `scripts/dev/` |
 | **Done** | Surgical diff; English docs; `make validate` · `test-host` · `docs-check` |
@@ -51,10 +50,10 @@ Prefer this file over crawling the whole docs site. In a **live** Orcan workspac
 - **Path parity** = same absolute paths on host and in the container (required for Docker-from-Docker)
 - **Context pack** = paths, ignores, AGENTS/CLAUDE seeds, and optional session brief
 - **Config is JSON only** — `orcan.config.json` under **`ORCAN_HOME`**; tool data / history under **`ORCAN_DATA`** (`~/.config/orcan` for JSON, `~/.orcan` for data on new installations; existing data locations are preserved)
-- **Ritual** — `orcan init` → `orcan sync` → `orcan build` (when image inputs change) → `orcan up` (daily; does **not** run sync). **`orcan sync`** reconciles workspace meta on the host even when the container is down; live in-container reconcile when it is up — see [Runtime reconcile]({SITE}/ideas/runtime-reconcile/)
+- **Reconcile** — `orcan sync` prepares workspace metadata and reconciles a running container when available. Run it explicitly after configuration edits. See [Runtime reconcile]({SITE}/ideas/runtime-reconcile/).
 - **Operations and context** — `orcan sandbox pull` refreshes clean parent repositories while leaving linked task worktrees untouched. Host lifecycle, runtime plugin checks, cockpit vs direct tmux, selective project knowledge and archived handoff: [Orcan flow]({SITE}/guides/orcan-flow/). No whole-transcript import or automatic model invocation.
 - **Image profiles** — JSON `build.agents` and optional `build.tools` objects; `orcan build --plan` previews. Installed clients control workspace/home seeds. Custom files are preserved; see [Image profiles]({SITE}/guides/image-profiles/).
-- **Optional background executor** — `orcan up --with-redis` enables internal Redis/Celery, snapshot worktrees, compact completion events and a local dashboard. Project procedures support Python/Java/Scala; generated AGENTS/CLAUDE explain heavy-task profiles, lane readiness, per-repository turns, opt-in owned pending replacement, global job limits, compact 30-day history and one-hour artifact retention. Cockpit Tasks refreshes automatically with a lightweight attention badge and disk warning; local dashboard charts expose status and measured byte/timing statistics. `orcan storage` reports disk use; `storage clean` previews guarded cleanup independently of retained modified worktrees. Job output and copied artifacts have byte limits; completed details have a size budget. Admission uses actual filesystem free space; worktree sizes are informational. Running commands check the reserve, and maintenance may reclaim clean completed trees early under disk pressure while preserving fresh reports. Optional host-mounted artifact storage supports an existing SSHFS path, exact mountpoint checks and ORCAN_SCRATCH_DIR while keeping SQLite/locks local and /tmp on RAM. Studio desktop builds and Cargo target maintenance live in the separate `orcan-studio` repository. See [Background executor]({SITE}/guides/background-executor/) and [Java/Gradle reuse setup for an AI agent]({SITE}/guides/background-executor/#set-up-reuse-in-a-java-project-with-an-ai-agent), including a copyable prompt and coverage/invalidation checks.
+- **Background executor** — optional `redis` plugin for reviewed project procedures. Submit an exact Git revision when possible. Keep full output on disk and report compact results. See [Background executor]({SITE}/guides/background-executor/) for readiness, job scope, result delivery and storage controls.
 - **Default access** — local `orcan enter`; browser is optional (`orcan up --web-terminal`)
 - **Runtime stack** — cockpit (`agent-launcher`: About, Help, workspaces + glance | tmux; **F1**/? shortcuts; **F4** workspace toggle; **F5** session brief; **`lg`**, not F3) → tmux 3.6a → zsh; CMD `orcan-supervisord` (keepalive|ttyd)
 - **Known key limit** — under ttyd/xterm.js and some desktop terminals, **Alt+←/→/↑/↓** often arrives as Ctrl+arrow. Cockpit: Ctrl/Alt+arrows = focus pane, Ctrl+Shift+arrows = split (`pty_tmux_nav.py`, `BROWSER_KEY_LIMIT` in F1); raw `--tmux` keeps conf — see [Terminal UI — nav mix]({SITE}/guides/terminal-ui/#cockpit-nav-mix)
@@ -87,6 +86,7 @@ Prefer this file over crawling the whole docs site. In a **live** Orcan workspac
 - [Why Orcan?]({SITE}/why-orcan/): Why a workspace helps when a task spans several folders
 - [Core Ideas]({SITE}/ideas/core-ideas/): Project, Workspace, Context
 - [Mental Model]({SITE}/ideas/mental-model/): How the pieces relate (incl. path parity)
+- [Installation]({SITE}/getting-started/installation/): Requirements and installation check
 - [First session]({SITE}/getting-started/quickstart/): Project selection through the first agent conversation
 - [Daily use]({SITE}/guides/daily-use/): Return, switch workspaces, leave and stop
 - [Troubleshooting]({SITE}/guides/troubleshooting/): Symptoms, next steps and requesting help

@@ -25,8 +25,6 @@ When you are inside an orcan workspace (e.g. `orcan-dev`), read the workspace co
 | Access | Local `orcan enter` by default; optional `orcan up --web-terminal` |
 | Cockpit | Top bar + workspaces + embedded tmux; see [Terminal UI](../guides/terminal-ui.md) |
 
-## Goals
-
 ## Non-goals
 
 - Model selection UI / provider abstraction / auto-routing between CLIs
@@ -37,48 +35,12 @@ When you are inside an orcan workspace (e.g. `orcan-dev`), read the workspace co
 - Cockpit F3/Git shortcut — use shell **`lg`** (lazygit) inside the terminal
 - “Fixing” browser **Alt+arrows** by restoring Ctrl=split in cockpit — many terminals deliver Alt as Ctrl; cockpit nav mix is intentional (`pty_tmux_nav.py` / `BROWSER_KEY_LIMIT`); see [Terminal UI — nav mix](../guides/terminal-ui.md#cockpit-nav-mix)
 
-## Ritual (host)
+## Where to start
 
-```bash
-orcan init          # or edit orcan.config.json
-orcan sync          # ALWAYS after config (up does not sync)
-orcan build         # when image inputs change
-orcan up            # daily; --web-terminal for browser
-```
-
-Prefer live reconcile via `orcan sync` when possible; recreate when overlays require it (`orcan down && orcan up`). Details: [Runtime reconcile](../ideas/runtime-reconcile.md).
-
-## Where to change what
-
-| Change | Place |
-| --- | --- |
-| Host UX / targets | `Makefile`, `scripts/repository/` |
-| Isolated UX / tmux preview | `make dev-*` / `scripts/dev/` — [Testing](../development/testing.md) |
-| Host workspace reconcile / audit | `scripts/repository/reconcile-host.py`, `workspace-audit.py`; `docker/rootfs/usr/local/lib/orcan/reconcile.py` |
-| Container runtime | `docker/rootfs/usr/local/bin/` |
-| Image packages | `Dockerfile` |
-| Terminal UI | [Terminal UI](../guides/terminal-ui.md); rule `.cursor/rules/terminal-ui.mdc` |
-| Global agent defaults in image | `docker/rootfs/opt/cursor-defaults/` |
-| Rules for developing Orcan | `.cursor/rules/`, `AGENTS.md` / `CLAUDE.md` |
-| Public agent index | `scripts/repository/generate-llms-txt.py` → `docs/en/llms.txt` |
-| User docs | `docs/` + short `README.md` |
-
-## Documentation map
-
-| Topic | Doc |
-| --- | --- |
-| Change map (where → file → doc) | [change-map.md](../change-map.md) |
-| Why Orcan | [why-orcan.md](../why-orcan.md) |
-| Core Ideas | [ideas/core-ideas.md](../ideas/core-ideas.md) |
-| Mental Model | [ideas/mental-model.md](../ideas/mental-model.md) |
-| Architecture | [architecture.md](../architecture.md) |
-| Terminal UI | [guides/terminal-ui.md](../guides/terminal-ui.md) |
-| Config schema | [reference/configuration.md](../reference/configuration.md) |
-| Make / `dev-*` | [reference/makefile.md](../reference/makefile.md) |
-| Security | [reference/security.md](../reference/security.md) |
-| Release | [development/release.md](../development/release.md) |
-| Tests | [development/testing.md](../development/testing.md) |
-| Public agent index | [`docs/en/llms.txt`](https://akyther.github.io/orcan/latest/llms.txt) |
+- [Change map](../change-map.md) points to the source files and docs for each area.
+- [First session](../getting-started/quickstart.md) is the user setup path.
+- [Runtime reconcile](../ideas/runtime-reconcile.md) explains how saved settings reach a running container.
+- [Testing](../development/testing.md) covers focused host checks and the isolated terminal preview.
 
 ## Definition of done
 

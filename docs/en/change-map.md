@@ -9,7 +9,7 @@ tags:
 
 Short index for **finding the right place to edit** — and the doc that explains it. For agent orientation on this repository, also see [AI project context](ai/project-context.md) and root [`AGENTS.md`](https://github.com/aKyther/orcan/blob/main/AGENTS.md).
 
-## Product change → place → doc
+## Source and documentation by topic
 
 | You want to change… | Edit here | Read |
 | --- | --- | --- |
@@ -29,37 +29,8 @@ Short index for **finding the right place to edit** — and the doc that explain
 | Rules while developing Orcan | `.cursor/rules/`, `AGENTS.md` / `CLAUDE.md` | [AI project context](ai/project-context.md) |
 | User-facing docs / site theme | `docs/`, `mkdocs.yml`, `overrides/` | [STYLE_GUIDE](https://github.com/aKyther/orcan/blob/main/docs/STYLE_GUIDE.md), this site |
 | Docs palette / favicon | `docs/en/assets/stylesheets/orcan.css`, `docs/en/assets/images/favicon.svg` | [Terminal UI](guides/terminal-ui.md) (product colours) |
-| Public agent docs index | `docs/en/llms.txt` (generated; 30s map + care / non-goals) | [llms.txt](https://akyther.github.io/orcan/latest/llms.txt) |
+| Public agent docs index | `scripts/repository/generate-llms-txt.py` | [llms.txt](https://akyther.github.io/orcan/latest/llms.txt) |
 
-## Idea pages (read before Make)
-
-| Topic | Doc |
-| --- | --- |
-| Why Orcan | [Why Orcan?](why-orcan.md) |
-| Project / Workspace / Context | [Core Ideas](ideas/core-ideas.md) |
-| How pieces relate | [Mental Model](ideas/mental-model.md) |
-| Path parity | [Path parity](concepts/path-parity.md) |
-| Architecture | [Architecture](architecture.md) |
-| Security trade-offs | [Security](reference/security.md) |
-
-## Ritual (host)
-
-```bash
-orcan init          # or edit orcan.config.json
-orcan sync
-orcan build         # when image inputs change
-orcan up            # daily; does NOT run orcan sync
-```
-
-After config edits with a running container: prefer `orcan sync` (live reconcile when
-projects sit under the stable mounts). Recreate only when overlays/flags require it:
-`orcan down && orcan up`.
-
-!!! tip
-    Prefer this page for “where do I click?”, [AI project context](ai/project-context.md) for agent ritual, and [CLI reference](reference/cli.md) for flags.
-
-## See also
-
-- [Tags](tags.md) — browse pages by topic label  
-- [Troubleshooting](guides/troubleshooting.md)  
-- [Testing](development/testing.md)
+For the product concepts, see [Core Ideas](ideas/core-ideas.md) and
+[Architecture](architecture.md). For setup commands, see
+[First session](getting-started/quickstart.md).
