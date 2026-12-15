@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Unit tests for the in-container reconcile module (orcan.reconcile).
 
 Same function container boot (init-workspace) and on-demand runtime
@@ -9,6 +8,7 @@ filesystem transform, independent of Docker/tmux.
 from __future__ import annotations
 
 import importlib.util
+import os
 import sys
 import tempfile
 import unittest
@@ -135,39 +135,15 @@ class ApplyWorkspacesTests(unittest.TestCase):
             ]
         )
         self._apply(cfg)
-        agents_md_before = (self.ws_root / "AGENTS.md").stat().st_mtime_ns
+        agents_md = self.ws_root / "AGENTS.md"
+        os.utime(agents_md, ns=(1_000_000_000, 1_000_000_000))
 
-        report2 = self._apply(cfg)
+        report = self._apply(cfg)
 
-        self.assertEqual(report2.workspaces[0].symlinks_created, [])
-        self.assertEqual(report2.workspaces[0].symlinks_removed, [])
-        self.assertFalse(report2.changed())
-        # AGENTS.md content is regenerated and compared every run, but only
-        # actually rewritten (and its mtime bumped) when it changed.
-        self.assertTrue(
-            (self.ws_root / "AGENTS.md").stat().st_mtime_ns >= agents_md_before
-        )
-
-    def test_removing_project_drops_orphan_symlink(self) -> None:
-        cfg_with = _cfg(
-            [
-                _ws(
-                    "demo",
-                    self.ws_root,
-                    [_project("app", self.repo, self.ws_root / "app")],
-                )
-            ]
-        )
-        self._apply(cfg_with)
-        self.assertTrue((self.ws_root / "app").is_symlink())
-
-        cfg_without = _cfg([_ws("demo", self.ws_root, [])])
-        report = self._apply(cfg_without)
-
-        self.assertFalse((self.ws_root / "app").exists())
-        self.assertEqual(
-            report.workspaces[0].symlinks_removed, [str(self.ws_root / "app")]
-        )
+        self.assertEqual(report.workspaces[0].symlinks_created, [])
+        self.assertEqual(report.workspaces[0].symlinks_removed, [])
+        self.assertFalse(report.changed())
+        self.assertEqual(agents_md.stat().st_mtime_ns, 1_000_000_000)
 
     def test_removing_the_only_workspace_prunes_its_stale_dir(self) -> None:
         cfg_with = _cfg(
@@ -195,39 +171,30 @@ class ApplyWorkspacesTests(unittest.TestCase):
         self.assertTrue(other_root.exists())
         self.assertEqual(report.stale_workspace_dirs_removed, [str(self.ws_root)])
 
-    def test_adding_a_second_project_only_adds_that_symlink(self) -> None:
-        cfg1 = _cfg(
-            [
-                _ws(
-                    "demo",
-                    self.ws_root,
-                    [_project("app", self.repo, self.ws_root / "app")],
-                )
-            ]
-        )
-        self._apply(cfg1)
-
+    def test_project_changes_add_and_remove_only_the_target_link(self) -> None:
+        main_link = self.ws_root / "app"
+        extra_link = self.ws_root / "app2"
+        main = _project("app", self.repo, main_link)
         repo2 = self.tmp / "repo2"
         repo2.mkdir()
-        cfg2 = _cfg(
-            [
-                _ws(
-                    "demo",
-                    self.ws_root,
-                    [
-                        _project("app", self.repo, self.ws_root / "app"),
-                        _project("app2", repo2, self.ws_root / "app2"),
-                    ],
-                )
-            ]
-        )
-        report = self._apply(cfg2)
+        extra = _project("app2", repo2, extra_link)
+        original = _cfg([_ws("demo", self.ws_root, [main])])
+        expanded = _cfg([_ws("demo", self.ws_root, [main, extra])])
 
-        self.assertEqual(
-            report.workspaces[0].symlinks_created, [str(self.ws_root / "app2")]
-        )
-        self.assertTrue((self.ws_root / "app").is_symlink())
-        self.assertTrue((self.ws_root / "app2").is_symlink())
+        self._apply(original)
+        main_inode = main_link.lstat().st_ino
+        added = self._apply(expanded).workspaces[0]
+        self.assertEqual(added.symlinks_created, [str(extra_link)])
+        self.assertEqual(added.symlinks_removed, [])
+        self.assertTrue(extra_link.is_symlink())
+        self.assertEqual(extra_link.resolve(), repo2.resolve())
+
+        removed = self._apply(original).workspaces[0]
+        self.assertEqual(removed.symlinks_created, [])
+        self.assertEqual(removed.symlinks_removed, [str(extra_link)])
+        self.assertFalse(extra_link.is_symlink())
+        self.assertEqual(main_link.lstat().st_ino, main_inode)
+        self.assertTrue(repo2.is_dir())
 
     def test_disabled_workspace_is_skipped(self) -> None:
         cfg = _cfg(
