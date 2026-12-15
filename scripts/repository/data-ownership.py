@@ -18,15 +18,22 @@ def update_ownership(
 ) -> bool:
     # Normalize lexically: resolving symlinks could contact an unresponsive mount.
     root = os.path.abspath(root)
-    excluded = [os.path.abspath(path) for path in exclusions]
+    # commonpath produced a single leading slash, so a saved double-slash
+    # exclusion did not match. Keep that behavior for existing policies.
+    excluded = {os.path.abspath(path) for path in exclusions}
+    excluded = {path for path in excluded if not path.startswith("//")}
+    prefixes = tuple(path.rstrip("/") + "/" for path in excluded)
+    patterns = patterns or []
 
     def skip(path: str) -> bool:
-        return any(
-            os.path.commonpath([path, item]) == item for item in excluded
-        ) or any(
-            fnmatch.fnmatchcase(os.path.basename(path), pattern)
-            for pattern in patterns or []
-        )
+        if excluded:
+            absolute = "/" + path.lstrip("/")
+            if absolute in excluded or absolute.startswith(prefixes):
+                return True
+        if patterns:
+            name = os.path.basename(path)
+            return any(fnmatch.fnmatchcase(name, pattern) for pattern in patterns)
+        return False
 
     if skip(root):
         return True

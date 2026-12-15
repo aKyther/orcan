@@ -2,7 +2,8 @@
 # shellcheck shell=bash
 
 orcan_cmd_sync() {
-    local prune_orphans=0
+    local prune_orphans=0 timings=0 sync_stage_started=''
+    local -a timing_args=()
     local arg
     local -a ownership_args=()
 
@@ -11,6 +12,7 @@ orcan_cmd_sync() {
         shift
         case "${arg}" in
             --prune-orphans) prune_orphans=1 ;;
+            --timings) timings=1 ;;
             --no-chown)
                 [[ $# -gt 0 && -n "$1" && "$1" != --* && "$1" != */* ]] || {
                     orcan_usage_error "orcan sync: --no-chown requires a directory name or glob without slashes"
@@ -41,17 +43,26 @@ orcan_cmd_sync() {
         cfg=""
     fi
 
+    if (( timings )); then
+        # shellcheck source=/dev/null
+        source "${ORCAN_SCRIPTS}/sync-timing.sh" || return
+        timing_args=(--timings)
+    fi
+
     orcan_info "syncing config → ${ORCAN_HOME}"
     CONFIG="${cfg}" \
         PROJECT_DIR="${PROJECT_DIR:-${ORCAN_HOME}}" \
         ORCAN_HOME="${ORCAN_HOME}" \
         ORCAN_ROOT="${ORCAN_ROOT}" \
-        "${ORCAN_SCRIPTS}/sync-runtime.sh" "${ownership_args[@]}" || return
+        "${ORCAN_SCRIPTS}/sync-runtime.sh" "${ownership_args[@]}" "${timing_args[@]}" || return
 
+    if (( timings )); then sync_stage_started="$(orcan_sync_clock_ms)"; fi
     _ORCAN_CONFIG_LOADED=0
     orcan_load_config || return
     orcan_sync_reconcile_host || return
+    if (( timings )); then orcan_sync_timing "host workspace reconcile"; fi
     orcan_sync_reconcile_running_container "${prune_orphans}" || return
+    if (( timings )); then orcan_sync_timing "container check and live reconcile"; fi
 
     orcan_ok "sync complete — runtime files and workspace metadata prepared"
     orcan_info "check startup changes with: orcan up --plan"

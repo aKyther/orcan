@@ -28,18 +28,22 @@ def executable_bin():
 
 @pytest.mark.integration
 @pytest.mark.parametrize(
-    'save,source',
+    'save,source,via_cli',
     [
-        (False, 'feature/api'),
-        (True, 'feature/api'),
-        (True, 'alice:fix/login'),
+        (False, 'feature/api', False),
+        (True, 'feature/api', False),
+        (True, 'alice:fix/login', False),
+        (True, 'feature/api', True),
     ],
 )
-def test_multi_project_mixed_draft_save_or_discard(tmp_path, tracked_git_repo_factory, save, source, executable_bin):
+def test_multi_project_mixed_draft_save_or_discard(tmp_path, tracked_git_repo_factory, save, source, via_cli, executable_bin):
     parent = tmp_path / 'projects'
     parent.mkdir()
     tracked_git_repo_factory(parent / 'api')
     (parent / 'assets').mkdir()
+    if via_cli:
+        for index in range(120):
+            (parent / f'folder-{index:04d}').mkdir()
     if ':' in source:
         hostname = 'github.company.example'
         fork = tracked_git_repo_factory(tmp_path / 'renamed-fork')
@@ -69,9 +73,16 @@ def test_multi_project_mixed_draft_save_or_discard(tmp_path, tracked_git_repo_fa
            'ORCAN_NAMED_INSTANCE': '', 'PYTHONPATH': str(ROOT / 'scripts/repository')}
     if ':' in source:
         env['PATH'] = str(fake_bin) + os.pathsep + env['PATH']
-    proc = subprocess.Popen([sys.executable, str(ROOT / 'scripts/repository/context_tui.py'),
-                             '--config', str(config), '--dir', str(parent)],
-                            env=env, cwd=ROOT, stdin=slave, stdout=slave, stderr=slave)
+    if via_cli:
+        command = [str(ROOT / 'bin/orcan'), 'init']
+        env['ORCAN_CONFIG_FILE'] = str(config)
+        env['ORCAN_RUNTIME_DIR'] = str(home / 'mounts')
+    else:
+        command = [
+            sys.executable, str(ROOT / 'scripts/repository/context_tui.py'),
+            '--config', str(config), '--dir', str(parent),
+        ]
+    proc = subprocess.Popen(command, env=env, cwd=parent if via_cli else ROOT, stdin=slave, stdout=slave, stderr=slave)
     os.close(slave)
     terminal = pyte.Screen(120, 36)
     stream = pyte.Stream(terminal)
@@ -98,13 +109,21 @@ def test_multi_project_mixed_draft_save_or_discard(tmp_path, tracked_git_repo_fa
         until(b'+ Add projects')
         assert not config.exists()
         os.write(master, b'j\n')
-        until(b'Select this folder as a project')
+        if via_cli:
+            until('›  [ ] api/'.encode())
+            os.write(master, b'\x1bOB' * 120)
+            until('›  [ ] folder-0118/'.encode())
+            os.write(master, b'\x1bOA' * 120)
+            until('›  [ ] api/'.encode())
+        else:
+            until(b'Select this folder as a project')
         os.write(master, b'\n')  # Enter opens api; it does not select it.
         until(b'Opened api.')
         os.write(master, b'\x1bOD')  # Left in xterm application cursor mode.
         until(b'Returned to parent folder')
-        os.write(master, b' j j\n')  # Select api and assets, then Add selected projects.
-        until(b'Git projects default to worktrees')
+        # Select api and assets, then move past the other folders to Add selected projects.
+        os.write(master, b' j ' + b'j' * (121 if via_cli else 1) + b'\n')
+        until('›  api — Worktree'.encode())
         assert not config.exists()
         os.write(master, b'\n')  # Edit api; assets retains mount as-is.
         until(b'Done')
@@ -128,6 +147,8 @@ def test_multi_project_mixed_draft_save_or_discard(tmp_path, tracked_git_repo_fa
                     except OSError:
                         break
             assert proc.wait(timeout=2) == 0, '\n'.join(terminal.display)
+            if via_cli:
+                assert not (home / 'mounts' / 'runtime-config.json').exists()
             projects = json.loads(config.read_text())['workspaces'][0]['projects']
             assert projects[0]['path'] == str(sandbox / '.worktrees/daily/api')
             assert projects[1]['path'] == str(parent / 'assets')

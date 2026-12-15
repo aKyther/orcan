@@ -87,6 +87,7 @@ class WorkspaceDraft:
         actual = self.path.read_bytes() if self.path.exists() else b''
         if actual != self.revision:
             raise ValueError('Configuration changed in another session. Exit and reopen before saving.')
+        original_paths = {p['path'] for w in self.original.get('workspaces', []) for p in w.get('projects', [])}
         names = set()
         targets = set()
         branches = set()
@@ -97,7 +98,6 @@ class WorkspaceDraft:
             for project in ws['projects']:
                 self.name(project['name'], project_names)
                 project_names.add(project['name'])
-                original_paths = {p['path'] for w in self.original.get('workspaces', []) for p in w.get('projects', [])}
                 if '_mode' not in project:
                     if project['path'] not in original_paths:
                         checked_workspace_project(Path(project['path']), Path(os.environ.get('ORCAN_HOME') or self.path.parent))

@@ -39,6 +39,25 @@ def test_scan_classifies_checkout_and_plain_folders_at_requested_depth(
     assert set(_mod.scan_repos(tmp_path, max_depth=2)) == {checkout, nested}
 
 
+def test_folder_only_scan_avoids_git_and_respects_hidden_dirs(tmp_path, monkeypatch):
+    context = load_script("context_selection.py")
+    shown = tmp_path / "project"
+    shown.mkdir()
+    third = tmp_path / "Zulu"
+    third.mkdir()
+    first = tmp_path / "Alpha"
+    first.mkdir()
+    (tmp_path / ".hidden").mkdir()
+    (tmp_path / "project-alias").symlink_to(shown, target_is_directory=True)
+    (tmp_path / "self").symlink_to(tmp_path, target_is_directory=True)
+
+    def unexpected_git(_path):
+        pytest.fail("Folder browsing should not launch Git")
+
+    monkeypatch.setitem(context.scan_dirs.__globals__, "is_git_repo", unexpected_git)
+    assert context.scan_dirs(tmp_path, classify_git=False) == [(first, False), (shown, False), (third, False)]
+
+
 @pytest.mark.integration
 def test_dirty_check_detects_tracked_and_untracked_changes(tmp_path, tracked_git_repo_factory):
     checkout = tracked_git_repo_factory(tmp_path / "checkout")

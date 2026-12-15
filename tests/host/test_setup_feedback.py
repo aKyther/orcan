@@ -17,8 +17,12 @@ def shell(tmp_path):
         prefix=".orcan-test.setup-", dir=ROOT
     ) as executable:
         runtime = Path(executable) / "sync-runtime.sh"
-        runtime.write_text("#!/bin/sh\necho prepared-fixture-runtime\n")
+        runtime.write_text(
+            "#!/bin/sh\necho prepared-fixture-runtime\n"
+            "for arg do printf 'runtime arg: %s\\n' \"$arg\"; done\n"
+        )
         runtime.chmod(0o700)
+        (Path(executable) / "sync-timing.sh").symlink_to(ROOT / "scripts/repository/sync-timing.sh")
         common = r"""
 source cli/commands/sync.sh
 source cli/commands/init.sh
@@ -47,7 +51,7 @@ docker(){
 }
 """
 
-        def run(command, **environment):
+        def run(command, *, timeout=5, **environment):
             return subprocess.run(
                 ["bash", "-c", common + command],
                 cwd=ROOT,
@@ -62,7 +66,7 @@ docker(){
                 },
                 capture_output=True,
                 text=True,
-                timeout=5,
+                timeout=timeout,
                 check=False,
             )
 
@@ -176,3 +180,76 @@ def test_missing_image_metadata_is_visible_without_blocking_host_preparation(she
     assert result.returncode == 0, result.stderr
     assert "installed clients were not confirmed" in result.stdout
     assert "host workspace reconcile complete" in result.stdout
+
+
+@pytest.mark.parametrize(
+    "docker_env, expected",
+    [
+        ({"RUNNING": "1"}, "live reconcile complete"),
+        ({"RUNNING": "0"}, "container not running"),
+        ({"DOCKER_MISSING": "1"}, "Docker/Compose unavailable"),
+    ],
+)
+def test_sync_optionally_reports_host_and_container_timings(shell, docker_env, expected):
+    result = shell(
+        'orcan_cmd_sync --timings --no-chown "external*" --chown-exclude "/with space"',
+        **docker_env,
+    )
+    assert result.returncode == 0, result.stderr
+    assert expected in result.stdout
+    forwarded = [
+        line.removeprefix("runtime arg: ")
+        for line in result.stdout.splitlines()
+        if line.startswith("runtime arg: ")
+    ]
+    assert forwarded == [
+        "--no-chown", "external*", "--chown-exclude", "/with space", "--timings",
+    ]
+    timings = [line for line in result.stderr.splitlines() if line.startswith("sync timing:")]
+    assert len(timings) == 2
+    phases = ("host workspace reconcile", "container check and live reconcile")
+    for line, phase in zip(timings, phases, strict=True):
+        prefix = f"sync timing: {phase} "
+        assert line.startswith(prefix)
+        assert line.endswith(" ms")
+        assert int(line[len(prefix) : -3]) >= 0
+    assert "sync timing:" not in result.stdout
+    plain = shell("orcan_cmd_sync", **docker_env)
+    assert plain.returncode == 0, plain.stderr
+    assert "sync timing:" not in plain.stderr
+    assert "runtime arg:" not in plain.stdout
+
+
+@pytest.mark.parametrize(
+    "env, status, completed",
+    [
+        ({"HOST_CODE": "7"}, 7, []),
+        ({"LIVE_CODE": "9"}, 9, ["host workspace reconcile"]),
+    ],
+)
+def test_failed_sync_keeps_status_and_only_reports_completed_phases(shell, env, status, completed):
+    result = shell("orcan_cmd_sync --timings", **env)
+    assert result.returncode == status
+    assert "sync complete" not in result.stdout
+    timings = [line for line in result.stderr.splitlines() if line.startswith("sync timing:")]
+    assert [line.removeprefix("sync timing: ").rsplit(" ", 2)[0] for line in timings] == completed
+
+
+def test_sync_reports_all_four_phases_in_one_run(shell, tmp_path):
+    result = shell(
+        """mkdir -p "$ORCAN_HOME"
+printf '{"workspaces": []}\n' > "$ORCAN_CONFIG_FILE"
+orcan_cmd_sync --timings
+""",
+        timeout=30,
+        ORCAN_SCRIPTS=str(ROOT / "scripts/repository"),
+        ORCAN_DATA=str(tmp_path / "data"),
+        ORCAN_PROJECTS_ROOT=str(tmp_path / "projects"),
+    )
+    assert result.returncode == 0, result.stderr
+    timings = [line for line in result.stderr.splitlines() if line.startswith("sync timing:")]
+    assert [line.removeprefix("sync timing: ").rsplit(" ", 2)[0] for line in timings] == [
+        "runtime preparation", "data ownership", "host workspace reconcile",
+        "container check and live reconcile",
+    ]
+    assert "sync timing:" not in result.stdout

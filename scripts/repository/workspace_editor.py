@@ -46,23 +46,6 @@ def frame(screen, title, subtitle, items, cursor, message='', *,
     put(1, subtitle, curses.A_DIM)
     put(2, '─' * columns, accent)
 
-    display = []
-    selected_row = 0
-    for index, (key, label, _) in enumerate(items):
-        heading = key is None and label.isupper()
-        if heading:
-            if display:
-                display.append(('', 0))
-            label = '── ' + label
-        if index == cursor:
-            selected_row = len(display)
-        active = key is not None and index == cursor
-        if active:
-            display.append((('›  ' + label).ljust(columns), curses.A_REVERSE | accent))
-        else:
-            style = curses.A_BOLD | accent if heading else curses.A_DIM if key is None else 0
-            display.append(('   ' + label, style))
-
     detail = _text(items[cursor][2]) if items else ''
     # Give long paths and action descriptions a second line when space allows.
     list_top = 4 if height >= 12 else 3
@@ -71,9 +54,36 @@ def frame(screen, title, subtitle, items, cursor, message='', *,
     detail_lines = textwrap.wrap(detail, columns)[:detail_budget]
     detail_top = status_row - len(detail_lines)
     visible = max(0, detail_top - list_top - 1)
-    start = max(0, selected_row - visible + 1)
-    for row, (label, attr) in enumerate(display[start:start + visible]):
-        put(list_top + row, label, attr)
+    start = cursor
+    leading_gap = False
+    # Walk back only far enough to fill this viewport, including heading gaps.
+    spare = visible - 1
+    while start > 0 and spare > 0:
+        key, label, _ = items[start]
+        if key is None and label.isupper():
+            spare -= 1
+            if not spare:
+                leading_gap = True
+                break
+        start -= 1
+        spare -= 1
+
+    row = list_top
+    for index in range(start, min(len(items), start + visible)):
+        key, label, _ = items[index]
+        heading = key is None and label.isupper()
+        if heading and index and (index > start or leading_gap):
+            put(row, '')
+            row += 1
+        if row >= list_top + visible:
+            break
+        if key is not None and index == cursor:
+            put(row, ('›  ' + label).ljust(columns), curses.A_REVERSE | accent)
+        elif heading:
+            put(row, '   ── ' + label, curses.A_BOLD | accent)
+        else:
+            put(row, '   ' + label, curses.A_DIM if key is None else 0)
+        row += 1
     if visible:
         put(detail_top - 1, '─' * columns, accent)
     for row, line in enumerate(detail_lines, start=detail_top):
@@ -134,42 +144,61 @@ def browse_folder(screen, current):
         current = current.parent if action == 'up' else action
 
 
+def _project_items(parent, entries, selected, connected):
+    marked = set(selected)
+    items = [
+        (None, 'FOLDERS', 'Browse first, then mark the directories you want to add.'),
+        ('up', '.. Return to parent folder', 'Enter or Left: open ' + str(parent.parent)),
+    ]
+    for path in entries:
+        already = str(path) in connected
+        is_marked = path in marked
+        mark = 'connected' if already else 'x' if is_marked else ' '
+        hint = 'Already in this workspace. ' if already else 'Space: unselect. ' if is_marked else 'Space: select as a project. '
+        items.append((
+            path, f'[{mark}] {path.name}/',
+            hint + 'Enter / Right: open folder. ' + str(path),
+        ))
+    items.append((None, 'SELECTED PROJECTS', 'Selections are kept when you change folders.'))
+    items.extend((None, '  ' + str(path), 'Selected project') for path in selected)
+    if not selected:
+        items.append((None, 'Nothing selected yet — use Space on a folder above.', ''))
+    items += [
+        (None, 'NEXT STEP', 'Return selected projects to the workspace draft; no directories are created here.'),
+        ('add', f'Add selected projects ({len(selected)})', 'Git projects default to worktrees. Open a project to change its mode or branch.'),
+        ('current', 'Select this folder as a project', str(parent)),
+        ('browse', 'Jump to another folder...', 'Browse folders; selections from previous folders are kept.'),
+        ('clear', 'Clear selection', 'Unselect all pending projects.'),
+        ('cancel', 'Back without adding', 'Discard this selection; keep the workspace draft.'),
+    ]
+    return items
+
+
 def pick_projects(screen, parent, connected):
     parent = parent.expanduser().resolve()
     positions = {}
     selected = []
     cursor = 2
+    entries = items = None
+    refresh_focus = None
     message = 'Open a folder with Enter; mark projects with Space, then choose Add selected projects.'
     while True:
-        try:
-            entries = [(path, git) for path, git in scan_dirs(parent, max_depth=1) if path != parent]
-        except (OSError, ValueError, SystemExit) as error:
-            entries = []
-            message = str(error)
-        items = [(None, 'FOLDERS', 'Browse first, then mark the directories you want to add.'),
-                 ('up', '.. Return to parent folder', 'Enter or Left: open ' + str(parent.parent))]
-        for path, git in entries:
-            already = str(path.resolve()) in connected
-            mark = 'connected' if already else 'x' if path in selected else ' '
-            items.append((path, f'[{mark}] {path.name}/' + (' (Git repository)' if git else ''),
-                          ('Already in this workspace. ' if already else 'Space: unselect. ' if path in selected else 'Space: select as a project. ') + 'Enter / Right: open folder. ' + str(path)))
-        items.append((None, 'SELECTED PROJECTS', 'Selections are kept when you change folders.'))
-        items.extend((None, '  ' + str(path), 'Selected project') for path in selected)
-        if not selected:
-            items.append((None, 'Nothing selected yet — use Space on a folder above.', ''))
-        items += [
-            (None, 'NEXT STEP', 'Return selected projects to the workspace draft; no directories are created here.'),
-            ('add', f'Add selected projects ({len(selected)})', 'Git projects default to worktrees. Open a project to change its mode or branch.'),
-            ('current', 'Select this folder as a project', str(parent)),
-            ('browse', 'Jump to another folder...', 'Browse folders; selections from previous folders are kept.'),
-            ('clear', 'Clear selection', 'Unselect all pending projects.'),
-            ('cancel', 'Back without adding', 'Discard this selection; keep the workspace draft.'),
-        ]
+        if entries is None:
+            try:
+                entries = [path for path, _ in scan_dirs(parent, classify_git=False)]
+            except (OSError, ValueError, SystemExit) as error:
+                entries = []
+                message = f'Cannot list folders. Press r to retry. {error}'
+        if items is None:
+            items = _project_items(parent, entries, selected, connected)
+            if refresh_focus is not None:
+                cursor = next((index for index, row in enumerate(items) if row[0] == refresh_focus), cursor)
+                refresh_focus = None
         cursor = max(1, min(cursor, len(items) - 1))
         if items[cursor][0] is None:
             cursor = move(items, cursor, 1)
         frame(screen, 'Orcan / Add projects', f'{len(selected)} selected | Folder: {parent}', items, cursor, message,
-              hint='Enter / Right: open folder   Space: mark project   Left: parent   Up/Down: move',
+              hint='Enter/Right: open   Space: mark   Left: parent   ↑/↓: move   r: refresh',
               footer='Selections survive folder changes. Add selected projects returns to the draft; nothing is saved yet.')
         key = screen.getch()
         if key in (27, ord('q')):
@@ -178,6 +207,7 @@ def pick_projects(screen, parent, connected):
         if key == curses.KEY_LEFT or (key in (10, 13, curses.KEY_ENTER) and item == 'up'):
             positions[parent] = cursor
             parent = parent.parent
+            entries = items = None
             cursor = positions.get(parent, 2)
             message = 'Returned to parent folder. Your selections are kept.'
             continue
@@ -185,12 +215,17 @@ def pick_projects(screen, parent, connected):
             if isinstance(item, Path):
                 positions[parent] = cursor
                 parent = item
+                entries = items = None
                 cursor = positions.get(parent, 2)
                 message = 'Opened ' + parent.name + '. Space marks a child; Select this folder adds the current directory.'
             else:
                 message = 'Choose a directory row to open it.'
             continue
-        if key in (curses.KEY_DOWN, ord('j')):
+        if key == ord('r'):
+            refresh_focus = item
+            entries = items = None
+            message = 'Folder list refreshed.'
+        elif key in (curses.KEY_DOWN, ord('j')):
             cursor = move(items, cursor, 1)
         elif key in (curses.KEY_UP, ord('k')):
             cursor = move(items, cursor, -1)
@@ -200,9 +235,11 @@ def pick_projects(screen, parent, connected):
                     message = 'Already connected to this workspace: ' + item.name
                 elif item in selected:
                     selected.remove(item)
+                    items = None
                     message = 'Unselected ' + item.name + '. Other selections are kept.'
                 else:
                     selected.append(item)
+                    items = None
                     message = 'Selected ' + item.name + '. Keep browsing or choose Add selected projects below.'
             elif item == 'add':
                 if selected:
@@ -213,6 +250,7 @@ def pick_projects(screen, parent, connected):
                 if folder:
                     positions[parent] = cursor
                     parent = folder
+                    entries = items = None
                     cursor = positions.get(parent, 2)
                     message = 'Folder changed. Your selections are kept.'
             elif item == 'current':
@@ -222,9 +260,11 @@ def pick_projects(screen, parent, connected):
                     message = 'This folder is already selected.'
                 else:
                     selected.append(parent)
+                    items = None
                     message = 'Selected current folder: ' + parent.name
             elif item == 'clear':
                 selected.clear()
+                items = None
                 message = 'Selection cleared. No workspace projects have been removed.'
             elif item == 'cancel':
                 return []

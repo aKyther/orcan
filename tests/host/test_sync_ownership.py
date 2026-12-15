@@ -371,3 +371,77 @@ def test_already_owned_tree_is_scanned_without_repeated_chown(tmp_path, monkeypa
     assert ownership.update_ownership(str(tmp_path), uid, gid, [])
     assert ownership.update_ownership(str(tmp_path), uid, gid, [])
     assert calls == []
+
+
+@pytest.mark.integration
+def test_runtime_timing_includes_ownership_phase(tmp_path):
+    import json
+
+    home = tmp_path / "home"
+    home.mkdir()
+    config = home / "orcan.config.json"
+    config.write_text('{"workspaces": []}\n')
+    result = subprocess.run(
+        [
+            "bash", str(ROOT / "scripts/repository/sync-runtime.sh"), "--timings",
+            "--no-chown", "external*", "--chown-exclude", str(tmp_path / "external"),
+        ],
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            "ORCAN_ROOT": str(ROOT),
+            "ORCAN_HOME": str(home),
+            "ORCAN_DATA": str(tmp_path / "data"),
+            "ORCAN_PROJECTS_ROOT": str(tmp_path / "projects"),
+            "CONFIG": str(config),
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "sync timing: runtime preparation" in result.stderr
+    assert "sync timing: data ownership" in result.stderr
+    assert "sync timing:" not in result.stdout
+    assert json.loads(config.read_text())["ownership"] == {
+        "excluded_names": ["external*"], "excluded_paths": [str(tmp_path / "external")],
+    }
+
+
+def test_double_leading_slash_exclusion_preserves_existing_matching(tmp_path, monkeypatch):
+    folder = tmp_path / "remote"
+    folder.mkdir()
+    changed = []
+    monkeypatch.setattr(ownership.os, "chown", lambda path, *args, **kwargs: changed.append(path))
+    assert ownership.update_ownership(str(tmp_path), 123, 456, ["/" + str(folder)])
+    assert str(folder) in changed
+    changed.clear()
+    assert ownership.update_ownership(str(tmp_path), 123, 456, [str(folder)])
+    assert str(folder) not in changed
+
+
+def test_ownership_normalizes_exclusions_once_before_walking(tmp_path, monkeypatch):
+    excluded = tmp_path / "remote"
+    excluded.mkdir()
+    (excluded / "file").touch()
+    for index in range(50):
+        (tmp_path / f"local-{index}").touch()
+
+    original_abspath = os.path.abspath
+    normalized = []
+
+    def abspath(path):
+        normalized.append(path)
+        return original_abspath(path)
+
+    def repeated_commonpath(_paths):
+        pytest.fail("Ownership matching should use the precomputed prefixes")
+
+    uid, gid = tmp_path.stat().st_uid, tmp_path.stat().st_gid
+    root = str(tmp_path)
+    exclusions = [str(excluded), str(tmp_path / "other")]
+    with monkeypatch.context() as scoped:
+        scoped.setattr(ownership.os.path, "abspath", abspath)
+        scoped.setattr(ownership.os.path, "commonpath", repeated_commonpath)
+        assert ownership.update_ownership(root, uid, gid, exclusions)
+    assert normalized == [root, *exclusions]

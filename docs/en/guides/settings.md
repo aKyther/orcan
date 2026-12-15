@@ -67,7 +67,9 @@ folders.
 
 1. Choose **Create workspace** and give it a name, or open an existing workspace.
 2. Choose **Add projects**. Press **Enter** or **Right** to open a folder,
-   **Left** to go up, and **Space** to mark a folder as a project.
+   **Left** to go up, and **Space** to mark a folder as a project. Press **r**
+   to refresh the folder list. Orcan checks Git when you add the selected
+   projects to the draft.
 3. Choose **Add selected projects** to return to the draft. You can mark folders
    in several places before returning.
 4. Open a selected project to edit its name or how Orcan uses it. Git projects

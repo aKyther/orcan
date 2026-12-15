@@ -8,8 +8,10 @@
 set -Eeuo pipefail
 
 ownership_args=()
+timings=0
 while [[ $# -gt 0 ]]; do
     case "$1" in
+        --timings) timings=1; shift ;;
         --no-chown)
             [[ $# -gt 1 && -n "$2" && "$2" != --* && "$2" != */* ]] || {
                 printf 'Error: --no-chown requires a directory name or glob without slashes\n' >&2
@@ -31,6 +33,11 @@ while [[ $# -gt 0 ]]; do
 done
 
 SCRIPT_DIR="$(cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if (( timings )); then
+    # shellcheck source=/dev/null
+    source "${SCRIPT_DIR}/sync-timing.sh"
+    sync_stage_started="$(orcan_sync_clock_ms)"
+fi
 ORCAN_ROOT="${ORCAN_ROOT:-$(cd -- "${SCRIPT_DIR}/../.." && pwd)}"
 ORCAN_HOME="${ORCAN_HOME:-${ORCAN_ROOT}}"
 CONFIG="${CONFIG:-}"
@@ -127,6 +134,7 @@ if [[ -d "${DOTFILES_SRC}" ]]; then
     done
 fi
 
+if (( timings )); then orcan_sync_timing "runtime preparation"; fi
 ownership_cmd=("${ORCAN_ROOT}/scripts/repository/python.sh"
     "${ORCAN_ROOT}/scripts/repository/data-ownership.py"
     --config "${ownership_config}"
@@ -137,6 +145,8 @@ else
     printf 'Warning: could not chown %s (UID=%s GID=%s); fix ownership if mounts fail\n' \
         "${ORCAN_DATA}" "${USER_UID}" "${USER_GID}" >&2
 fi
+
+if (( timings )); then orcan_sync_timing "data ownership"; fi
 
 printf 'Runtime JSON updated (USER_UID=%s USER_GID=%s DOCKER_GID=%s TZ=%s)\n' "${USER_UID}" "${USER_GID}" "${DOCKER_GID}" "${TZ}"
 if [[ -n "${GIT_AUTHOR_NAME}" || -n "${GIT_AUTHOR_EMAIL}" ]]; then

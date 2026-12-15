@@ -20,18 +20,22 @@ PICK_HISTORY_LIMIT = 16
 PICK_HISTORY_TTL_DAYS = 14.0
 
 
-def scan_dirs(parent: Path, *, max_depth: int = 1) -> list[tuple[Path, bool]]:
+def scan_dirs(parent: Path, *, max_depth: int = 1, classify_git: bool = True) -> list[tuple[Path, bool]]:
     """Find git repos AND plain directories under parent (depth 1 = children only,
     2 = also grandchildren of non-repo children). Each entry is (path, is_git) —
     plain dirs are still selectable (mount as-is only; no managed worktree,
     since that needs a git repo to branch from). Default is first level so a
-    large tree stays scannable; use depth 2 or browse into a child when needed."""
+    large tree stays scannable; use depth 2 or browse into a child when needed.
+    For a folder-only listing, disable classification at depth 1. In that
+    mode the parent is omitted and the second field is always False."""
+    if not classify_git and max_depth != 1:
+        raise ValueError("Folder-only scans require depth 1")
     parent = parent.expanduser().resolve()
     if not parent.is_dir():
         die(f"not a directory: {parent}")
 
     found: list[tuple[Path, bool]] = []
-    seen: set[Path] = set()
+    seen: set[Path] = set() if classify_git else {parent}
 
     def consider(path: Path) -> None:
         try:
@@ -41,10 +45,10 @@ def scan_dirs(parent: Path, *, max_depth: int = 1) -> list[tuple[Path, bool]]:
         if resolved in seen or not resolved.is_dir():
             return
         seen.add(resolved)
-        found.append((resolved, is_git_repo(resolved)))
+        found.append((resolved, classify_git and is_git_repo(resolved)))
 
     # Parent itself may be a monorepo root
-    if is_git_repo(parent):
+    if classify_git and is_git_repo(parent):
         consider(parent)
 
     try:

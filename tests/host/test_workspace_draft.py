@@ -240,3 +240,145 @@ def test_sections_have_spacing_and_do_not_receive_focus(draft):
     assert len(sections) == 3
     for row, _ in sections[1:]:
         assert screen.lines[row - 1] == ''
+
+
+def test_project_picker_scans_only_when_entering_a_folder(tmp_path, monkeypatch):
+    children = [tmp_path / f'folder-{index:04d}' for index in range(2000)]
+    scans = []
+
+    def scan(parent, *, classify_git):
+        assert not classify_git
+        scans.append(parent)
+        return [(child, False) for child in children] if parent == tmp_path else []
+
+    # Mark after the burst, enter the selected folder, and return to it.
+    keys = iter([ui.curses.KEY_DOWN] * 100 + [ord(' '), ui.curses.KEY_RIGHT, ui.curses.KEY_LEFT, ord('q')])
+    frames = []
+
+    class Screen:
+        def getch(self):
+            return next(keys)
+
+    def capture(_screen, _title, _subtitle, items, cursor, _message, **kwargs):
+        frames.append(items[cursor][1])
+
+    monkeypatch.setattr(ui, 'scan_dirs', scan)
+    monkeypatch.setattr(ui, 'frame', capture)
+    assert ui.pick_projects(Screen(), tmp_path, set()) == []
+    assert scans == [tmp_path, children[100], tmp_path]
+    assert frames[100] == '[ ] folder-0100/'
+    assert frames[101] == frames[-1] == '[x] folder-0100/'
+
+
+def test_workspace_frame_reads_only_visible_items():
+    class Items:
+        reads = 0
+
+        def __len__(self):
+            return 10_000
+
+        def __getitem__(self, index):
+            self.reads += 1
+            return index, f'Folder {index}', ''
+
+    class Screen:
+        def __init__(self):
+            self.drawn = []
+
+        def erase(self):
+            pass
+
+        def refresh(self):
+            pass
+
+        def getmaxyx(self):
+            return 20, 80
+
+        def addnstr(self, row, column, value, length, attr):
+            self.drawn.append(value[:length].rstrip())
+
+    items = Items()
+    screen = Screen()
+    ui.frame(screen, 'Folders', '', items, 5000)
+    assert '›  Folder 5000' in screen.drawn
+    assert items.reads < 2 * screen.getmaxyx()[0]
+
+
+def test_project_picker_can_refresh_after_scan_error(tmp_path, monkeypatch):
+    folder = tmp_path / 'recovered'
+    attempts = 0
+
+    def scan(parent, *, classify_git):
+        nonlocal attempts
+        assert not classify_git
+        attempts += 1
+        if attempts == 1:
+            raise OSError('Temporary read failure')
+        return [(folder, False)]
+
+    keys = iter([ui.curses.KEY_DOWN, ord('r'), ord('q')])
+    frames = []
+
+    class Screen:
+        def getch(self):
+            return next(keys)
+
+    def capture(_screen, _title, _subtitle, items, cursor, message, **kwargs):
+        frames.append(([item[0] for item in items], message))
+
+    monkeypatch.setattr(ui, 'scan_dirs', scan)
+    monkeypatch.setattr(ui, 'frame', capture)
+    assert ui.pick_projects(Screen(), tmp_path, set()) == []
+    assert attempts == 2
+    assert 'Press r to retry' in frames[0][1]
+    assert folder not in frames[1][0]
+    assert folder in frames[2][0]
+
+
+def test_project_picker_refresh_preserves_focus_and_mark(tmp_path, monkeypatch):
+    folder = tmp_path / 'project'
+    scans = iter([[(folder, False)], [(tmp_path / 'new', False), (folder, False)]])
+    keys = iter([ord(' '), ord('r'), ord('q')])
+    focused = []
+
+    class Screen:
+        def getch(self):
+            return next(keys)
+
+    def capture(_screen, _title, _subtitle, items, cursor, _message, **kwargs):
+        focused.append(items[cursor][1])
+
+    monkeypatch.setattr(ui, 'scan_dirs', lambda *args, **kwargs: next(scans))
+    monkeypatch.setattr(ui, 'frame', capture)
+    assert ui.pick_projects(Screen(), tmp_path, set()) == []
+    assert focused == ['[ ] project/', '[x] project/', '[x] project/']
+
+
+def test_validate_builds_saved_path_set_once(draft, tmp_path, monkeypatch):
+    projects = [
+        {'name': f'existing-{index}', 'path': str(tmp_path / f'existing-{index}')}
+        for index in range(20)
+    ]
+
+    class SavedWorkspaces(list):
+        reads = 0
+
+        def __iter__(self):
+            self.reads += 1
+            return super().__iter__()
+
+    saved = SavedWorkspaces([{'name': 'work', 'projects': projects}])
+    draft.original['workspaces'] = saved
+    # An existing path can be offline; a newly supplied path still gets checked.
+    new_path = tmp_path / 'new'
+    draft.workspaces[:] = [{
+        'name': 'work',
+        'projects': [*projects, {'name': 'new', 'path': str(new_path)}],
+    }]
+    checked = []
+    monkeypatch.setattr(model, 'checked_workspace_project', lambda path, _home: checked.append(path))
+
+    draft.validate()
+
+    assert saved.reads == 1
+    assert checked == [new_path]
