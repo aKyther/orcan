@@ -12,12 +12,11 @@ from pathlib import Path
 
 import pytest
 
-try:
-    from orcan_cockpit.pty_terminal import PtyTerminal
-    from textual.app import App, ComposeResult
-    from textual.widgets import Button
-except ModuleNotFoundError:
-    PtyTerminal = None
+pytest.importorskip("textual")
+
+from orcan_cockpit.pty_terminal import PtyTerminal
+from textual.app import App, ComposeResult
+from textual.widgets import Button
 
 CHILD = r"""
 import os,signal,sys,time,tty,select
@@ -52,7 +51,6 @@ time.sleep(60)
 
 
 @pytest.mark.integration
-@unittest.skipIf(PtyTerminal is None, "cockpit dependencies unavailable")
 class IdleRenderTests(unittest.IsolatedAsyncioTestCase):
     async def test_idle_output_protocol_reply_and_resize_fill_every_row(self):
         with tempfile.TemporaryDirectory(prefix="orcan-idle-pty-") as root:
@@ -62,7 +60,7 @@ class IdleRenderTests(unittest.IsolatedAsyncioTestCase):
     async def test_tmux_idle_output_and_resize_without_keyboard(self):
         if shutil.which("tmux") is None:
             self.skipTest("tmux unavailable")
-        with tempfile.TemporaryDirectory(prefix="orcan-idle-tmux-") as root:
+        with tempfile.TemporaryDirectory(prefix="orcan-idle-tmux-", dir="/tmp") as root:
             socket = str(Path(root) / "socket")
             gate = Path(root) / "start"
 
@@ -100,11 +98,13 @@ class IdleRenderTests(unittest.IsolatedAsyncioTestCase):
                     ["tmux", "-S", socket, "attach-session", "-t", "fixture"], gate
                 )
             finally:
-                subprocess.run(
+                await asyncio.to_thread(
+                    subprocess.run,
                     ["tmux", "-S", socket, "kill-server"],
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
                     timeout=3,
+                    check=False,
                 )
 
     async def test_plain_mouse_drag_selects_lines_instead_of_terminal_container(self):

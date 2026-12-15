@@ -8,14 +8,13 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
-try:
-    from orcan_cockpit import pty_terminal as p
-    from orcan_cockpit.pty_links import feed_with_osc8, url_at_screen
-    from rich.cells import cell_len
-    from textual.geometry import Offset
-    from textual.selection import Selection
-except ModuleNotFoundError:
-    p = None
+pytest.importorskip("textual")
+
+from orcan_cockpit import pty_terminal as p
+from orcan_cockpit.pty_links import feed_with_osc8, url_at_screen
+from rich.cells import cell_len
+from textual.geometry import Offset
+from textual.selection import Selection
 
 
 def terminal():
@@ -31,7 +30,6 @@ def terminal():
     return term
 
 
-@unittest.skipIf(p is None, "cockpit dependencies unavailable")
 class OrderedInputTests(unittest.IsolatedAsyncioTestCase):
     async def test_keys_paste_and_mouse_follow_their_navigation(self):
         term = terminal()
@@ -273,7 +271,6 @@ class OrderedInputTests(unittest.IsolatedAsyncioTestCase):
     async def test_large_paste_crosses_real_backpressured_pty_intact(self):
         import hashlib
         import os
-        import subprocess
         import sys
         import tempfile
         from pathlib import Path
@@ -300,15 +297,13 @@ time.sleep(30)
         try:
             with tempfile.TemporaryDirectory(prefix="orcan-paste-test-") as root:
                 ready, result = Path(root) / "ready", Path(root) / "result"
-                process = subprocess.Popen(
-                    [
-                        sys.executable,
-                        "-c",
-                        child,
-                        str(ready),
-                        str(result),
-                        str(len(expected)),
-                    ],
+                process = await asyncio.create_subprocess_exec(
+                    sys.executable,
+                    "-c",
+                    child,
+                    str(ready),
+                    str(result),
+                    str(len(expected)),
                     stdin=slave,
                     stdout=slave,
                     stderr=slave,
@@ -336,8 +331,9 @@ time.sleep(30)
             if slave is not None:
                 os.close(slave)
             if process is not None:
-                process.terminate()
-                await asyncio.to_thread(process.wait, 3)
+                if process.returncode is None:
+                    process.terminate()
+                await asyncio.wait_for(process.wait(), 3)
 
     async def test_hundred_line_paste_reaches_agent_unchanged(self):
         term = terminal()
@@ -353,7 +349,6 @@ time.sleep(30)
         )
 
 
-@unittest.skipIf(p is None, "cockpit dependencies unavailable")
 class WideCellTests(unittest.TestCase):
     def test_partial_overwrite_erase_and_shift_keep_exact_width(self):
         cases = [

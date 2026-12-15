@@ -60,7 +60,7 @@ class MetaInputTests(unittest.TestCase):
                 self.exercise(previous)
 
     def exercise(self, previous):
-        with tempfile.TemporaryDirectory(prefix="orcan-meta-") as directory:
+        with tempfile.TemporaryDirectory(prefix="orcan-meta-", dir="/tmp") as directory:
             ready = Path(directory) / "ready"
             socket = str(Path(directory) / "socket")
             tmux = ["tmux", "-S", socket]

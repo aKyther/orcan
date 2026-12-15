@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-import importlib.util
 import os
-import sys
 import tempfile
 import time
 import unittest
@@ -13,33 +11,22 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
-ROOT = Path(__file__).resolve().parents[3]
-PTY_TERMINAL_PATH = ROOT / "plugins/cockpit" / "src" / "orcan_cockpit" / "pty_terminal.py"
+import pytest
+
+pytest.importorskip("textual")
+
+from orcan_cockpit import pty_terminal
 
 
-def _load_pty_terminal():
-    spec = importlib.util.spec_from_file_location(
-        "cockpit_pty_terminal", PTY_TERMINAL_PATH
-    )
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
+def read_pty(term, *chunks):
+    # These cases exercise decoding and mode changes. Read budgets have separate tests.
+    with (
+        patch.object(pty_terminal.os, "read", side_effect=chunks),
+        patch.object(pty_terminal.time, "monotonic", return_value=0),
+    ):
+        term._on_readable()
 
 
-try:
-    pty_terminal = _load_pty_terminal()
-    _PTY_IMPORT_ERROR: str | None = None
-except ModuleNotFoundError as exc:
-    # Host suite intentionally has no Textual/pyte dependency; the real
-    # cockpit image exercises this module through the Docker smoke tests.
-    pty_terminal = None
-    _PTY_IMPORT_ERROR = str(exc)
-
-
-@unittest.skipIf(
-    pty_terminal is None, "cockpit dependencies unavailable: " + str(_PTY_IMPORT_ERROR)
-)
 class EscCoalesceFlushTests(unittest.TestCase):
     def _terminal(self) -> pty_terminal.PtyTerminal:
         term = pty_terminal.PtyTerminal(["true"], session="dev")
@@ -176,6 +163,7 @@ class EscCoalesceFlushTests(unittest.TestCase):
                 pty_terminal.os, "read", side_effect=[b"ok", BlockingIOError()]
             ),
             patch.object(pty_terminal, "feed_with_osc8"),
+            patch.object(pty_terminal.time, "monotonic", return_value=0),
         ):
             term._on_readable()
         loop.remove_reader.assert_not_called()
@@ -243,7 +231,6 @@ class EscCoalesceFlushTests(unittest.TestCase):
         )
 
 
-@unittest.skipIf(pty_terminal is None, "cockpit dependencies unavailable")
 class TerminalUnicodeTests(unittest.TestCase):
     def terminal(self, columns=40, lines=3):
         term = pty_terminal.PtyTerminal(["true"])
@@ -258,10 +245,7 @@ class TerminalUnicodeTests(unittest.TestCase):
         term._schedule_refresh = MagicMock()
         payload = "zażółć 界 😀".encode()
         for byte in payload:
-            with patch.object(
-                pty_terminal.os, "read", side_effect=[bytes([byte]), BlockingIOError()]
-            ):
-                term._on_readable()
+            read_pty(term, bytes([byte]), BlockingIOError())
         self.assertEqual(term.render().plain.splitlines()[0].rstrip(), "zażółć 界 😀")
 
     def test_eof_preserves_final_output_and_flushes_incomplete_utf8(self):
@@ -269,11 +253,8 @@ class TerminalUnicodeTests(unittest.TestCase):
         term._master_fd = 123
         term._ready = True
         term._schedule_refresh = MagicMock()
-        with (
-            patch.object(pty_terminal.os, "read", side_effect=[b"last\xe2", b""]),
-            patch.object(term, "_close") as close,
-        ):
-            term._on_readable()
+        with patch.object(term, "_close") as close:
+            read_pty(term, b"last\xe2", b"")
         self.assertEqual(term.render().plain.splitlines()[0].rstrip(), "last�")
         close.assert_called_once()
         term._schedule_refresh.assert_called_once()
@@ -319,7 +300,6 @@ class TerminalUnicodeTests(unittest.TestCase):
         )
 
 
-@unittest.skipIf(pty_terminal is None, "cockpit dependencies unavailable")
 class TerminalRowRenderingTests(unittest.IsolatedAsyncioTestCase):
     async def test_dirty_rows_cursor_selection_and_resize(self):
         from textual.app import App, ComposeResult
@@ -378,7 +358,6 @@ class TerminalRowRenderingTests(unittest.IsolatedAsyncioTestCase):
             )
 
 
-@unittest.skipIf(pty_terminal is None, "cockpit dependencies unavailable")
 class TerminalInputAndStyleTests(unittest.TestCase):
     def terminal(self):
         term = pty_terminal.PtyTerminal(["true"], session="fixture")
@@ -397,10 +376,7 @@ class TerminalInputAndStyleTests(unittest.TestCase):
     def test_grouped_modes_survive_bytewise_real_read_callbacks_and_reset(self):
         term = self.terminal()
         for byte in b"\x1b[?1000;1006;2004h":
-            with patch.object(
-                pty_terminal.os, "read", side_effect=[bytes([byte]), BlockingIOError()]
-            ):
-                term._on_readable()
+            read_pty(term, bytes([byte]), BlockingIOError())
         self.assertTrue(term._mouse_tracking)
         self.assertTrue(term._mouse_sgr)
         for char in "\x1b[?1000;1006l":
@@ -417,12 +393,7 @@ class TerminalInputAndStyleTests(unittest.TestCase):
         term = self.terminal()
         term._ready = False
         term.post_message = MagicMock()
-        with patch.object(
-            pty_terminal.os,
-            "read",
-            side_effect=[b"\x1b[?1000;1006h\x1b[?1000;1006l", BlockingIOError()],
-        ):
-            term._on_readable()
+        read_pty(term, b"\x1b[?1000;1006h\x1b[?1000;1006l", BlockingIOError())
         self.assertTrue(term._ready)
         self.assertFalse(term._mouse_tracking)
         self.assertFalse(term._mouse_sgr)
@@ -550,7 +521,6 @@ class TerminalInputAndStyleTests(unittest.TestCase):
             cache.cache_clear()
 
 
-@unittest.skipIf(pty_terminal is None, "cockpit dependencies unavailable")
 class TerminalNavigationTests(unittest.IsolatedAsyncioTestCase):
     async def test_stalled_navigation_leaves_input_and_timers_responsive_and_preserves_order(
         self,
@@ -635,7 +605,3 @@ class TerminalNavigationTests(unittest.IsolatedAsyncioTestCase):
         term._close()
         worker.cancel.assert_called_once()
         self.assertFalse(term._nav_queue)
-
-
-if __name__ == "__main__":
-    unittest.main()
