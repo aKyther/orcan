@@ -303,6 +303,21 @@ class ApplyConfigE2ETests(unittest.TestCase):
             self.assertTrue(runtime.is_file())
             self.assertTrue(compose.is_file())
             self.assertTrue(manifest.is_file())
+            self.assertFalse(list(runtime.parent.glob("*.code-workspace")))
+            try:
+                sys.argv = ["apply-config.py", "--root", str(root), "--export-workspace", "demo"]
+                apply_config.main()
+                sys.argv.append("--container")
+                apply_config.main()
+            finally:
+                sys.argv = old_argv
+            host_export = runtime.parent / "demo.host.code-workspace"
+            container_export = runtime.parent / "demo.container.code-workspace"
+            self.assertEqual(json.loads(host_export.read_text())["folders"][0]["path"],
+                             str(root / "workspaces" / "demo"))
+            self.assertEqual(json.loads(container_export.read_text())["folders"][0]["path"],
+                             "/home/developer/workspaces/demo")
+
             self.assertFalse(env.exists())
 
             runtime_data = json.loads(runtime.read_text(encoding="utf-8"))

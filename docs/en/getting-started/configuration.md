@@ -64,7 +64,7 @@ For every field and its accepted values, see the
     }
   ],
   "tmux": {
-    "initial_windows": 3,
+    "initial_windows": 1,
     "window_prefix": "tab"
   },
   "plugins": {
@@ -144,6 +144,10 @@ orcan context show
 | `$ORCAN_DATA` tree | Persistent agent data, cache and history |
 
 Do not edit or commit generated `mounts/` or `workspaces/` files.
+
+For VS Code, run `orcan context export WORKSPACE` after sync. Add
+`--container` for container paths. The command prints the generated
+`.code-workspace` path. Normal sync leaves editor exports alone.
 
 ## Configuration and data directories
 

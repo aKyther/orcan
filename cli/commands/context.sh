@@ -26,6 +26,14 @@ orcan_cmd_context() {
                 printf 'Path parity:            enabled\n'
             fi
             ;;
+        export)
+            if [[ $# -lt 1 || $# -gt 2 || "${1:-}" == -* || ( $# -eq 2 && "${2}" != --container ) ]]; then
+                orcan_usage_error "usage: orcan context export WORKSPACE [--container]"
+                return 2
+            fi
+            orcan_host_python "${ORCAN_SCRIPTS}/apply-config.py" \
+                --root "${ORCAN_HOME}" --export-workspace "$1" "${@:2}"
+            ;;
         wizard)
             orcan_die "moved: run 'orcan init' instead (no PATH → interactive wizard; run again anytime to add more)"
             ;;
@@ -83,7 +91,7 @@ orcan_cmd_context() {
             orcan_host_python "${ORCAN_SCRIPTS}/history.py" "${args[@]}"
             ;;
         *)
-            orcan_usage_error "usage: orcan context <show|add|tui|worktrees|worktree|recent> (wizard moved to: orcan init)"
+            orcan_usage_error "usage: orcan context <show|export|add|tui|worktrees|worktree|recent> (wizard moved to: orcan init)"
             ;;
     esac
 }

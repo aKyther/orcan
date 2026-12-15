@@ -49,7 +49,7 @@ See [Workspaces](../concepts/workspaces.md) for more choices.
 
 Use `orcan settings` to change the number and names of initial windows and the
 scrollback limit. Run `orcan sync` after saving. Initial windows are set when a
-workspace session is created.
+workspace session is created. New sessions start with one window by default.
 
 For personal key bindings or status bar settings, edit `tmux.conf.local` in
 your [Orcan dotfiles](dotfiles.md). Reload it in tmux with

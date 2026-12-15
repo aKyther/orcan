@@ -95,7 +95,9 @@ Default host root: `~/.config/orcan`.
 | `history/` | `~/.local/share/orcan/history` (`HISTFILE`; per-workspace files under `history/workspaces/<name>/` in tmux) |
 | `dotfiles/` | `~/.config/orcan/dotfiles` |
 
-Named Docker volumes are **not** used for this data.
+At startup, Orcan mounts the agent directories for the clients installed in the
+selected image. Older images without an agent manifest keep the full set of
+binds. Changing image profiles keeps the host data for every agent.
 
 Upgrading from an older `$ORCAN_DATA` layout (flat `npm/` / `shell-history/`
 or nested `cache/cache/`): run

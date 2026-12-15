@@ -32,6 +32,8 @@ Commands:
   settings [--cli]         TUI for plugins, agents/image, container and tmux;
                            review/save JSON; --cli keeps the sequential wizard
   context show             List workspaces
+  context export WORKSPACE [--container]
+                           Write a VS Code workspace for host or container paths
   up --plan [--json]        Read-only preview; no Docker, credentials or file changes
   plugins list|doctor      Built-in plugin catalog and runtime checks
   executor                 Background checks; see executor --help (requires --with-redis)

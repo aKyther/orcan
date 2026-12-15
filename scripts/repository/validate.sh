@@ -215,9 +215,6 @@ require_file "plugins/cockpit/src/orcan_cockpit/shortcuts_cli.py"
 require_file "plugins/cockpit/src/orcan_cockpit/commands.py"
 require_file "docker/rootfs/usr/local/bin/orcan-inbox"
 require_file "docker/rootfs/etc/tmux/tmux.conf"
-require_file "docker/rootfs/etc/tmux/scripts/status-left.sh"
-require_file "docker/rootfs/etc/tmux/scripts/status-right.sh"
-require_file "docker/rootfs/etc/tmux/scripts/pane-border-right.sh"
 require_file "docker/rootfs/etc/tmux/scripts/pane-label.sh"
 require_file "docker/rootfs/etc/tmux/scripts/ai-usage.sh"
 require_file "docker/rootfs/etc/skel/.tmux.conf"
@@ -252,11 +249,7 @@ bash_scripts=(
     docker/rootfs/usr/local/bin/orcan-tmux-ensure
     docker/rootfs/usr/local/bin/init-workspace
     docker/rootfs/usr/local/bin/init-claude-home
-    docker/rootfs/etc/tmux/scripts/status-left.sh
-    docker/rootfs/etc/tmux/scripts/status-right.sh
-    docker/rootfs/etc/tmux/scripts/pane-border-right.sh
     docker/rootfs/etc/tmux/scripts/pane-label.sh
-    docker/rootfs/etc/tmux/scripts/window-name.sh
     docker/rootfs/etc/tmux/scripts/copy-path.sh
     docker/rootfs/etc/tmux/scripts/session-switch.sh
     docker/rootfs/etc/tmux/scripts/pick-url.sh

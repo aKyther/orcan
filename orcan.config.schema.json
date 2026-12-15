@@ -688,7 +688,7 @@
         "initial_windows": {
           "type": "integer",
           "minimum": 1,
-          "default": 3
+          "default": 1
         },
         "window_prefix": {
           "type": "string",

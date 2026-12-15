@@ -11,6 +11,7 @@ import sys
 sys.dont_write_bytecode = True
 from pathlib import Path
 
+from agent_mounts import mounts as agent_mounts
 from config_io import load_config
 from host_config import host_environment, host_paths, resolve_settings
 from orcan.image_profile import resolve as image_profile, requirements
@@ -39,13 +40,13 @@ def preview(config: Path, home: Path, arguments: list[str], saved_path: Path | N
         ('ORCAN_COCKPIT_DATA_DIR', '/home/developer/.local/share/orcan/plugins/cockpit', 'Cockpit state'),
     ):
         mounts.append({'source': host[env_key], 'target': target, 'read_only': False, 'purpose': purpose})
-    for folder, target in (
-        ('codex', '.codex'), ('claude', '.claude'), ('cursor', '.cursor'),
-        ('cursor-app', '.config/cursor'), ('gemini', '.gemini'), ('copilot', '.copilot'),
-        ('history', '.local/share/orcan/history'),
-    ):
-        mounts.append({'source': str(Path(host['ORCAN_DATA']) / folder),
-                       'target': '/home/developer/' + target, 'read_only': False, 'purpose': folder + ' data'})
+    mounts.append({'source': str(Path(host['ORCAN_DATA']) / 'history'),
+                   'target': '/home/developer/.local/share/orcan/history',
+                   'read_only': False, 'purpose': 'history data'})
+    for source, target in agent_mounts(Path(host['ORCAN_DATA'])):
+        mounts.append({'source': str(source), 'target': target,
+                       'read_only': False, 'purpose': source.name + ' data',
+                       'conditional': 'agent installed in selected image or image lacks agent metadata'})
     if plugins['redis']['enabled']:
         mounts.append({'source': host['ORCAN_EXECUTOR_DATA_DIR'],
                        'target': host['ORCAN_EXECUTOR_CONTAINER_DIR'],

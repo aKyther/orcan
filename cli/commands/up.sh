@@ -75,6 +75,10 @@ orcan_cmd_up() {
     ORCAN_REDIS_ENABLED="${with_redis}"
     orcan_maybe_hint_upgrade
     orcan_plugins_run prepare || return
+    local agent_mount_overlay manifest
+    manifest="$(orcan_image_agents_manifest "${IMAGE_LOCAL:-orcan:latest}")"
+    agent_mount_overlay="$(printf '%s' "${manifest}" | orcan_host_python \
+        "${ORCAN_SCRIPTS}/agent_mounts.py" --data "${ORCAN_DATA}")" || return
     orcan_run_selected config --quiet || return
     # Preparation failures leave the current container running.
     orcan_startup_stage start || return

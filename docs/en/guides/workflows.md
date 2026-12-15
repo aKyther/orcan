@@ -387,3 +387,57 @@ orcan down && orcan up
 - [Troubleshooting](troubleshooting.md)  
 - [CLI reference](../reference/cli.md)  
 - [FAQ](../faq.md)
+
+## Headless Codex through the pane API
+
+Use `orcan-agent-api` inside the Orcan container to discover configured
+workspaces and live tmux panes, then run Codex without a terminal client.
+Start the worker from a shell in the target pane after entering the project
+directory and exporting any environment variables Codex needs:
+
+```bash
+cd /path/to/project
+orcan-agent-api worker
+```
+
+The worker occupies that pane and runs one Codex turn at a time with the
+shell's current directory and exported environment. Use a dedicated pane
+if you also want an interactive agent. Ctrl+C stops the worker.
+
+Supervisor starts the API with the container in both terminal modes.
+It listens on a private Unix socket under
+`~/.local/share/orcan/history/agent-api/default.sock` inside the container.
+For named instances, use `i<instance>.sock` instead.
+Filesystem permissions authorize access to the managed socket. It does
+not open a TCP port or require a bearer token. From inside the container:
+
+```bash
+curl --unix-socket ~/.local/share/orcan/history/agent-api/default.sock \
+  http://localhost/inventory
+```
+
+On the VPS the same socket is under `$ORCAN_DATA/history/agent-api/`.
+To reuse it from the phone, forward a local TCP port over SSH:
+
+```bash
+ssh -N -L 127.0.0.1:8765:/absolute/orcan-data/history/agent-api/default.sock user@vps
+```
+
+The client can now call `http://127.0.0.1:8765/inventory`. The SSH user
+on the VPS needs permission to open the socket. For manual development,
+`orcan-agent-api serve` still supports a loopback listener or a custom
+socket with an explicit bearer token.
+
+| Request | Result |
+| --- | --- |
+| `GET /inventory` | Configured workspaces and live tmux sessions, including windows and panes. The workspace's `session` is the tmux session name. A non-null `worker_id` marks a pane that accepts jobs. |
+| `POST /sessions/%240/panes/%257/runs` | Queue a run for session `$0`, pane `%7`. Send JSON with `prompt` and an optional Codex `thread_id` from an earlier run in the same project. Returns `202` and `run_id`. Supply a client-generated `request_id` UUID to safely retry a submission to the same worker. |
+| `GET /runs/<run_id>/events?after=0` | Streams NDJSON records containing `seq` and the original Codex event. Use the last received sequence number as `after` when reconnecting. |
+
+The stream closes at completion or after 25 seconds of waiting. Reconnect
+until you receive `orcan.finished`, which reports the process exit code.
+A phone disconnect leaves the run in progress. A stopped worker ends outstanding
+runs with a worker-stopped error. Orcan stores requests, events and stderr
+locally under `~/.local/share/orcan/agent-api/`. This preview provides CLI
+execution and event streaming. It has no automatic retention or live
+approval interface.

@@ -4,13 +4,13 @@
 from __future__ import annotations
 
 import argparse
-import errno
 import json
 import os
-import re
 import shutil
 import sys
+import tempfile
 from pathlib import Path
+from urllib.parse import quote
 
 # Host scripts live next to this file.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -30,25 +30,6 @@ from path_guards import (
     checked_workspace_project,
     is_sensitive_path,
 )
-
-
-def write_text_replace(path: Path, text: str) -> None:
-    """Write text; skip with a warning if the path is a busy/read-only bind mount."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        path.write_text(text, encoding="utf-8")
-        return
-    except OSError as exc:
-        if exc.errno not in (errno.EROFS, errno.EACCES, errno.EBUSY):
-            raise
-    try:
-        path.unlink(missing_ok=True)
-        path.write_text(text, encoding="utf-8")
-    except OSError as exc:
-        print(
-            f"Warning: could not update {path} ({exc.strerror}); leaving existing file",
-            file=sys.stderr,
-        )
 
 
 def resolve_abs(path: str, label: str) -> Path:
@@ -475,9 +456,7 @@ def write_code_workspace(
 ) -> Path:
     runtime_dir = Path(os.environ.get("ORCAN_RUNTIME_DIR") or repo_root / "mounts")
     runtime_dir.mkdir(parents=True, exist_ok=True)
-    safe_name = (
-        re.sub(r"[^A-Za-z0-9_-]+", "-", workspace["name"]).strip("-") or "workspace"
-    )
+    safe_name = quote(workspace["name"], safe="")
     out_path = runtime_dir / f"{safe_name}.{suffix}.code-workspace"
 
     ws_folder = workspace["root"] if use_container_paths else workspace["meta_path"]
@@ -494,7 +473,16 @@ def write_code_workspace(
         "folders": folders,
         "settings": {"files.exclude": {"**/.git": True}},
     }
-    write_text_replace(out_path, json.dumps(payload, indent=2) + "\n")
+    with tempfile.NamedTemporaryFile(
+        mode="w", encoding="utf-8", dir=runtime_dir, delete=False
+    ) as stream:
+        pending = Path(stream.name)
+        try:
+            stream.write(json.dumps(payload, indent=2) + "\n")
+            stream.close()
+            pending.replace(out_path)
+        finally:
+            pending.unlink(missing_ok=True)
     return out_path
 
 
@@ -591,6 +579,8 @@ def main() -> None:
     )
     parser.add_argument("--root", default="", help="Repository root")
     parser.add_argument("--project-dir", default="", help="Fallback PROJECT_DIR")
+    parser.add_argument("--export-workspace", metavar="NAME", help="Export one prepared workspace for VS Code")
+    parser.add_argument("--container", action="store_true", help="Use container paths in the workspace export")
     args = parser.parse_args()
 
     root = Path(args.root or Path.cwd()).resolve()
@@ -599,6 +589,22 @@ def main() -> None:
     runtime_path = runtime_dir / "runtime-config.json"
     compose_path = runtime_dir / "compose-projects.generated.yml"
     manifest_path = workspaces_dir / "index.json"
+
+    if args.export_workspace is not None:
+        if not runtime_path.is_file():
+            die("runtime config not found; run orcan sync before exporting")
+        runtime = json.loads(runtime_path.read_text(encoding="utf-8"))
+        for workspace in runtime["workspaces"]:
+            if workspace["name"] == args.export_workspace:
+                print(write_code_workspace(
+                    root, workspace, workspace["projects"],
+                    suffix="container" if args.container else "host",
+                    use_container_paths=args.container,
+                ))
+                return
+        die(f"workspace not found: {args.export_workspace}")
+    if args.container:
+        parser.error("--container requires --export-workspace")
 
     config_path = Path(args.config) if args.config else None
     if config_path is not None and not config_path.is_absolute():
@@ -635,14 +641,6 @@ def main() -> None:
         ws["name"] for ws in built["workspaces"] if ws.get("enabled") is not False
     }
     prune_stale_workspace_metas(root, active_names)
-    # Drop stale *.code-workspace files for removed workspaces
-    for suffix in (".container.code-workspace", ".host.code-workspace"):
-        for path in runtime_dir.glob(f"*{suffix}"):
-            stem = path.name[: -len(suffix)]
-            if stem not in active_names and stem != "workspace":
-                path.unlink(missing_ok=True)
-                print(f"removed stale {path.name}")
-
     runtime_path.write_text(
         json.dumps(built["runtime"], indent=2) + "\n", encoding="utf-8"
     )
@@ -668,17 +666,6 @@ def main() -> None:
                 die(f"generated plugin settings must not be a symlink: {snapshot}")
             dump_config(snapshot, settings)
 
-    code_workspace_paths: list[Path] = []
-    for ws in built["workspaces"]:
-        code_workspace_paths.append(
-            write_code_workspace(
-                root, ws, ws["projects"], suffix="container", use_container_paths=True
-            )
-        )
-        write_code_workspace(
-            root, ws, ws["projects"], suffix="host", use_container_paths=False
-        )
-
     primary_ws = built["primary_workspace"]
     print(f"PROJECT_DIR={built['project_dir']} (orchestrator home)")
     print(
@@ -692,8 +679,6 @@ def main() -> None:
             print(f"      {p['name']}: {p['path']} (symlink → {p['workspace_path']})")
     print(f"runtime config: {runtime_path}")
     print(f"compose mounts: {compose_path}")
-    for path in code_workspace_paths:
-        print(f"code-workspace (container): {path}")
 
 
 if __name__ == "__main__":

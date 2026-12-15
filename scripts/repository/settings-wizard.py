@@ -50,7 +50,7 @@ def summarize(cfg: dict[str, Any]) -> None:
 def edit_tmux(cfg: dict[str, Any]) -> None:
     current = cfg.get("tmux") if isinstance(cfg.get("tmux"), dict) else DEFAULT_TMUX
     windows = ask(
-        "Initial tmux windows per workspace", str(current.get("initial_windows", 3))
+        "Initial tmux windows per workspace", str(current.get("initial_windows", 1))
     )
     try:
         n = int(windows)

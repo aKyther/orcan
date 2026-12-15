@@ -3,11 +3,7 @@ bottom/top bar assembly. Deliberately stdlib-only (no Textual/orcan.*
 import), so it is directly unit-testable on
 the host.
 
-CPU/RAM read the same /proc sources tmux's own pane-border-right.sh used to
-(before that got trimmed from status.conf as redundant with the cockpit's
-own top bar — see that file's header comment) — kept as plain stdlib reads
-here rather than shelling out to the (now tmux-unused, still-on-disk)
-script, since Python can read /proc directly.
+CPU and RAM metrics come from direct /proc reads.
 """
 
 from __future__ import annotations
@@ -44,7 +40,7 @@ def git_branch(root: str) -> str:
     branch = result.stdout.strip()
     if branch != "HEAD":
         return branch
-    # Detached HEAD — same fallback status-right.sh uses.
+    # Detached HEAD — show the short commit ID.
     try:
         result = subprocess.run(
             ["git", "-C", root, "rev-parse", "--short", "HEAD"],

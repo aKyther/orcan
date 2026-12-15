@@ -71,7 +71,7 @@ session_root_ok() {
 }
 
 read_tab_defaults() {
-    INITIAL_WINDOWS=3
+    INITIAL_WINDOWS=1
     WINDOW_PREFIX="tab"
     [[ -f "${ORCAN_CONFIG}" ]] || return 0
     while IFS=$'\t' read -r count prefix; do
@@ -82,7 +82,7 @@ import json, sys
 with open(sys.argv[1], encoding="utf-8") as fh:
     cfg = json.load(fh)
 tmux = cfg.get("tmux") if isinstance(cfg.get("tmux"), dict) else {}
-count = int(tmux.get("initial_windows", 3))
+count = int(tmux.get("initial_windows", 1))
 prefix = str(tmux.get("window_prefix") or "tab").strip() or "tab"
 if count < 1:
     count = 1

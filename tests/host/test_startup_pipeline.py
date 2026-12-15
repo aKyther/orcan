@@ -49,6 +49,7 @@ orcan_host_python() { python3 "$@"; }
 orcan_require_docker() { :; }
 orcan_load_config() { :; }
 orcan_maybe_hint_upgrade() { :; }
+orcan_image_agents_manifest() { printf '%s' '{"agents":{"codex":true}}'; }
 orcan_info() { :; }; orcan_ok() { :; }
 orcan_usage_error() { return 2; }
 orcan_startup_check_inputs() { echo prepare; [[ "$FAIL" != prepare ]]; }
@@ -62,7 +63,7 @@ orcan_cmd_up
 '''
     return subprocess.run(['bash', '-c', script], cwd=ROOT,
         env={**os.environ, 'ORCAN_ROOT': str(ROOT), 'ORCAN_SCRIPTS': str(ROOT / 'scripts/repository'),
-             'ORCAN_HOME': str(tmp_path), 'ORCAN_RUNTIME_DIR': str(tmp_path / 'mounts'), 'FAIL': fail},
+             'ORCAN_HOME': str(tmp_path), 'ORCAN_DATA': str(tmp_path / 'data'), 'ORCAN_RUNTIME_DIR': str(tmp_path / 'mounts'), 'FAIL': fail},
         capture_output=True, text=True)
 
 
@@ -91,6 +92,7 @@ def test_success_uses_compose_convergence_without_down(tmp_path):
     assert result.stdout.index('compose:config') < result.stdout.index('compose:up')
     assert result.stdout.index('verify\n') < result.stdout.index('saved')
     assert 'stage:ready' in result.stdout
+    assert {path.name for path in (tmp_path / 'data').iterdir()} == {'codex'}
     assert 'DESTRUCTIVE_DOWN' not in result.stdout
 
 

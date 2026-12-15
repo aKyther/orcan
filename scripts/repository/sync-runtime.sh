@@ -92,15 +92,8 @@ if [[ -f "${ORCAN_HOME}/.env" ]]; then
 fi
 
 ORCAN_DATA_SUBDIRS=(
-    cursor
-    cursor-app
-    claude
-    codex
-    gemini
-    copilot
     history
     context
-    sandbox
     state
 )
 mkdir -p "${ORCAN_DATA}" "${ORCAN_CACHE_DIR}" "${ORCAN_DOTFILES_DIR}" "${ORCAN_COCKPIT_DATA_DIR}" "${ORCAN_EXECUTOR_DATA_DIR}"

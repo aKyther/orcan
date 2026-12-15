@@ -120,12 +120,6 @@ services:
       # directly (e.g. tests/integration/test-path-parity.sh) before
       # `orcan sync` has generated runtime JSON.
       - ${ORCAN_PROJECTS_ROOT:-${HOME}/.orcan/sandbox}:${ORCAN_PROJECTS_ROOT:-${HOME}/.orcan/sandbox}
-      - ${ORCAN_DATA}/cursor:/home/developer/.cursor
-      - ${ORCAN_DATA}/cursor-app:/home/developer/.config/cursor
-      - ${ORCAN_DATA}/claude:/home/developer/.claude
-      - ${ORCAN_DATA}/codex:/home/developer/.codex
-      - ${ORCAN_DATA}/gemini:/home/developer/.gemini
-      - ${ORCAN_DATA}/copilot:/home/developer/.copilot
       # Single cache bind — npm/pnpm/cargo/go live under ~/.cache via env (see above).
       - ${ORCAN_CACHE_DIR:-${ORCAN_DATA}/.cache}:/home/developer/.cache
       - ${ORCAN_DATA}/history:/home/developer/.local/share/orcan/history

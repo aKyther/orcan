@@ -103,7 +103,6 @@ test -f /opt/cursor-defaults/templates/workspace/session-brief.md
 test -x /usr/local/bin/orcan-ai-statusline
 test -x /usr/local/bin/init-ai-statusline
 test -f /etc/tmux/tmux.conf
-test -x /etc/tmux/scripts/status-left.sh
 test -x /etc/tmux/scripts/ai-usage.sh
 # AI usage cache (stdlib-only Python hook)
 AI_CACHE=\"\${HOME}/.cache/orcan-smoke-\$\$\"
@@ -167,9 +166,9 @@ rm -rf \"\${SMOKE_DIR}\"
 
 # tmux workspace bootstrap (no attach)
 tmux kill-session -t smoke-test 2>/dev/null || true
-ORCAN_TMUX_ATTACH=0 cursor-tmux-workspace-attach smoke-test \"\${WORKSPACE_ROOT:-${SMOKE_PROJECT}}\" \"\${WORKSPACE_NAME:-orcan}\" >/dev/null
+ORCAN_CONFIG=/tmp/no-smoke-tmux-config.json ORCAN_TMUX_ATTACH=0 cursor-tmux-workspace-attach smoke-test \"\${WORKSPACE_ROOT:-${SMOKE_PROJECT}}\" \"\${WORKSPACE_NAME:-orcan}\" >/dev/null
 tmux -f \"\${HOME}/.tmux.conf\" has-session -t smoke-test
-test \"\$(tmux -f \"\${HOME}/.tmux.conf\" list-windows -t smoke-test | wc -l)\" -eq 3
+test \"\$(tmux -f \"\${HOME}/.tmux.conf\" list-windows -t smoke-test | wc -l)\" -eq 1
 tmux -f \"\${HOME}/.tmux.conf\" list-windows -t smoke-test | grep -q 'tab-1'
 # Keyboard window switching is not enough: verify tmux also renders the
 # native tab strip. A malformed status format previously collapsed to fg=.

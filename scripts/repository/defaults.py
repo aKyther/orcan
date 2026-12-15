@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "docker/rootfs/usr/
 from orcan.plugin_registry import catalog
 
 TMUX_DEFAULTS: dict[str, object] = {
-    "initial_windows": 3,
+    "initial_windows": 1,
     "history_limit": 20000,
     "window_prefix": "tab",
 }

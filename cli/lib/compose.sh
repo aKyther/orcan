@@ -197,7 +197,11 @@ orcan_compose_up_run() {
     if [[ "${ORCAN_REDIS_ENABLED:-0}" == "1" ]]; then
         cmd+=(-f "${ORCAN_ROOT}/plugins/redis/compose.yml")
     fi
-    "${cmd[@]}" "$@"
+    if [[ -n "${agent_mount_overlay:-}" && ( "${1:-}" == config || "${1:-}" == up ) ]]; then
+        "${cmd[@]}" -f - "$@" <<< "${agent_mount_overlay}"
+    else
+        "${cmd[@]}" "$@"
+    fi
 }
 
 # Tear down every previously-possible up.sh overlay combo so leftover volume

@@ -58,6 +58,7 @@ def shell(tmp_path: Path):
         ORCAN_ENV_FILE=str(tmp_path / "fixture.env"),
         ORCAN_ROOT=str(ROOT),
         ORCAN_SCRIPTS=str(ROOT / "scripts/repository"),
+        ORCAN_DATA=str(tmp_path / "data"),
     )
     prefix = """
 set -Eeuo pipefail
@@ -86,6 +87,7 @@ orcan_startup_verify() { orcan_plugins_run verify; }
 orcan_load_config() { :; }
 orcan_host_python() { python3 "$@"; }
 orcan_maybe_hint_upgrade() { :; }
+orcan_image_agents_manifest() { printf '%s' '{"agents":{"codex":true}}'; }
 orcan_compose_ttyd_down_all_variants() { printf 'STOP\\n'; }
 orcan_compose_up_run() { printf 'RUN %s %s %s %s %s %s\\n' "$1" "$2" "$3" "$4" "$5" "$7"; }
 orcan_executor_url() { printf 'http://fixture.test:8765'; }

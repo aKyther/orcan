@@ -6,23 +6,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
-- Isolate Python environments and tool caches per workspace and project while reusing downloaded uv packages across workspaces.
-
-- Isolate Gradle and sbt build state in managed workspaces, and configure persistent npm and pnpm download caches.
+- Remove unused tmux status scripts and start new workspace sessions with one window by default.
+- Export VS Code workspaces on demand and bind only agent data used by the selected image.
 
 - Keep Cargo build artifacts and incremental state outside managed worktrees while sharing the persistent Cargo package cache.
 
-- Preserve inactive workspace data until tmux sessions and tool processes exit, including when tmux runs under the C locale.
+- Isolate Gradle and sbt build state in managed workspaces, and configure persistent npm and pnpm download caches.
 
 - Stop creating the redundant `~/orcan-map` shortcut directory in the container.
+
+- Isolate Python environments and tool caches per workspace and project while reusing downloaded uv packages across workspaces.
+
+- Preserve inactive workspace data until tmux sessions and tool processes exit, including when tmux runs under the C locale.
+
 - Separate host configuration from new installations’ data under `~/.orcan`. Edit host paths and the full JSON draft in Settings. Group generated settings and state by plugin.
 - Default new Git projects to worktrees with an editable project-and-workspace branch name.
+
 - Add `orcan init --scratch` to prepare a first Orcan setup without projects.
+
 - Resume the last workspace on entry, switch to configured workspaces without starting every session, and show the active workspace on the tmux status bar.
+
 - Preserve multiline Vim paste indentation with `tmux-256color` and bracketed paste from the tmux buffer.
 
 - Open tmux directly with `orcan enter`. Use `--launcher` for Cockpit or `--scratch` for a project-free shell with a persistent working folder.
 
+- Start the pane API with the container on a private Unix socket for workspace and tmux discovery, headless Codex runs, and reconnectable NDJSON output.
 
 - Hide the ignored legacy worktree budget from settings and plugin help while preserving old configurations. Executor doctor now separates service readiness from admission, showing disk reserve, storage errors and occupied execution slots.
 

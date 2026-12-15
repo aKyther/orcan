@@ -71,9 +71,7 @@ fi
 validate_project_dir || exit 1
 
 ORCAN_DATA="${ORCAN_DATA:-${HOME}/.orcan}"
-for sub in cursor cursor-app claude codex gemini copilot history; do
-    mkdir -p "${ORCAN_DATA}/${sub}"
-done
+mkdir -p "${ORCAN_DATA}/history"
 mkdir -p "${ORCAN_CACHE_DIR:-${ORCAN_DATA}/.cache}" "${ORCAN_DOTFILES_DIR:-${ORCAN_HOME}/dotfiles}"
 ORCAN_PROJECTS_ROOT="${ORCAN_PROJECTS_ROOT:-${ORCAN_DATA}/sandbox}"
 mkdir -p "${ORCAN_PROJECTS_ROOT}/.worktrees"

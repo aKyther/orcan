@@ -1,0 +1,356 @@
+#!/usr/bin/env python3
+"""Discover tmux panes and run headless Codex from a registered pane."""
+
+import argparse
+import fcntl
+import hashlib
+import hmac
+import json
+import os
+import re
+import stat
+import subprocess
+import tempfile
+import time
+import uuid
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from socketserver import ThreadingMixIn, UnixStreamServer
+from urllib.parse import parse_qs, unquote, urlsplit
+
+STATE = Path.home() / ".local/share/orcan/agent-api"
+OPTION = "@orcan_agent_api_worker"
+IDENTIFIER = re.compile(r"[0-9a-f]{32}")
+
+
+def tmux(*args):
+    return subprocess.run(
+        ["tmux", *args], capture_output=True, text=True, timeout=5,
+    )
+
+
+def worker_active(queue):
+    try:
+        with (queue / "worker.lock").open("rb") as lock:
+            fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    except FileNotFoundError:
+        pass
+    return False
+
+
+def inventory():
+    configured = subprocess.check_output(["orcan-workspaces", "bootstrap"], text=True)
+    workspaces = [
+        {"name": name, "root": root, "session": session}
+        for name, root, session in (line.split("\t") for line in configured.splitlines())
+    ]
+    sessions = {}
+    result = tmux("list-panes", "-a", "-F",
+                  "#{session_id}\t#{window_id}\t#{pane_id}\t#{pane_dead}\t"
+                  "#{@orcan_agent_api_worker}\t#{session_name}")
+    if result.returncode and not any(
+        message in result.stderr for message in ("no server running", "error connecting", "no sessions")
+    ):
+        result.check_returncode()
+    for line in result.stdout.splitlines():
+        session, window, pane, dead, worker, name = line.split("\t", 5)
+        entry = sessions.setdefault(session, {"id": session, "name": name, "panes": []})
+        entry["panes"].append({
+            "id": pane, "window_id": window,
+            "worker_id": worker if dead == "0" and IDENTIFIER.fullmatch(worker) and worker_active(STATE / worker) else None,
+        })
+    return {
+        "workspaces": workspaces,
+        "sessions": list(sessions.values()),
+        "counts": {
+            "workspaces": len(workspaces),
+            "sessions": len(sessions),
+            "panes": len({pane["id"] for session in sessions.values() for pane in session["panes"]}),
+        },
+    }
+
+
+def write_json(path, value):
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as handle:
+        json.dump(value, handle)
+    os.replace(handle.name, path)
+
+
+def execute(run):
+    request = json.loads((run / "request.json").read_text())
+    command = ["codex", "exec", "--json", "-C", os.getcwd()]
+    if request["thread_id"]:
+        command += ["resume", request["thread_id"]]
+    # stdin keeps the prompt out of argv and prevents it being parsed as flags.
+    command += ["-"]
+    with (run / "events.jsonl").open("a", encoding="utf-8") as events:
+        try:
+            with (run / "stderr.log").open("wb") as errors, tempfile.TemporaryFile() as prompt:
+                prompt.write(request["prompt"].encode())
+                prompt.seek(0)
+                with subprocess.Popen(command, stdin=prompt, stdout=subprocess.PIPE,
+                                      stderr=errors, text=True, encoding="utf-8",
+                                      errors="replace") as process:
+                    for line in process.stdout:
+                        try:
+                            event = json.loads(line)
+                        except ValueError:
+                            event = None
+                        if not isinstance(event, dict):
+                            event = {"type": "orcan.stdout", "text": line}
+                        print(json.dumps(event), file=events, flush=True)
+                    code = process.wait()
+            result = {"type": "orcan.finished", "exit_code": code}
+        except OSError as exc:
+            result = {"type": "orcan.finished", "exit_code": None, "error": str(exc)}
+        print(json.dumps(result), file=events, flush=True)
+
+
+def worker():
+    pane = os.environ.get("TMUX_PANE")
+    if not pane or not re.fullmatch(r"%[0-9]+", pane) or not os.environ.get("TMUX"):
+        raise SystemExit("Run worker from a shell in the target tmux pane.")
+    worker_id = uuid.uuid4().hex
+    queue = STATE / worker_id
+    queue.mkdir(mode=0o700)
+    with (queue / "worker.lock").open("wb") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        serve_pane(pane, worker_id, queue)
+
+
+def serve_pane(pane, worker_id, queue):
+    tmux("set-option", "-p", "-t", pane, OPTION, worker_id).check_returncode()
+    print(f"Codex worker ready in {pane} ({Path.cwd()})", flush=True)
+    try:
+        while tmux("show-options", "-pv", "-t", pane, OPTION).stdout.strip() == worker_id:
+            pending = [
+                request for request in queue.glob("*/request.json")
+                if not (request.parent / "events.jsonl").exists()
+            ]
+            for request in sorted(pending, key=lambda path: path.stat().st_mtime_ns):
+                if tmux("show-options", "-pv", "-t", pane, OPTION).stdout.strip() != worker_id:
+                    return
+                execute(request.parent)
+            time.sleep(1)
+    finally:
+        if tmux("show-options", "-pv", "-t", pane, OPTION).stdout.strip() == worker_id:
+            tmux("set-option", "-pu", "-t", pane, OPTION)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def address_string(self):
+        return "local socket" if isinstance(self.client_address, str) else super().address_string()
+
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(30)
+
+    def json_response(self, status, value):
+        body = json.dumps(value).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def authenticated(self):
+        if self.server.token is None:
+            return True  # Managed Unix sockets use filesystem permissions.
+        supplied = self.headers.get("Authorization", "").encode()
+        if hmac.compare_digest(supplied, b"Bearer " + self.server.token):
+            return True
+        self.json_response(401, {"error": "Bearer token required"})
+        return False
+
+    def do_GET(self):
+        if not self.authenticated():
+            return
+        url = urlsplit(self.path)
+        if url.path == "/inventory":
+            try:
+                data = inventory()
+            except (OSError, ValueError, subprocess.SubprocessError):
+                self.json_response(503, {"error": "Workspace or tmux inventory unavailable"})
+                return
+            self.json_response(200, data)
+            return
+        match = re.fullmatch(r"/runs/([0-9a-f]{32})/events", url.path)
+        if not match:
+            self.json_response(404, {"error": "Unknown endpoint"})
+            return
+        run = next(STATE.glob(f"*/{match[1]}"), None)
+        if run is None or not (run / "request.json").is_file():
+            self.json_response(404, {"error": "Unknown run"})
+            return
+        after = parse_qs(url.query).get("after", ["0"])[0]
+        if not re.fullmatch(r"[0-9]{1,12}", after):
+            self.json_response(400, {"error": "Invalid after cursor"})
+            return
+        self.stream(run / "events.jsonl", int(after))
+
+    def stream(self, path, after):
+        self.send_response(200)
+        self.send_header("Content-Type", "application/x-ndjson")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        deadline = time.monotonic() + 25
+        position = sequence = 0
+        try:
+            while time.monotonic() < deadline:
+                active = worker_active(path.parent.parent)
+                if path.exists():
+                    with path.open("rb") as events:
+                        events.seek(position)
+                        for line in events:
+                            if not line.endswith(b"\n"):
+                                break
+                            position += len(line)
+                            sequence += 1
+                            event = json.loads(line)
+                            if sequence > after:
+                                record = json.dumps({"seq": sequence, "event": event})
+                                self.wfile.write((record + "\n").encode())
+                                self.wfile.flush()
+                            if event.get("type") == "orcan.finished":
+                                return
+                if not active:
+                    sequence += 1
+                    if sequence > after:
+                        record = {"seq": sequence, "event": {
+                            "type": "orcan.finished", "exit_code": None, "error": "Pane worker stopped",
+                        }}
+                        self.wfile.write((json.dumps(record) + "\n").encode())
+                    return
+                time.sleep(0.25)
+        except (BrokenPipeError, ConnectionResetError, TimeoutError):
+            return
+
+    def do_POST(self):
+        if not self.authenticated():
+            return
+        match = re.fullmatch(r"/sessions/(\$[0-9]+)/panes/(%[0-9]+)/runs",
+                             unquote(urlsplit(self.path).path))
+        if not match:
+            self.json_response(404, {"error": "Unknown endpoint"})
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= 65536:
+                raise ValueError()
+            request = json.loads(self.rfile.read(length))
+            prompt = request["prompt"]
+            thread = request.get("thread_id")
+            request_id = request.get("request_id")
+            if not isinstance(prompt, str) or not prompt.strip() or "\x00" in prompt:
+                raise ValueError()
+            prompt.encode()
+            if thread is not None and (not isinstance(thread, str) or
+                                       not re.fullmatch(r"[0-9a-fA-F-]{36}", thread)):
+                raise ValueError()
+            if request_id is not None:
+                request_id = uuid.UUID(request_id).hex
+        except (ValueError, KeyError, TypeError, AttributeError, TimeoutError):
+            self.json_response(400, {"error": "Expected a prompt and optional thread_id and request_id UUIDs"})
+            return
+        try:
+            data = inventory()
+        except (OSError, ValueError, subprocess.SubprocessError):
+            self.json_response(503, {"error": "Workspace or tmux inventory unavailable"})
+            return
+        worker_id = next((
+            pane["worker_id"] for session in data["sessions"] if session["id"] == match[1]
+            for pane in session["panes"] if pane["id"] == match[2]
+        ), None)
+        if worker_id is None or not worker_active(STATE / worker_id):
+            self.json_response(409, {"error": "Start a worker in the selected session and pane"})
+            return
+        queue = STATE / worker_id
+        run_id = (hashlib.sha256((worker_id + request_id).encode()).hexdigest()[:32]
+                  if request_id else uuid.uuid4().hex)
+        run = queue / run_id
+        payload = {"prompt": prompt, "thread_id": thread}
+        with (queue / "submit.lock").open("ab") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            run.mkdir(mode=0o700, exist_ok=True)
+            request_file = run / "request.json"
+            if not request_file.exists():
+                write_json(request_file, payload)
+            same_request = json.loads(request_file.read_text()) == payload
+        if not same_request:
+            self.json_response(409, {"error": "request_id is already in use for a different request"})
+            return
+        self.json_response(202, {"run_id": run_id})
+
+
+class UnixHTTPServer(ThreadingMixIn, UnixStreamServer):
+    daemon_threads = True
+
+
+@contextmanager
+def listen(port, socket_path):
+    if socket_path is None:
+        with ThreadingHTTPServer(("127.0.0.1", port), Handler) as server:
+            yield server
+        return
+
+    # A private directory avoids exposing the listener while it is being bound.
+    parent = socket_path.parent
+    info = parent.stat()
+    if info.st_uid != os.getuid() or info.st_mode & 0o077:
+        raise SystemExit("The socket directory must be owned by this user and private (mode 0700).")
+    with socket_path.with_name(socket_path.name + ".lock").open("ab") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise SystemExit(f"The API socket is already in use: {socket_path}") from None
+        try:
+            if stat.S_ISSOCK(socket_path.lstat().st_mode):
+                socket_path.unlink()
+        except FileNotFoundError:
+            pass
+        with UnixHTTPServer(str(socket_path), Handler) as server:
+            try:
+                socket_path.chmod(0o600)
+                yield server
+            finally:
+                socket_path.unlink(missing_ok=True)
+
+
+def managed_socket():
+    instance = os.environ.get("ORCAN_NAMED_INSTANCE", "")
+    if instance and not re.fullmatch(r"[a-z][a-z0-9-]{0,47}", instance):
+        raise SystemExit("Invalid Orcan instance name.")
+    directory = Path.home() / ".local/share/orcan/history/agent-api"
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return directory / (f"i{instance}.sock" if instance else "default.sock")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=["serve", "worker"])
+    address = parser.add_mutually_exclusive_group()
+    address.add_argument("--port", type=int, default=8765)
+    address.add_argument("--socket", type=Path, help="Listen on a Unix socket instead of TCP")
+    address.add_argument("--managed", action="store_true", help="Use the private instance socket")
+    options = parser.parse_args()
+    STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if options.mode == "worker":
+        worker()
+        return
+    token = os.environ.get("ORCAN_AGENT_API_TOKEN", "")
+    if not options.managed and (len(token) < 32 or not token.isascii()):
+        raise SystemExit("Set ORCAN_AGENT_API_TOKEN to a random ASCII value of at least 32 characters.")
+    socket_path = managed_socket() if options.managed else options.socket
+    with listen(options.port, socket_path) as server:
+        server.token = None if options.managed else token.encode()
+        server.serve_forever()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        pass
