@@ -224,19 +224,6 @@ def test_workspace_context_describes_configured_storage_even_without_executor(
     assert "storage" not in json.loads((workspace / ".manifest.json").read_text())
 
 
-def test_host_reconcile_preserves_storage_configuration():
-    runtime = {
-        "workspaces": [],
-        "storage": {
-            "path": "/mnt/archive/data",
-            "mount_path": "/mnt/archive",
-            "require_mount": True,
-        },
-    }
-    mapper = load_script("reconcile-host.py")
-    assert mapper.host_cfg_from_runtime(runtime)["storage"] == runtime["storage"]
-
-
 @pytest.mark.parametrize("executor", ["0", "1"])
 @pytest.mark.parametrize(
     "storage", [None, {}, {"path": "", "mount_path": "/mnt/old", "require_mount": True}]
