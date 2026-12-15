@@ -3,7 +3,9 @@
 import importlib.machinery
 import importlib.util
 import os
+import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -59,6 +61,7 @@ source "$SCRIPT"
     result = subprocess.run(
         ["bash", "-c", script],
         cwd=ROOT,
+        check=False,
         env={
             **os.environ,
             "ORCAN_CONFIG": str(config),
@@ -126,6 +129,7 @@ source "$SCRIPT"
     result = subprocess.run(
         ["bash", "-c", script],
         cwd=ROOT,
+        check=False,
         env={
             **os.environ,
             "ORCAN_CONFIG": str(config),
@@ -158,71 +162,32 @@ source "$SCRIPT"
 
 
 @pytest.mark.integration
-def test_real_missing_tmux_server_is_a_clean_noop(tmp_path):
-    import shutil
-
-    executable = shutil.which("tmux")
-    if executable is None:
-        pytest.skip("tmux unavailable")
-    config, socket = tmp_path / "config.json", tmp_path / "private.sock"
+@pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux unavailable")
+def test_private_tmux_reconcile_handles_absent_server_and_only_prunes_managed_orphans(tmp_path):
+    config = tmp_path / "config.json"
     config.write_text("{}")
     script = r"""
 orcan-workspaces(){ return 0; }
-tmux(){ "$TMUX_BINARY" -S "$SOCKET" "$@"; }
-set -- --prune-orphans
-source "$SCRIPT"
-"""
-    result = subprocess.run(
-        ["bash", "-c", script],
-        cwd=ROOT,
-        env={
-            **os.environ,
-            "ORCAN_CONFIG": str(config),
-            "TMUX_BINARY": executable,
-            "SOCKET": str(socket),
-            "SCRIPT": str(RUNTIME / "orcan-tmux-reconcile-sessions"),
-        },
-        text=True,
-        capture_output=True,
-        timeout=5,
-    )
-    assert result.returncode == 0, result.stderr
-    assert not socket.exists()
-
-
-@pytest.mark.integration
-def test_real_private_tmux_prunes_only_managed_orphans(tmp_path):
-    import shutil
-
-    executable = shutil.which("tmux")
-    if executable is None:
-        pytest.skip("tmux unavailable")
-    socket, config = tmp_path / "private.sock", tmp_path / "config.json"
-    config.write_text("{}")
-    prefix = [executable, "-S", str(socket), "-f", "/dev/null"]
-
-    def tmux(*arguments, check=True):
-        return subprocess.run(
-            [*prefix, *arguments],
-            capture_output=True,
-            text=True,
-            timeout=5,
-            check=check,
-        )
-
-    script = r"""
-orcan-workspaces(){ return 0; }
-tmux(){ "$TMUX_BINARY" -S "$SOCKET" "$@"; }
+tmux(){ command tmux -S "$SOCKET" "$@"; }
 if [ "$PRUNE" = 1 ]; then set -- --prune-orphans; else set --; fi
 source "$SCRIPT"
 """
-    try:
-        tmux("new-session", "-d", "-s", "managed", "sleep 60")
-        tmux("new-session", "-d", "-s", "unmanaged", "sleep 60")
-        tmux(
-            "set-environment", "-t", "=managed", "ORCAN_WORKSPACE_NAME", "old-workspace"
-        )
-        for prune in ("0", "1"):
+
+    # Unix-domain socket paths must stay short even with Orcan's deep TMPDIR.
+    with tempfile.TemporaryDirectory(prefix="orcan-tmux-", dir="/tmp") as directory:
+        socket = Path(directory) / "tmux.sock"
+        prefix = ["tmux", "-S", str(socket), "-f", "/dev/null"]
+
+        def tmux(*arguments, check=True):
+            return subprocess.run(
+                [*prefix, *arguments],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=check,
+            )
+
+        def reconcile(prune):
             result = subprocess.run(
                 ["bash", "-c", script],
                 cwd=ROOT,
@@ -230,19 +195,31 @@ source "$SCRIPT"
                     **os.environ,
                     "ORCAN_CONFIG": str(config),
                     "TMUX_CONF": "/dev/null",
-                    "TMUX_BINARY": executable,
                     "SOCKET": str(socket),
-                    "PRUNE": prune,
+                    "PRUNE": str(int(prune)),
                     "SCRIPT": str(RUNTIME / "orcan-tmux-reconcile-sessions"),
                 },
                 capture_output=True,
                 text=True,
                 timeout=5,
+                check=False,
             )
             assert result.returncode == 0, result.stderr
+
+        reconcile(prune=True)
+        assert not socket.exists()
+
+        try:
+            tmux("new-session", "-d", "-s", "managed", "sleep 60")
+            tmux("new-session", "-d", "-s", "unmanaged", "sleep 60")
+            tmux(
+                "set-environment", "-t", "=managed", "ORCAN_WORKSPACE_NAME", "old-workspace"
+            )
+            reconcile(prune=False)
+            assert tmux("has-session", "-t", "=managed").returncode == 0
+
+            reconcile(prune=True)
             assert tmux("has-session", "-t", "=unmanaged").returncode == 0
-            assert (
-                tmux("has-session", "-t", "=managed", check=False).returncode == 0
-            ) == (prune == "0")
-    finally:
-        tmux("kill-server", check=False)
+            assert tmux("has-session", "-t", "=managed", check=False).returncode == 1
+        finally:
+            tmux("kill-server", check=False)

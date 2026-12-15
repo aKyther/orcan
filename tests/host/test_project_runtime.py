@@ -5,6 +5,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -125,6 +126,7 @@ def test_python_tool_holds_lease_after_direct_child_exits(tmp_path, monkeypatch)
     driver = r'''
 import runpy
 import sys
+import tempfile
 from pathlib import Path
 from orcan import project_runtime
 
@@ -133,6 +135,7 @@ run = runpy.run_path(tool)["run_with_descendants"]
 grandchild = """
 import os
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -486,34 +489,35 @@ def test_rust_entry_point_uses_cargo_workspace_target(
 
 @pytest.mark.integration
 @pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux unavailable")
-def test_tmux_workspace_ids_handles_c_locale_in_detached_session(tmp_path, monkeypatch):
-    socket = str(tmp_path / "tmux.sock")
-    real_run = subprocess.run
-    prefix = ["tmux", "-S", socket]
+def test_tmux_workspace_ids_handles_c_locale_in_detached_session(monkeypatch):
+    with tempfile.TemporaryDirectory(prefix="orcan-tmux-", dir="/tmp") as directory:
+        socket = str(Path(directory) / "tmux.sock")
+        real_run = subprocess.run
+        prefix = ["tmux", "-S", socket]
 
-    def private_server(command, **kwargs):
-        assert command[0] == "tmux"
-        assert kwargs["env"]["LC_ALL"] == "C"
-        return real_run([*prefix, *command[1:]], **kwargs)
+        def private_server(command, **kwargs):
+            assert command[0] == "tmux"
+            assert kwargs["env"]["LC_ALL"] == "C"
+            return real_run([*prefix, *command[1:]], **kwargs)
 
-    try:
-        real_run(
-            [
-                *prefix,
-                "new-session",
-                "-d",
-                "-s",
-                "smoke-test",
-                "-e",
-                "ORCAN_WORKSPACE_NAME=smoke test",
-                "sleep 30",
-            ],
-            check=True,
-        )
-        monkeypatch.setattr(runtime.subprocess, "run", private_server)
-        assert runtime.tmux_workspace_ids() == {
-            runtime.workspace_id("smoke-test"),
-            runtime.workspace_id("smoke test"),
-        }
-    finally:
-        real_run([*prefix, "kill-server"], check=False)
+        try:
+            real_run(
+                [
+                    *prefix,
+                    "new-session",
+                    "-d",
+                    "-s",
+                    "smoke-test",
+                    "-e",
+                    "ORCAN_WORKSPACE_NAME=smoke test",
+                    "sleep 30",
+                ],
+                check=True,
+            )
+            monkeypatch.setattr(runtime.subprocess, "run", private_server)
+            assert runtime.tmux_workspace_ids() == {
+                runtime.workspace_id("smoke-test"),
+                runtime.workspace_id("smoke test"),
+            }
+        finally:
+            real_run([*prefix, "kill-server"], check=False)

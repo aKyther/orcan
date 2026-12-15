@@ -4,7 +4,9 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
@@ -235,58 +237,60 @@ def test_agent_wrapper_requires_exec_and_passes_original_arguments(monkeypatch):
 def test_real_isolated_tmux_wrapper_to_dummy_terminal(repo, tmp_path, monkeypatch):
     if shutil.which("tmux") is None:
         pytest.skip("tmux unavailable")
-    socket = tmp_path / "tmux.sock"
-    ready, received = tmp_path / "ready.json", tmp_path / "received.txt"
-    receiver = tmp_path / "receiver.py"
-    receiver.write_text(
-        "import os,json,sys,tty,time\nfrom pathlib import Path\n"
-        "tty.setraw(sys.stdin.fileno())\nsys.stdout.write('\\x1b[?2004h');sys.stdout.flush()\n"
-        f"Path({str(ready)!r}).write_text(json.dumps({{key:os.environ[key] for key in ['TMUX','TMUX_PANE','ORCAN_AGENT_INSTANCE_ID']}}))\n"
-        "data=b''\nwhile b'\\r' not in data: data+=os.read(0,4096)\n"
-        f"Path({str(received)!r}).write_bytes(data)\n"
-        "time.sleep(60)\n"
-    )
-    command = "exec " + shlex.join(
-        [sys.executable, "-m", "orcan_executor.cli", "agent", "--", sys.executable, str(receiver)]
-    )
-
-    def tmux(*arguments):
-        return subprocess.run(
-            ["tmux", "-S", str(socket), *arguments],
-            check=True,
-            capture_output=True,
-            text=True,
-            timeout=3,
+    with tempfile.TemporaryDirectory(prefix="orcan-executor-tmux-", dir="/tmp") as directory:
+        socket = Path(directory) / "tmux.sock"
+        ready, received = tmp_path / "ready.json", tmp_path / "received.txt"
+        receiver = tmp_path / "receiver.py"
+        receiver.write_text(
+            "import os,json,sys,tty,time\nfrom pathlib import Path\n"
+            "tty.setraw(sys.stdin.fileno())\nsys.stdout.write('\\x1b[?2004h');sys.stdout.flush()\n"
+            f"Path({str(ready)!r}).write_text(json.dumps({{key:os.environ[key] for key in ['TMUX','TMUX_PANE','ORCAN_AGENT_INSTANCE_ID']}}))\n"
+            "data=b''\nwhile b'\\r' not in data: data+=os.read(0,4096)\n"
+            f"Path({str(received)!r}).write_bytes(data)\n"
+            "time.sleep(60)\n"
+        )
+        command = "exec " + shlex.join(
+            [sys.executable, "-m", "orcan_executor.cli", "agent", "--", sys.executable, str(receiver)]
         )
 
-    try:
-        tmux("-f", "/dev/null", "new-session", "-d", "-s", "fixture", command)
-        deadline = time.monotonic() + 4
-        while not ready.exists() and time.monotonic() < deadline:
-            time.sleep(0.02)
-        assert ready.exists(), "dummy terminal did not register"
-        for key, value in json.loads(ready.read_text()).items():
-            monkeypatch.setenv(key, value)
-        observed = origin.collect()
-        instance = tmux_adapter.prepare_submission(observed)
-        job = engine.submit(repo, "HEAD", "isolated tmux", "quality", [], 30, origin=observed)
-        notifications.register(job["id"], instance, "tmux")
-        engine.run_job(job["id"])
-        assert notifications.deliver(job["id"]) == 1
-        deadline = time.monotonic() + 3
-        while not received.exists() and time.monotonic() < deadline:
-            time.sleep(0.02)
-        data = received.read_bytes()
-        assert job["id"].encode() in data and data.endswith(b"\x1b[201~\r")
-        assert data.startswith(b"\x1b[200~")
-        assert notifications.listing(job["id"])[0]["status"] == "queued"
-        tmux("kill-pane", "-t", observed["tmux"]["pane_id"])
-        with pytest.raises(ValueError):
-            tmux_adapter.validate(instance)
-    finally:
-        subprocess.run(
-            ["tmux", "-S", str(socket), "kill-server"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=3,
-        )
+        def tmux(*arguments):
+            return subprocess.run(
+                ["tmux", "-S", str(socket), *arguments],
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=3,
+            )
+
+        try:
+            tmux("-f", "/dev/null", "new-session", "-d", "-s", "fixture", command)
+            deadline = time.monotonic() + 4
+            while not ready.exists() and time.monotonic() < deadline:
+                time.sleep(0.02)
+            assert ready.exists(), "dummy terminal did not register"
+            for key, value in json.loads(ready.read_text()).items():
+                monkeypatch.setenv(key, value)
+            observed = origin.collect()
+            instance = tmux_adapter.prepare_submission(observed)
+            job = engine.submit(repo, "HEAD", "isolated tmux", "quality", [], 30, origin=observed)
+            notifications.register(job["id"], instance, "tmux")
+            engine.run_job(job["id"])
+            assert notifications.deliver(job["id"]) == 1
+            deadline = time.monotonic() + 3
+            while not received.exists() and time.monotonic() < deadline:
+                time.sleep(0.02)
+            data = received.read_bytes()
+            assert job["id"].encode() in data and data.endswith(b"\x1b[201~\r")
+            assert data.startswith(b"\x1b[200~")
+            assert notifications.listing(job["id"])[0]["status"] == "queued"
+            tmux("kill-pane", "-t", observed["tmux"]["pane_id"])
+            with pytest.raises(ValueError):
+                tmux_adapter.validate(instance)
+        finally:
+            subprocess.run(
+                ["tmux", "-S", str(socket), "kill-server"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=3,
+                check=False,
+            )
