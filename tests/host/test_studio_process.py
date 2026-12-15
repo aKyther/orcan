@@ -1,5 +1,8 @@
-"""Fast command-policy contracts: never execute an external helper."""
+"""Studio command deadlines and failure reporting."""
 
+import sys
+
+import pytest
 import studio_process as process
 
 
@@ -24,3 +27,23 @@ def test_timeout_is_not_reported_as_rollback(monkeypatch):
     assert result.returncode == 124
     assert "not rolled back" in result.stderr
     assert "Refresh" in result.stderr
+
+
+@pytest.mark.integration
+def test_process_exit_and_launch_failure_have_distinct_results(tmp_path):
+    command = [
+        sys.executable,
+        "-c",
+        "import sys; print('started'); print('failed', file=sys.stderr); sys.exit(7)",
+    ]
+    failed = process.run_command(command)
+    assert (failed.args, failed.returncode, failed.stdout, failed.stderr) == (
+        command, 7, "started\n", "failed\n",
+    )
+
+    missing = str(tmp_path / "missing-program")
+    unavailable = process.run_command([missing])
+    assert (unavailable.args, unavailable.returncode, unavailable.stdout) == (
+        [missing], 127, "",
+    )
+    assert missing in unavailable.stderr
