@@ -75,21 +75,26 @@ See [Startup plugins](../guides/plugins.md) and
 
 ## Persistent ownership exclusions
 
-If `ownership.excluded_paths` is missing, `orcan sync` adds
-`"$ORCAN_PROJECTS_ROOT"` to the saved configuration. This entry refers to the
-effective managed projects directory (usually `sandbox`). It skips that tree
-when it is a subdirectory of the Orcan data root. If both roots are the same,
-sync still checks that root. If Orcan cannot save the default entry, it reports
-the write error and applies the exclusion for that run.
+By default, `orcan sync` skips the managed projects directory in ownership
+checks when it is a strict subdirectory of the Orcan data root. This is
+usually the `sandbox` directory. When both paths point to the data root,
+sync still checks that root.
 
-An existing `excluded_paths` list is kept as written. Include the
-`"$ORCAN_PROJECTS_ROOT"` entry to skip managed projects or remove it to include
-them in ownership checks.
+If an existing configuration has no `ownership.excluded_paths` list,
+`orcan sync` saves the default entry `"$ORCAN_PROJECTS_ROOT"`. Without a
+configuration file, sync applies the default for that run. If saving fails
+with an I/O error, sync reports the error and still applies the default. If
+the configuration changes during the write attempt, sync stops after
+preparing runtime files and before repairing ownership or reconciling the
+host and container. Check the saved configuration and rerun `orcan sync`.
+An existing list, including an empty one, is kept as written. Include
+`"$ORCAN_PROJECTS_ROOT"` to apply the managed projects exclusion. Keep the key and remove
+that entry, or set the list to `[]`, to include managed projects in the check.
 
 Keep permanent exclusions in `ownership.excluded_paths` and
 `ownership.excluded_names`. For one sync, add paths with
 `--chown-exclude /absolute/path` or name patterns with `--no-chown 'external*'`.
-These flags extend the saved exclusions for that run without being saved. Repeat either flag to add more exclusions. Name patterns are
+Repeat either flag to add more exclusions for that run. Name patterns are
 case-sensitive and cannot contain slashes. Orcan prunes excluded paths before
 inspecting their contents and does not follow symlinks during ownership repair.
 

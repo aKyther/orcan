@@ -177,22 +177,35 @@ For example, one review round and two allowed replies authorize at most three
 client calls. These controls apply to Orcan's review command. A slash command
 started directly in Claude Code or Codex follows the client's own settings.
 
-To pass a request between tmux windows, run
-`orcan settings review message --to reviewer --text "Describe the base, commit, changes and what to check"`.
-To return findings, add `--reply-to coder` to `start`, `next` or `answer`. Use a window
-with a single pane running Claude or Codex in the foreground and ready for
-input. Orcan checks the recipient before starting a review and again before
-pasting and pressing Enter. Leave tmux copy-mode before sending. If the
-target is renamed or replaced while a review runs, confirm its new name
-before resending the saved result. Messages preserve line breaks and
-indentation, and the result also appears in the review terminal.
+### Ask an agent in another tmux tab
 
-TODO: Verify a live Claude Code round, including model selection and budget
-behavior, once Claude credentials are available in a test instance.
+Use `message` to ask the agent already running in a named tab to review a
+commit. In an Orcan workspace, send the request and return the findings with
+`orcan-review` in the respective tabs. For agents running in a host tmux
+session, run `orcan settings review message` from that session with the same
+arguments.
+
+```bash
+orcan-review message --to reviewer-1 --text "Review BASE..SHA. Check the documented flags. Reply to coder-1 within five minutes."
+orcan-review message --to coder-1 --text "Review findings for SHA"
+```
+
+The sender and recipient must be in the same tmux session. Use the exact
+name of a single window with one pane. That pane needs Claude or Codex in
+the foreground and ready for input. Leave tmux copy mode before sending. Orcan preserves line breaks and submits the message with Enter.
+The agent in that tab handles the request within its own session. Agree on
+a round limit and stop when it approves or the patch stays unchanged.
+
+To deliver the result of a controlled `start`, `next` or `answer` call to a
+ready tab as well, add `--reply-to coder-1`. Orcan checks the recipient before
+starting the review and again before delivery. If delivery fails, check the
+recipient tab. If the result was submitted, delivery is complete. If the
+text is still in the input field, submit that draft once the tab is ready.
+If neither is present, send the saved result with `message`.
 
 ### Roles for tmux tabs
 
-Rename an Orcan tmux window with **Prefix**, then **,**. Use a built-in role
+Rename an Orcan tmux window with **Ctrl+Space**, then **,**. Use a built-in role
 name, `coder` or `reviewer`, optionally followed by a numeric suffix such as
 `reviewer-2`.
 The built-in profiles include guidance for Python, Scala, and Java and follow
@@ -204,8 +217,9 @@ Rename the window to `scratch` to clear the label and the assignment for
 future sessions.
 
 Run `claude` or `codex` from the interactive Bash or Zsh shell in that
-window to start a new local session with the role. The shell reports the
-loaded role. Agents already running keep their original instructions.
+window to start a new local session with the role. Look for
+`Orcan role: coder` or the corresponding role name when the client starts.
+Agents already running keep their original instructions.
 Orcan appends instructions for Claude and combines the role with the
 effective developer instructions for Codex. Both clients continue to load
 their normal repository instructions. Claude reads the role from an
@@ -214,26 +228,33 @@ argument, so role files should not contain secrets.
 
 To override or add a profile, put a UTF-8 Markdown file in
 `roles/<id>.md` under the active host `ORCAN_HOME`, then run `orcan sync`.
+For a named instance, use its configuration home and run
+`orcan --instance NAME sync`.
 Use ASCII identifiers of at most 64 characters, starting with a lowercase
 letter and containing only lowercase letters, digits and hyphens. Each
-profile can contain up to 16 KiB. The name `scratch` is reserved for clearing
-a role. Profiles must be regular files and the
-roles directory must be a real directory. Invalid profiles are reported
-without printing their contents. Instance configuration controls which
-custom profiles are available to each container.
+profile must contain text and fit within 16 KiB. Orcan accepts up to 64
+custom profiles, including overrides. Sync stops if you exceed that limit.
+The name `scratch` is reserved for clearing a role. Orcan ignores filenames
+that do not match the identifier rules or end in anything other than `.md`.
+Use regular files in a real directory. Sync reports unreadable files and
+invalid profile contents by identifier. An invalid override blocks the
+built-in profile of the same name. The client starts without a role and
+reports the load failure.
 
-The adapter applies to recognized fresh interactive launches, including
-`codex --yolo` and `claude --dangerous`. The latter is an Orcan shorthand
-for `claude --dangerously-skip-permissions`. Resuming,
-noninteractive commands, explicit Codex configuration profiles or remote
-modes, and switches the adapter does not recognize run through the client
-unchanged. After an Orcan restart, `codex resume` and Claude
+Role loading works with `codex --yolo`. The Orcan shell alias for `claude`
+also translates `claude --dangerous` to `claude --dangerously-skip-permissions`
+for supported fresh launches in tmux, including windows without a role.
+Standard input and output must both be attached to a terminal. The adapter
+passes the original arguments through for `--resume`, `--continue`, other
+noninteractive modes, explicit Codex profiles or remote modes, and
+unrecognized switches. After an Orcan restart, `codex resume` and Claude
 `--resume` or `--continue` use the client's normal saved-session behavior.
-A newly named tab takes effect when you start a fresh session. An explicit
-Claude append-prompt file also takes precedence.
+An explicit `claude --append-system-prompt-file FILE` uses your prompt file
+and bypasses role loading.
 Use `command claude` or `command codex` to bypass the shell adapter.
-Roles are available in the Orcan image with the updated shell and tmux
-configuration.
+To enable roles in an existing installation, rebuild or pull an Orcan image
+that includes them and recreate the container. `orcan sync` applies custom
+profile changes to the prepared runtime configuration.
 
 ### Project memory from reviews
 

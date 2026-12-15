@@ -125,6 +125,7 @@ name, such as `node`.
 | `r` | Reload `/etc/tmux/tmux.conf` |
 | `s` / `w` | Switch orcan workspace session |
 | `W` | Choose window (IDE-style) |
+| `,` | Rename the window to [assign a role](settings.md#roles-for-tmux-tabs) to future Claude Code or Codex sessions |
 | `u` | Pick/copy http(s) URL (joins soft-wrapped lines) |
 | `P` | Copy path helper |
 | `-` / `\|` | Split vertical / horizontal |

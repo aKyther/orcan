@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 - Load tab roles with `codex --yolo` and support `claude --dangerous` as a shorthand for `--dangerously-skip-permissions` in fresh interactive tmux sessions.
 - Assign tmux tab roles by window name and load their Markdown profiles when starting Claude Code or Codex interactively.
-- Skip the managed projects directory in sync ownership checks by default and apply CLI exclusions for one run alongside saved exclusions.
+- Apply `orcan sync` ownership flags for one run alongside existing saved exclusions. The default `$ORCAN_PROJECTS_ROOT` entry skips managed projects when they are a strict subdirectory of the Orcan data root.
 - Defer Git detection until selected folders are added to the workspace draft and reuse the configured project paths during validation.
 - Add `orcan sync --timings` and reduce the per-file cost of applying ownership exclusions.
 - Keep arrow navigation responsive in the workspace editor by reusing the folder scan and drawing visible rows.

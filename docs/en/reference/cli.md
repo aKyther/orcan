@@ -40,7 +40,7 @@ Check with `orcan doctor`. Details: [Installation](../getting-started/installati
 | `orcan setup` | Show effective paths, setup status and the next step. Use it before the first start or to check a configured instance. |
 | `orcan init` | Manage workspaces, project folders and worktrees. Run `orcan sync` after saving. Use `--cli` for the sequential wizard. |
 | `orcan init --scratch` | Prepare a first setup without workspaces or project folders. Continue with [First session](../getting-started/quickstart.md#2-apply-your-choices). |
-| `orcan init PATH` | Non-interactive: scaffold a single project (scripts/CI) + show; run `orcan sync` separately |
+| `orcan init PATH` | Connect a project in the saved configuration and print a summary. Run `orcan sync` separately. |
 | `orcan sync [--timings] [--prune-orphans] [--no-chown PATTERN] [--chown-exclude PATH]` | Apply saved settings and update workspace metadata, including in a running container. `--timings` reports runtime preparation, ownership, host reconcile and the container check and live reconcile on stderr. `--prune-orphans` also stops sessions for removed workspaces. The ownership flags add exclusions for that run. See [Persistent ownership exclusions](configuration.md#persistent-ownership-exclusions). |
 | `orcan migrate [--yes] [--no-symlink]` | Move configured projects under the managed root (`ORCAN_PROJECTS_ROOT`); dry-run unless `--yes` — fewer future container recreates |
 | `orcan settings [--cli]` | Terminal UI for startup plugins, agent/image selection, container and tmux settings, with review/save and a workspace-manager entry. `--cli` retains the sequential wizard. |
@@ -80,6 +80,9 @@ Check with `orcan doctor`. Details: [Installation](../getting-started/installati
 | `orcan version` / `orcan help` | Version / help |
 
 ### Optional
+
+See [Agent review](../guides/settings.md#agent-review) for `orcan settings review`
+and its in-container counterpart, `orcan-review`.
 
 | Command | Role |
 | --- | --- |
@@ -134,7 +137,8 @@ image. Updated generated instructions reach existing workspaces on reconcile
 For a fresh setup, follow [First session](../getting-started/quickstart.md).
 For changes to an existing setup, see [Configuration](../getting-started/configuration.md).
 `orcan sync` prepares runtime JSON and mounts, updates workspace metadata
-and repairs ownership according to the saved exclusions.
+and repairs ownership using the saved exclusions and any exclusions passed
+for that run. See [Persistent ownership exclusions](configuration.md#persistent-ownership-exclusions).
 
 `sync` reports runtime-file preparation, host workspace reconciliation and live
 reconciliation separately. A failed host/live reconcile returns nonzero and shows

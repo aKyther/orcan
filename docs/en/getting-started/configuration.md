@@ -69,6 +69,7 @@ your user and group IDs.
 
 | Output | Role |
 | --- | --- |
+| Existing `orcan.config.json` | Adds the [default ownership exclusion](../reference/configuration.md#persistent-ownership-exclusions) when `ownership.excluded_paths` is absent |
 | `mounts/runtime-config.json` | Mounted into the container as `/etc/orcan/config.json` |
 | `mounts/compose-projects.generated.yml` | Extra bind mounts |
 | `mounts/compose-git.generated.yml` | Written by `orcan up --ssh` (SSH mounts) |
