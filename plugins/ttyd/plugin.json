@@ -94,6 +94,12 @@
   "requires": [],
   "conflicts": [],
   "compose": "compose.yml",
+  "replaces_keepalive": true,
+  "published_port": {
+    "bind": "bind",
+    "host": "host_port",
+    "container": "port"
+  },
   "image_requires": [
     "ttyd",
     "supervisor"

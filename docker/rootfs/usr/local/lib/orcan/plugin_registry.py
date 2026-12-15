@@ -45,6 +45,17 @@ def catalog(root: Path | None = None) -> list[dict]:
                 raise ValueError('Invalid plugin process variable: ' + name)
         if 'compose' in value and (Path(value['compose']).name != value['compose'] or not (path.parent / value['compose']).is_file()):
             raise ValueError('Invalid package Compose overlay: ' + name)
+        replaces_keepalive = value.get('replaces_keepalive', False)
+        if type(replaces_keepalive) is not bool or (replaces_keepalive and 'compose' not in value):
+            raise ValueError('Invalid keepalive replacement: ' + name)
+        if 'published_port' in value:
+            port = value['published_port']
+            types = {'bind': 'string', 'host': 'integer', 'container': 'integer'}
+            if not isinstance(port, dict) or port.keys() != types.keys() or any(
+                not isinstance(field, str) or value['fields'].get(field, {}).get('type') != types[role]
+                for role, field in port.items()
+            ):
+                raise ValueError('Invalid published port: ' + name)
         for flag in value.get('flags', []) + value.get('secret_flags', []):
             if flag in flags:
                 raise ValueError('Duplicate plugin flag: ' + flag)

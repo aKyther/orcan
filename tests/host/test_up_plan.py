@@ -5,6 +5,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -30,6 +31,63 @@ def test_read_only_preview_reports_configured_agents_plugins_and_ports(tmp_path)
     assert any(port['host']==17681 for port in report['ports'])
     assert path.read_bytes()==before
     assert not (tmp_path/'mounts').exists()
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("enabled", [True, False])
+def test_ttyd_preview_and_start_use_the_planned_overlay_and_ports(shell, tmp_path, enabled):
+    path = tmp_path / 'orcan.config.json'
+    path.write_text(json.dumps({'workspaces': [], 'plugins': {
+        'ttyd': {'enabled': True, 'bind': '127.0.0.1', 'host_port': 17681, 'port': 17682},
+    }}))
+    args = [] if enabled else ['--without', 'ttyd']
+    report = plan.preview(path, tmp_path, args)
+    assert report['ports'] == (
+        [{'plugin': 'ttyd', 'bind': '127.0.0.1', 'host': 17681, 'container': 17682}]
+        if enabled else []
+    )
+    result = shell(
+        "unset -f orcan_compose_up_run\n"
+        "source cli/lib/compose.sh\n"
+        'docker() { printf "%s %s %s " "$TTYD_BIND" "$TTYD_HOST_PORT" "$TTYD_PORT"; '
+        'printf "%s " "$@"; printf "\\n"; }\n'
+        f"orcan_cmd_up {shlex.join(args)}"
+    )
+    assert result.returncode == 0, result.stderr
+    overlay = 'plugins/ttyd/compose.yml' if enabled else 'docker-compose.keepalive.yml'
+    other = 'docker-compose.keepalive.yml' if enabled else 'plugins/ttyd/compose.yml'
+    for command in ('config --quiet', 'up -d'):
+        line = next(line for line in result.stdout.splitlines() if command in line)
+        assert overlay in line
+        assert other not in line
+        if enabled:
+            assert line.startswith('127.0.0.1 17681 17682 compose ')
+
+
+@pytest.mark.integration
+def test_ttyd_compose_publishes_and_checks_the_configured_container_port(tmp_path):
+    if not shutil.which('docker'):
+        pytest.skip('Docker Compose is unavailable')
+    version = subprocess.run(['docker', 'compose', 'version'], check=False, capture_output=True)
+    if version.returncode:
+        pytest.skip('Docker Compose is unavailable')
+    cfg = {'plugins': {'ttyd': {'bind': '127.0.0.1', 'host_port': 17681, 'port': 17682}}}
+    resolved = load_script('plugin-plan.py').plan(cfg, ['--web-terminal'])
+    base = tmp_path / 'base.yml'
+    base.write_text('services:\n  orcan:\n    image: fixture\n')
+    result = subprocess.run(
+        ['docker', 'compose', '--env-file', '/dev/null', '-f', str(base),
+         '-f', str(ROOT / resolved['ORCAN_STARTUP_OVERLAY']), 'config', '--format', 'json'],
+        env={**os.environ, **{key: str(value) for key, value in resolved.items()},
+             'TTYD_CREDENTIAL': '', 'PROJECT_DIR': '/tmp'},
+        check=True, capture_output=True, text=True,
+    )
+    service = json.loads(result.stdout)['services']['orcan']
+    port, = service['ports']
+    assert (port['host_ip'], str(port['published']), port['target']) == ('127.0.0.1', '17681', 17682)
+    assert service['environment']['TTYD_PORT'] == '17682'
+    healthcheck = service['healthcheck']['test'][1]
+    assert 'TTYD_PORT' in healthcheck and ':7681/' not in healthcheck
 
 
 def test_auth_arguments_and_custom_agent_source_never_appear_in_plan(tmp_path):

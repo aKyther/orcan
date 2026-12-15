@@ -75,6 +75,10 @@ Every integration lives in `plugins/<id>/`, grouping:
 - `compose.yml`, when needed: static container additions;
 - `README.md`: operating rules and authentication sources.
 
+The browser terminal package declares its published port fields and selects its
+Compose overlay through the startup plan. `orcan up --plan` shows the host and
+container ports. The same container port is used for publishing and health checks.
+
 The shared lifecycle validates selection, prepares enabled plugins, starts the
 container, verifies their runtime additions, then saves a secret-free launch
 record. Disabled plugins do not acquire tokens or add mounts and ports. Only

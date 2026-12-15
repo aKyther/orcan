@@ -106,7 +106,24 @@ def plan(cfg: dict, arguments: list[str], saved: dict | None = None, *, preview:
     if not values['git']['enabled']:
         exports['GIT_AUTHOR_NAME'] = exports['GIT_AUTHOR_EMAIL'] = ''
     exports['ORCAN_PLUGINS_JSON'] = json.dumps(values,separators=(',',':'))
-    exports['ORCAN_ACTIVE_PLUGINS'] = ' '.join(name for name,value in values.items() if value['enabled'] and by_name[name].get('configurable', True))
+    active = [
+        entry for entry in entries
+        if entry.get('configurable', True) and values[entry['id']]['enabled']
+    ]
+    exports['ORCAN_ACTIVE_PLUGINS'] = ' '.join(entry['id'] for entry in active)
+    startup_overlays = [
+        f"plugins/{entry['id']}/{entry['compose']}"
+        for entry in active if entry.get('replaces_keepalive')
+    ]
+    if len(startup_overlays) > 1:
+        raise ValueError('Multiple plugins replace the keepalive overlay')
+    exports['ORCAN_STARTUP_OVERLAY'] = next(iter(startup_overlays), '')
+    exports['ORCAN_PLUGIN_PORTS_JSON'] = json.dumps([
+        {'plugin': entry['id'], **{
+            role: values[entry['id']][field] for role, field in entry['published_port'].items()
+        }}
+        for entry in active if 'published_port' in entry
+    ], separators=(',', ':'))
     for entry in entries:
         for key,rule in entry['fields'].items():
             if 'env' in rule:

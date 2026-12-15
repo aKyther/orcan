@@ -177,11 +177,12 @@ orcan_compose_up_run() {
         -f "${ORCAN_ROOT}/docker-compose.yml"
         "${overlays[@]}"
     )
-    if (( with_ttyd )); then
-        cmd+=(-f "${ORCAN_ROOT}/plugins/ttyd/compose.yml")
-    else
-        cmd+=(-f "${ORCAN_ROOT}/docker-compose.keepalive.yml")
+    local startup_overlay="${ORCAN_STARTUP_OVERLAY:-docker-compose.keepalive.yml}"
+    # Older callers enumerate the saved startup variants without a plugin plan.
+    if [[ ! -v ORCAN_STARTUP_OVERLAY ]] && (( with_ttyd )); then
+        startup_overlay=plugins/ttyd/compose.yml
     fi
+    cmd+=(-f "${ORCAN_ROOT}/${startup_overlay}")
     if (( with_docker )); then
         cmd+=(-f "${ORCAN_ROOT}/plugins/docker/compose.yml")
     fi

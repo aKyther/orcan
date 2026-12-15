@@ -9,7 +9,7 @@ services:
     command: ["orcan-supervisord"]
     restart: unless-stopped
     ports:
-      - "${TTYD_BIND:-0.0.0.0}:${TTYD_HOST_PORT:-7681}:7681"
+      - "${TTYD_BIND:-0.0.0.0}:${TTYD_HOST_PORT:-7681}:${TTYD_PORT:-7681}"
     environment:
       ORCAN_SUPERVISOR_MODE: ttyd
       TTYD_PORT: ${TTYD_PORT:-7681}
@@ -32,7 +32,7 @@ services:
       test:
         [
           "CMD-SHELL",
-          "if [ -n \"$$TTYD_CREDENTIAL\" ]; then curl --fail --silent -u \"$$TTYD_CREDENTIAL\" http://127.0.0.1:7681/; else curl --fail --silent http://127.0.0.1:7681/; fi >/dev/null || exit 1",
+          "if [ -n \"$$TTYD_CREDENTIAL\" ]; then curl --fail --silent -u \"$$TTYD_CREDENTIAL\" http://127.0.0.1:\"$$TTYD_PORT\"/; else curl --fail --silent http://127.0.0.1:\"$$TTYD_PORT\"/; fi >/dev/null || exit 1",
         ]
       interval: 10s
       timeout: 5s

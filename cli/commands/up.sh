@@ -54,7 +54,7 @@ orcan_cmd_up() {
     local with_ttyd_opt=0 with_ttyd_auth=0 resume=0
     local github_hostname="" gitlab_hostname="" network_name="" ttyd_credential="" git_overlay=""
     local ORCAN_REDIS_ENABLED=0 ORCAN_GITHUB_TOKEN="" ORCAN_GITLAB_TOKEN=""
-    local ORCAN_ACTIVE_PLUGINS="" ORCAN_PLUGINS_JSON="" resolved
+    local ORCAN_ACTIVE_PLUGINS="" ORCAN_PLUGINS_JSON="" ORCAN_STARTUP_OVERLAY="" ORCAN_PLUGIN_PORTS_JSON="" resolved
     export ORCAN_REDIS_ENABLED ORCAN_GITHUB_TOKEN ORCAN_GITLAB_TOKEN ORCAN_ACTIVE_PLUGINS ORCAN_PLUGINS_JSON
     # Resolve before host authentication and before any container lifecycle action.
     # Disable tracing across the transient auth argument and generated shell values.
