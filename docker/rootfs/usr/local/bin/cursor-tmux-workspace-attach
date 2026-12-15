@@ -124,7 +124,9 @@ bootstrap_session() {
     # -e sets session env *before* the first pane's shell starts (bashrc).
     local label="${WORKSPACE_LABEL/%;/\\;}"
     local root="${WORKSPACE_ROOT/%;/\\;}"
-    local directory="${INITIAL_DIRECTORY/%;/\\;}"
+    # tmux expands formats in -c. Treat the configured directory literally.
+    local directory="${INITIAL_DIRECTORY//#/##}"
+    directory="${directory/%;/\\;}"
     tmux_cmd new-session -d -s "${SESSION}" -c "${directory}" \
         -e "ORCAN_WORKSPACE_NAME=${label}" \
         -e "ORCAN_WORKSPACE_ROOT=${root}" \

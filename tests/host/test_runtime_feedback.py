@@ -238,7 +238,7 @@ def test_new_workspace_tabs_start_in_sole_project_without_moving_existing_panes(
     root.mkdir()
     projects = []
     for index in range(project_count):
-        path = tmp_path / f"project {index};"
+        path = tmp_path / f"project {index} #{{session_name}};"
         path.mkdir()
         projects.append({"name": f"project-{index}", "path": str(path)})
     expected = projects[0]["path"] if project_count == 1 else str(root)
