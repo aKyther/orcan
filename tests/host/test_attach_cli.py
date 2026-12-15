@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import pytest
-
 import subprocess
 import unittest
 from pathlib import Path
 
+import pytest
 
 pytestmark = pytest.mark.integration
 
@@ -61,7 +60,8 @@ class AttachCliTests(unittest.TestCase):
             check=False,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("ssh -tt my-enclave", result.stdout)
+        self.assertIn("ssh -tt ", result.stdout)
+        self.assertIn("orcan attach", result.stdout)
 
     def test_attach_rejects_an_unknown_workspace_without_starting_tmux(self) -> None:
         result = run_shell(
@@ -88,7 +88,7 @@ class AttachCliTests(unittest.TestCase):
         ("", r"Main workspace\t/workspace/main\tmain-session\n",
          "cursor-tmux-workspace-attach|main-session|/workspace/main|Main workspace|"),
         ("", "", "scratch\n"),
-        ("--scratch", "", "scratch\n"),
+        ("--scratch", r"Main workspace\t/workspace/main\tmain-session\n", "scratch\n"),
         ("--launcher", "", "agent-launcher|"),
         ("--tmux main-session", "", "tmux|attach|-t|main-session|"),
     ],

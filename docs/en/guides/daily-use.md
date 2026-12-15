@@ -6,9 +6,8 @@ tags:
 
 # Daily use
 
-Use this page after your [first session](../getting-started/quickstart.md).
-A **workspace** groups your project folders. Each workspace has its own tmux
-session. Open Cockpit on demand with `orcan enter --launcher`.
+After your [first session](../getting-started/quickstart.md), you can return to
+the same **workspace**, a named group of project folders.
 
 ## Return to your work
 
@@ -19,31 +18,23 @@ orcan up
 orcan enter
 ```
 
-You do not need to repeat installation, configuration or image preparation each
-day. If you changed the configuration, run `orcan sync` before starting.
-
-Orcan resumes the last workspace used on the running tmux server. Run
-`orcan enter --choose` to choose another, or select a workspace if prompted. If your agent is still running, continue in
-its terminal. If it has stopped, open your project folder and launch it again
-with `codex`, `claude`, or `agent`, depending on what you installed. Conversation
-resume options belong to that agent; opening Orcan does not guarantee that the
-agent resumes a previous conversation.
+If you changed settings, run `orcan sync` before starting. Orcan reopens the
+last workspace when available, or asks you to choose one. If your assistant is
+still running, continue in its terminal. Otherwise, [open your project and
+start the assistant](../getting-started/quickstart.md#5-open-the-project-and-talk-to-your-agent).
+Your assistant handles how to resume an earlier conversation.
 
 ## Switch workspaces or open another project
 
-In tmux, press **Ctrl+Space**, then **s**, to choose a workspace session.
-Selecting a workspace marked **(new)** starts it. In Cockpit,
-use **F4**. To move into one of the workspace’s project
-folders, use `pwd` to check where you are, `ls` to see folder names and
-`cd folder-name` to open one. Replace `folder-name` with the label you chose;
-if you are already in a project folder, `cd ..` returns to its parent folder.
+| Goal | What to do |
+| --- | --- |
+| Open a different workspace | Press **Ctrl+Space**, then **s**. A workspace marked **(new)** starts a new session. |
+| Pick a workspace from your computer's terminal | Run `orcan enter --choose`. |
+| Pick a workspace in Cockpit, Orcan's terminal menu | Open it with `orcan enter --launcher`, then press **F4**. |
+| Open another folder in the same workspace | Run `cd ..` from your current project folder, `ls` to see the folder names, and `cd folder-name` to open one. |
 
-To connect an additional project, detach from tmux with **Ctrl+Space**, then **d**. In the host
-terminal, run `orcan init --cli` and follow the questions to edit your workspace
-and add the folder. Save your choices, then run `orcan sync`.
-If Orcan reports that the new path needs a container recreation, finish active
-work before running `orcan down` followed by `orcan up` and `orcan enter`.
-See [Workspaces](../concepts/workspaces.md) for more choices.
+To connect a new folder, [leave the session](#leave-without-stopping-work) and
+follow [Change settings without editing files](../getting-started/configuration.md#change-settings-without-editing-files).
 
 ## Adjust tmux
 
@@ -81,16 +72,14 @@ Orcan connects the project folder you selected during setup. Changes inside that
 folder are visible on your computer too. Keep project work there; do not rely on
 arbitrary files elsewhere inside the container surviving its removal.
 
-To review configured folder paths, run `orcan context show` in the host terminal.
-Orcan's default configuration and saved tool data live under `~/.config/orcan/`.
+Run `orcan context show` in your computer's terminal to see connected folders.
+For settings, logins and managed project locations, see [Configuration and
+data directories](../getting-started/configuration.md#configuration-and-data-directories).
 
 ## Cache space
 
-Orcan checks supported tool caches hourly and lets each tool remove stale data
-safely. This keeps useful downloads available for later work. It does not delete
-all cache every hour or promise a fixed disk size.
-See [Automatic cache maintenance](orcan-flow.md#automatic-cache-maintenance)
-for retention periods, status and how to disable it.
+Orcan periodically clears old tool downloads. See [Automatic cache
+maintenance](orcan-flow.md#automatic-cache-maintenance) for timing and settings.
 
 ## Get help
 

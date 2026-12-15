@@ -56,8 +56,9 @@ def test_init_scratch(tmp_path, existing, expected):
 
 
 class ConfigScaffoldTests(unittest.TestCase):
+    # The project path validator rejects /var, where Orcan can place TMPDIR.
     def test_workspace_metadata_is_rejected_before_config_is_written(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
             home = Path(tmp)
             project = home / "workspaces" / "dev"
             project.mkdir(parents=True)
@@ -83,7 +84,7 @@ class ConfigScaffoldTests(unittest.TestCase):
             self.assertFalse(config.exists())
 
     def test_sibling_worktrees_keep_repository_and_branch_labels(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
             root = Path(tmp)
             repo = root / "api"
             repo.mkdir()
@@ -139,7 +140,7 @@ class ConfigScaffoldTests(unittest.TestCase):
             )
 
     def test_existing_project_at_same_path_is_already_connected(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
             root = Path(tmp)
             project = root / "api"
             project.mkdir()
