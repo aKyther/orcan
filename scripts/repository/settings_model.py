@@ -219,7 +219,8 @@ class SettingsModel:
         actions=['orcan sync']
         build_changed = new.get('build') != old.get('build')
         if build_changed: actions.append('orcan build')
-        startup_changed = build_changed or any(
+        history_changed = new['tmux']['history_limit'] != old['tmux']['history_limit']
+        startup_changed = build_changed or history_changed or any(
             new.get(key) != old.get(key)
             for key in ('image', 'timezone', 'resources', 'workspaces', 'plugins', 'storage', *HOST_PATH_FIELDS)
         )

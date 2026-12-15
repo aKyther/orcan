@@ -45,7 +45,8 @@ changed in another terminal, reload the file before saving again.
 After saving, follow the commands shown by Settings. A change to installed
 tools needs a new image. A startup change may need you to finish active work
 and restart Orcan. Setting a value already in effect may only need
-`orcan sync`. Terminal layout changes apply to new sessions.
+`orcan sync`. Window layout applies to new sessions. Changes to how much terminal history
+you can scroll through take effect when Orcan recreates the container.
 
 ## Preview startup
 

@@ -131,12 +131,21 @@ def test_agent_choices_keep_build_guidance_in_help(tmp_path):
     assert not model.dirty
 
 
-def test_tmux_only_draft_does_not_prescribe_container_recreation(tmp_path):
+def test_new_window_defaults_apply_without_container_recreation(tmp_path):
     model = make_model(tmp_path)
-    model.set_tmux('history_limit', 30000)
+    model.set_tmux('initial_windows', 2)
     assert model.next_actions() == ['orcan sync']
     assert any('existing sessions' in note for note in model.application_notes())
-    assert any('restart is not prescribed' in note for note in model.application_notes())
+
+
+def test_history_limit_change_needs_startup_but_not_an_image_build(tmp_path):
+    model = make_model(tmp_path)
+    model.set_tmux('history_limit', 30000)
+    assert model.next_actions() == [
+        'orcan sync',
+        'orcan up --plan',
+        'orcan up (after active background jobs finish)',
+    ]
 
 
 def test_resource_change_plans_startup_but_not_an_image_build(tmp_path):

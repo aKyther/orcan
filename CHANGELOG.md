@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Show the startup step in Settings when the terminal scrollback limit changes.
 - Group `orcan help` by task and link each user to the first-session guide and command reference.
 - Make the generated workspace README show project folder locations and shared instructions.
 - Clarify in build help when changes to installed tools need a new image.
