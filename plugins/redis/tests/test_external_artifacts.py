@@ -21,7 +21,9 @@ def external(tmp_path, monkeypatch):
     return root
 
 
-def test_payloads_external_metadata_and_locks_local(repo, external, capsys):
+def test_external_payload_lifecycle_preserves_local_metadata_and_user_data(repo, external, capsys):
+    keep = external / "keep"
+    keep.write_text("user data")
     job = submit(repo)
     result = engine.run_job(job["id"])
     report = Path(result["report"])
@@ -41,38 +43,33 @@ def test_payloads_external_metadata_and_locks_local(repo, external, capsys):
     assert client.get("/api/jobs/" + job["id"] + "/report").status_code == 200
     assert client.get("/api/jobs/" + job["id"] + "/log").status_code == 200
 
-
-def test_retention_removes_external_payload_only_and_preserves_other_data(repo, external):
-    (external / "keep").write_text("user data")
-    job = submit(repo)
-    result = engine.run_job(job["id"])
-    report = Path(result["report"])
     with store.database() as db:
         db.execute("UPDATE jobs SET finished='2000-01-01' WHERE id=?", (job["id"],))
     assert retention.prune(dry_run=True) == 1
     assert report.exists()
     assert retention.prune() == 1
     assert not report.parent.parent.exists()
-    assert (external / "keep").read_text() == "user data"
+    assert keep.read_text() == "user data"
+    assert (settings.state_dir() / "jobs.sqlite").is_file()
     assert not (settings.state_dir() / "jobs" / job["id"]).exists()
 
 
-def test_missing_mount_pauses_without_creating_fallback(repo, tmp_path, monkeypatch):
-    missing = tmp_path / "missing"
-    monkeypatch.setenv("ORCAN_STORAGE_ROOT", str(missing))
-    monkeypatch.setenv("ORCAN_STORAGE_REQUIRE_MOUNT", "1")
-    job = submit(repo)
-    assert engine.run_job(job["id"]) is None
-    assert store.get(job["id"])["attempts"] == 0
-    assert not missing.exists()
-
-
-def test_unmounted_existing_directory_is_not_used(repo, external, monkeypatch):
+@pytest.mark.parametrize("exists", [False, True], ids=["missing", "unmounted"])
+def test_required_mount_blocks_job_without_starting_or_creating_fallback(repo, tmp_path, monkeypatch, exists):
+    target = tmp_path / "mount"
+    if exists:
+        target.mkdir()
+    monkeypatch.setenv("ORCAN_STORAGE_ROOT", str(target))
     monkeypatch.setenv("ORCAN_STORAGE_REQUIRE_MOUNT", "1")
     monkeypatch.setattr(Path, "is_mount", lambda self: False)
+
     job = submit(repo)
     assert engine.run_job(job["id"]) is None
-    assert not (external / "orcan").exists()
+    state = store.get(job["id"])
+    assert state["status"] == "queued"
+    assert state["attempts"] == 0
+    assert target.exists() is exists
+    assert not (target / "orcan").exists()
 
 
 def test_storage_write_failure_finishes_in_local_database(repo, external, monkeypatch):

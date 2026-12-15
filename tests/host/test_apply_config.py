@@ -1,18 +1,15 @@
-#!/usr/bin/env python3
 """Unit tests for apply-config helpers and a tempfile e2e apply."""
 
 from __future__ import annotations
 
-import pytest
-
-import contextlib
-import io
 import json
-import os
+import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+import pytest
 
 from ._scripts_loader import load_script
 
@@ -47,205 +44,52 @@ class NormalizeWorkspacesTests(unittest.TestCase):
         self.assertEqual(apply_config.primary_workspace([])["root"], "/home/developer")
 
 
-def _init_repo(path: Path) -> None:
-    import subprocess
-
-    env = dict(os.environ)
-    env["GIT_AUTHOR_NAME"] = env["GIT_COMMITTER_NAME"] = "t"
-    env["GIT_AUTHOR_EMAIL"] = env["GIT_COMMITTER_EMAIL"] = "t@example.com"
-    path.mkdir(parents=True, exist_ok=True)
-    subprocess.run(
-        ["git", "init", "--quiet", "-b", "main"],
-        cwd=path,
-        check=True,
-        capture_output=True,
-    )
-    subprocess.run(
-        ["git", "config", "user.email", "t@example.com"],
-        cwd=path,
-        check=True,
-        capture_output=True,
-    )
-    subprocess.run(
-        ["git", "config", "user.name", "t"], cwd=path, check=True, capture_output=True
-    )
-    (path / "f").write_text("x\n", encoding="utf-8")
-    subprocess.run(
-        ["git", "add", "f"], cwd=path, check=True, capture_output=True, env=env
-    )
-    subprocess.run(
-        ["git", "commit", "-m", "init"],
-        cwd=path,
-        check=True,
-        capture_output=True,
-        env=env,
-    )
+@pytest.mark.parametrize("state", ["plain", "checkout", "malformed"])
+def test_non_worktree_does_not_add_a_git_metadata_mount(tmp_path, state):
+    if state == "checkout":
+        (tmp_path / ".git").mkdir()
+    elif state == "malformed":
+        (tmp_path / ".git").write_text("not a real pointer\n")
+    assert apply_config.worktree_git_dir_paths({str(tmp_path)}) == set()
 
 
-def _add_worktree(main_repo: Path, worktree_path: Path, branch: str) -> None:
-    import subprocess
-
-    subprocess.run(
-        ["git", "worktree", "add", "-b", branch, str(worktree_path)],
-        cwd=main_repo,
-        check=True,
-        capture_output=True,
-    )
+def test_managed_root_env_lookup():
+    assert apply_config.managed_projects_root({}) is None
+    assert apply_config.managed_projects_root({"ORCAN_PROJECTS_ROOT": "/x/projects"}) == Path("/x/projects")
 
 
-class WorktreeGitDirPathsTests(unittest.TestCase):
-    """A git worktree's `.git` is a pointer file into its main checkout's
-    git dir — without that shared .git dir also mounted, git commands inside
-    the worktree fail with "not a git repository". worktree_git_dir_paths()
-    closes that gap by reading the pointer directly, for any worktree
-    regardless of how it was created — and mounts *only* `.git`, never the
-    main checkout's working-tree files, to keep worktree isolation intact."""
+def test_managed_root_omits_only_covered_project_binds(tmp_path):
+    managed = tmp_path / "managed"
+    project = managed / "managed-project"
+    external = tmp_path / "external"
+    project.mkdir(parents=True)
+    external.mkdir()
+    alias = tmp_path / "managed-alias"
+    alias.symlink_to(managed, target_is_directory=True)
+    projects = [{"projects": [{"path": str(path)} for path in (project, external)]}]
 
-    def setUp(self) -> None:
-        self._tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self._tmp.cleanup)
-        self.root = Path(self._tmp.name)
+    for root in (managed, alias):
+        compose = apply_config.write_compose_projects(projects, tmp_path, managed_root=root)
+        assert f"      - {project}:{project}" not in compose.splitlines()
+        assert f"      - {external}:{external}" in compose.splitlines()
 
-    def test_plain_repo_is_ignored(self) -> None:
-        repo = self.root / "plain-repo"
-        _init_repo(repo)
-        result = apply_config.worktree_git_dir_paths({str(repo)})
-        self.assertEqual(result, set())
-
-    def test_non_git_directory_is_ignored(self) -> None:
-        plain = self.root / "not-a-repo"
-        plain.mkdir()
-        result = apply_config.worktree_git_dir_paths({str(plain)})
-        self.assertEqual(result, set())
-
-    def test_real_worktree_resolves_to_main_repos_git_dir_only(self) -> None:
-        main_repo = self.root / "main-checkout"
-        _init_repo(main_repo)
-        worktree = self.root / "elsewhere" / "linked-worktree"
-        worktree.parent.mkdir(parents=True)
-        _add_worktree(main_repo, worktree, "feat-x")
-
-        result = apply_config.worktree_git_dir_paths({str(worktree)})
-        self.assertEqual(result, {str((main_repo / ".git").resolve())})
-        # Isolation: the main checkout root itself must never be the mount target.
-        self.assertNotIn(str(main_repo.resolve()), result)
-
-    def test_malformed_git_file_does_not_raise(self) -> None:
-        fake = self.root / "fake-worktree"
-        fake.mkdir()
-        (fake / ".git").write_text("not a real pointer\n", encoding="utf-8")
-        result = apply_config.worktree_git_dir_paths({str(fake)})
-        self.assertEqual(result, set())
+    legacy = apply_config.write_compose_projects(projects, tmp_path, managed_root=None)
+    assert f"      - {project}:{project}" in legacy.splitlines()
+    assert f"      - {external}:{external}" in legacy.splitlines()
 
 
-class ManagedRootTests(unittest.TestCase):
-    """A project path already under the managed root needs no bind entry of
-    its own — it's covered by the one stable base-compose mount — which is
-    what lets adding/removing such a project skip a container recreate."""
-
-    def setUp(self) -> None:
-        self._tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self._tmp.cleanup)
-        self.root = Path(self._tmp.name)
-
-    def _workspace(self, name: str, project_path: Path) -> dict:
-        return {
-            "name": name,
-            "root": f"/home/developer/workspaces/{name}",
-            "meta_path": str(self.root / "workspaces" / name),
-            "tmux_session": name,
-            "project_count": 1,
-            "projects": [
-                {
-                    "name": project_path.name,
-                    "path": str(project_path),
-                    "workspace_path": f"/home/developer/workspaces/{name}/{project_path.name}",
-                    "container_path": str(project_path),
-                }
-            ],
-        }
-
-    def test_managed_root_env_lookup(self) -> None:
-        self.assertIsNone(apply_config.managed_projects_root({}))
-        self.assertEqual(
-            apply_config.managed_projects_root({"ORCAN_PROJECTS_ROOT": "/x/projects"}),
-            Path("/x/projects"),
-        )
-
-    def test_project_under_managed_root_gets_no_bind_line(self) -> None:
-        managed = self.root / "managed" / "projects"
-        proj = managed / "demo"
-        proj.mkdir(parents=True)
-        ws = self._workspace("demo", proj)
-
-        text = apply_config.write_compose_projects(
-            [ws], self.root, managed_root=managed
-        )
-
-        self.assertNotIn(f"{proj}:{proj}", text)
-
-    def test_project_outside_managed_root_still_gets_bind_line(self) -> None:
-        managed = self.root / "managed" / "projects"
-        external = self.root / "external" / "demo"
-        external.mkdir(parents=True)
-        ws = self._workspace("demo", external)
-
-        text = apply_config.write_compose_projects(
-            [ws], self.root, managed_root=managed
-        )
-
-        self.assertIn(f"{external}:{external}", text)
-
-    def test_project_under_symlinked_managed_root_gets_no_bind_line(self) -> None:
-        # A project path is typically already fully resolved by the time it
-        # lands in config, while ORCAN_PROJECTS_ROOT (managed_root here)
-        # comes straight from the environment as the user set it — e.g. a
-        # symlinked $HOME means it's *not* resolved. _is_under() must still
-        # recognize the project as managed instead of comparing one resolved
-        # path against one unresolved one and missing the match.
-        real_root = self.root / "real"
-        real_root.mkdir()
-        managed = real_root / "managed" / "projects"
-        proj = managed / "demo"
-        proj.mkdir(parents=True)
-        link = self.root / "link"
-        link.symlink_to(real_root)
-        managed_via_symlink = link / "managed" / "projects"
-        ws = self._workspace("demo", proj)
-
-        text = apply_config.write_compose_projects(
-            [ws], self.root, managed_root=managed_via_symlink
-        )
-
-        self.assertNotIn(f"{proj}:{proj}", text)
-
-    def test_no_managed_root_keeps_legacy_per_project_binds(self) -> None:
-        proj = self.root / "anywhere" / "demo"
-        proj.mkdir(parents=True)
-        ws = self._workspace("demo", proj)
-
-        text = apply_config.write_compose_projects([ws], self.root, managed_root=None)
-
-        self.assertIn(f"{proj}:{proj}", text)
-
-    def test_rejects_project_path_under_workspace_meta(self) -> None:
-        meta_proj = self.root / "workspaces" / "demo" / "app"
-        meta_proj.mkdir(parents=True)
-        cfg = {
-            "workspaces": [
-                {
-                    "name": "demo",
-                    "projects": [{"name": "app", "path": str(meta_proj.resolve())}],
-                }
-            ],
-        }
-        with self.assertRaises(SystemExit):
-            apply_config.build_from_config(cfg, self.root)
+def test_rejects_project_path_under_workspace_meta(tmp_path, capsys):
+    project = tmp_path / "workspaces/demo/app"
+    project.mkdir(parents=True)
+    config = {"workspaces": [{"name": "demo", "projects": [{"name": "app", "path": str(project)}]}]}
+    with pytest.raises(SystemExit):
+        apply_config.build_from_config(config, tmp_path)
+    assert "must not live under workspace meta" in capsys.readouterr().err
 
 
 class ApplyConfigE2ETests(unittest.TestCase):
     def test_apply_writes_runtime_artifacts(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
             root = Path(tmp)
             proj = root / "proj"
             proj.mkdir()
@@ -332,7 +176,7 @@ class ApplyConfigE2ETests(unittest.TestCase):
             self.assertEqual(values["TTYD_RENDERER"], "canvas")
 
     def test_rejects_unknown_ttyd_renderer(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
             root = Path(tmp)
             project = root / "project"
             project.mkdir()
@@ -348,56 +192,43 @@ class ApplyConfigE2ETests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 apply_config.build_from_config(cfg, root)
 
-    def test_worktree_project_also_mounts_main_repos_git_dir_only(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            main_repo = root / "main-checkout"
-            _init_repo(main_repo)
-            worktree_path = root / "elsewhere" / "linked-worktree"
-            worktree_path.parent.mkdir(parents=True)
-            _add_worktree(main_repo, worktree_path, "feat-x")
+def test_apply_mounts_linked_checkout_and_only_main_repository_metadata(
+    tmp_path, committed_git_repo_factory, monkeypatch
+):
+    root = tmp_path
+    main_repo = committed_git_repo_factory(root / "main-checkout")
+    worktree_path = root / "elsewhere" / "linked-worktree"
+    worktree_path.parent.mkdir()
+    subprocess.run(
+        ["git", "-C", str(main_repo), "worktree", "add", "--detach", str(worktree_path)],
+        check=True,
+        capture_output=True,
+    )
 
-            (root / ".env.example").write_text(
-                "USER_UID=1000\nUSER_GID=1000\n", encoding="utf-8"
-            )
-            cfg = {
-                "workspaces": [
-                    {
-                        "name": "demo",
-                        "projects": [{"name": "app", "path": str(worktree_path)}],
-                    }
-                ]
+    (root / ".env.example").write_text(
+        "USER_UID=1000\nUSER_GID=1000\n", encoding="utf-8"
+    )
+    cfg = {
+        "workspaces": [
+            {
+                "name": "demo",
+                "projects": [{"name": "app", "path": str(worktree_path)}],
             }
-            (root / "orcan.config.json").write_text(
-                json.dumps(cfg, indent=2) + "\n", encoding="utf-8"
-            )
+        ]
+    }
+    (root / "orcan.config.json").write_text(
+        json.dumps(cfg, indent=2) + "\n", encoding="utf-8"
+    )
 
-            old_argv = sys.argv
-            try:
-                sys.argv = [
-                    "apply-config.py",
-                    "--root",
-                    str(root),
-                    "--config",
-                    str(root / "orcan.config.json"),
-                ]
-                apply_config.main()
-            finally:
-                sys.argv = old_argv
+    monkeypatch.setattr(
+        sys, "argv",
+        ["apply-config.py", "--root", str(root), "--config", str(root / "orcan.config.json")],
+    )
+    apply_config.main()
 
-            compose_text = (
-                root / "mounts" / "compose-projects.generated.yml"
-            ).read_text(encoding="utf-8")
-            self.assertIn(str(worktree_path.resolve()), compose_text)
-            self.assertIn(str((main_repo / ".git").resolve()), compose_text)
-            # Isolation: never a bare mount of the main checkout's own root
-            # (only its .git dir — a substring check on the root alone would
-            # false-positive against the .git line above, so check the exact
-            # "path:path" mapping line the main checkout root would produce).
-            self.assertNotIn(
-                f"{main_repo.resolve()}:{main_repo.resolve()}", compose_text
-            )
-
-
-if __name__ == "__main__":
-    unittest.main()
+    compose = (root / "mounts/compose-projects.generated.yml").read_text()
+    git_dir = (main_repo / ".git").resolve()
+    binds = {line.strip() for line in compose.splitlines() if line.strip().startswith("- ")}
+    assert f"- {worktree_path}:{worktree_path}" in binds
+    assert f"- {git_dir}:{git_dir}" in binds
+    assert f"- {main_repo}:{main_repo}" not in binds
