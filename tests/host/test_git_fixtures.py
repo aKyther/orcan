@@ -1,37 +1,44 @@
-"""Mutable fixture isolation is required even when initialization is shared."""
+"""Git fixtures give every consumer a private repository and checkout."""
+
+import subprocess
 
 import pytest
 
 pytestmark = pytest.mark.integration
 
 
-def test_git_repository_copies_do_not_share_config_or_files(
-    tmp_path, git_repo_factory, git_template
+def git(repo, *args, check=True):
+    return subprocess.run(
+        ["git", "-C", str(repo), *args],
+        capture_output=True,
+        text=True,
+        check=check,
+    )
+
+
+@pytest.mark.parametrize(
+    "factory_name, template_name, committed",
+    [
+        ("git_repo_factory", "git_template", False),
+        ("committed_git_repo_factory", "committed_git_template", True),
+    ],
+    ids=["empty", "committed"],
+)
+def test_mutating_one_checkout_leaves_sibling_and_template_unchanged(
+    tmp_path, request, factory_name, template_name, committed
 ):
-    first = git_repo_factory(tmp_path / "first")
-    second = git_repo_factory(tmp_path / "second")
-    original = (second / ".git/config").read_bytes()
-    (first / ".git/config").write_text("changed config")
+    create = request.getfixturevalue(factory_name)
+    template = request.getfixturevalue(template_name)
+    first, second = [create(tmp_path / name) for name in ("first", "second")]
+
+    git(first, "config", "--local", "orcan-test.fixture", "private")
     (first / "private.txt").write_text("only first")
-    assert (second / ".git/config").read_bytes() == original
-    assert (git_template / ".git/config").read_bytes() == original
-    assert not (second / "private.txt").exists()
-    assert not (git_template / "private.txt").exists()
+    if committed:
+        git(first, "branch", "private")
 
-
-def test_committed_copies_share_no_mutable_branches(
-    tmp_path, committed_git_repo_factory, committed_git_template
-):
-    import subprocess
-
-    first = committed_git_repo_factory(tmp_path / "first")
-    second = committed_git_repo_factory(tmp_path / "second")
-    subprocess.run(["git", "-C", str(first), "branch", "private"], check=True)
-    for path in (second, committed_git_template):
-        result = subprocess.run(
-            ["git", "-C", str(path), "branch", "--list", "private"],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        assert result.stdout == ""
+    assert git(first, "config", "--local", "--get", "orcan-test.fixture").stdout.strip() == "private"
+    for other in (second, template):
+        assert git(other, "config", "--local", "--get", "orcan-test.fixture", check=False).returncode == 1
+        assert not (other / "private.txt").exists()
+        if committed:
+            assert git(other, "branch", "--list", "private").stdout == ""

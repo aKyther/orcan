@@ -1,5 +1,3 @@
-import pytest
-
 import json
 import os
 import subprocess
@@ -7,6 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import pytest
 
 pytestmark = pytest.mark.integration
 
@@ -54,7 +53,8 @@ exit 0
         self, *args: str, **overrides: str
     ) -> subprocess.CompletedProcess[str]:
         with tempfile.TemporaryDirectory() as tmp:
-            env = {**os.environ, "ORCAN_PREVIEW_ROOT": tmp, **overrides}
+            env = {key: value for key, value in os.environ.items() if not key.startswith("ORCAN_PREVIEW_")}
+            env.update({"ORCAN_PREVIEW_ROOT": tmp, **overrides})
             return subprocess.run(
                 [str(PREVIEW), *args],
                 cwd=ROOT,
@@ -65,37 +65,32 @@ exit 0
                 timeout=10,
             )
 
-    def test_check_generates_an_isolated_preview_profile(self) -> None:
-        result = self.run_preview("check")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("developer UX isolation check OK", result.stdout)
-
     def test_refuses_production_identifiers(self) -> None:
         cases = (
-            {"ORCAN_PREVIEW_PROJECT": "orcan"},
-            {"ORCAN_PREVIEW_INSTANCE": "1"},
-            {"ORCAN_PREVIEW_IMAGE": "orcan:latest"},
-            {"ORCAN_PREVIEW_PORT": "7681"},
+            ({"ORCAN_PREVIEW_PROJECT": "orcan"}, "preview Compose project must not be 'orcan'"),
+            ({"ORCAN_PREVIEW_INSTANCE": "1"}, "preview instance must not use orcan-1"),
+            ({"ORCAN_PREVIEW_IMAGE": "orcan:latest"}, "preview image must not use orcan:latest"),
+            ({"ORCAN_PREVIEW_PORT": "7681"}, "preview must not use the default ttyd port 7681"),
         )
-        for overrides in cases:
+        for overrides, diagnostic in cases:
             with self.subTest(overrides=overrides):
                 result = self.run_preview("check", **overrides)
                 self.assertNotEqual(result.returncode, 0)
+                self.assertIn(diagnostic, result.stderr)
 
     def test_url_uses_the_configured_port(self) -> None:
         result = self.run_preview("url", ORCAN_PREVIEW_PORT="19001")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "http://127.0.0.1:19001")
 
-    def test_default_bind_is_loopback_only(self) -> None:
+    def test_check_generates_an_isolated_loopback_profile(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             result = self.run_preview("check", ORCAN_PREVIEW_ROOT=tmp)
             self.assertEqual(result.returncode, 0, result.stderr)
-            config = Path(tmp) / "home" / "orcan.config.json"
-            self.assertEqual(
-                json.loads(config.read_text(encoding="utf-8"))["ttyd"]["bind"],
-                "127.0.0.1",
-            )
+            self.assertIn("developer UX isolation check OK", result.stdout)
+            config = json.loads((Path(tmp) / "home/orcan.config.json").read_text())
+            self.assertEqual(config["ttyd"]["bind"], "127.0.0.1")
+            self.assertEqual(config["image"], "orcan:dev-ux")
 
     def test_saved_lan_bind_is_not_reused(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -232,39 +227,23 @@ exit 0
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("refusing to touch", result.stderr)
 
-    def test_fixture_scenarios_are_validated_and_persisted(self) -> None:
-        for scenario in ("empty", "busy", "long-names"):
-            with self.subTest(scenario=scenario):
-                result = self.run_preview("check", ORCAN_PREVIEW_SCENARIO=scenario)
-                self.assertEqual(result.returncode, 0, result.stderr)
+    def test_unknown_fixture_scenarios_are_rejected(self) -> None:
         for scenario in ("errors", "production"):
             with self.subTest(scenario=scenario):
                 result = self.run_preview("check", ORCAN_PREVIEW_SCENARIO=scenario)
                 self.assertNotEqual(result.returncode, 0)
+                self.assertIn(f"invalid preview scenario: {scenario}", result.stderr)
 
     def test_scenario_changes_the_generated_fixture(self) -> None:
-        import json
-
         configs: dict[str, dict] = {}
         for scenario in ("empty", "busy", "long-names"):
             with tempfile.TemporaryDirectory() as tmp:
-                env = {
-                    **os.environ,
-                    "ORCAN_PREVIEW_ROOT": tmp,
-                    "ORCAN_PREVIEW_SCENARIO": scenario,
-                }
-                result = subprocess.run(
-                    [str(PREVIEW), "check"],
-                    cwd=ROOT,
-                    env=env,
-                    check=False,
-                    text=True,
-                    capture_output=True,
-                    timeout=10,
+                result = self.run_preview(
+                    "check", ORCAN_PREVIEW_ROOT=tmp, ORCAN_PREVIEW_SCENARIO=scenario,
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
-                cfg = Path(tmp) / "home" / "orcan.config.json"
-                configs[scenario] = json.loads(cfg.read_text(encoding="utf-8"))
+                cfg = Path(tmp) / "home/orcan.config.json"
+                configs[scenario] = json.loads(cfg.read_text())
 
         rendered = {json.dumps(c, sort_keys=True) for c in configs.values()}
         self.assertEqual(
