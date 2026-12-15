@@ -1,9 +1,6 @@
-#!/usr/bin/env python3
 """Tests for context_tui scan + non-interactive apply."""
 
 from __future__ import annotations
-
-import pytest
 
 import json
 import os
@@ -11,6 +8,8 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
+
+import pytest
 
 from ._scripts_loader import load_script
 
@@ -24,80 +23,37 @@ class GitRepoTests(unittest.TestCase):
 
 
 @pytest.mark.integration
-class ScanReposTests(GitRepoTests):
-    def test_finds_child_repos_not_parent_when_many(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            self.git_init(root / "api")
-            self.git_init(root / "web")
-            found = _mod.scan_repos(root)
-            names = sorted(p.name for p in found)
-            self.assertEqual(names, ["api", "web"])
+def test_scan_classifies_checkout_and_plain_folders_at_requested_depth(
+    tmp_path, tracked_git_repo_factory
+):
+    checkout = tracked_git_repo_factory(tmp_path / "api")
+    group = tmp_path / "group"
+    nested = tracked_git_repo_factory(group / "service")
+    notes = group / "notes"
+    notes.mkdir()
 
-    def test_nested_depth_two(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            group = root / "group"
-            self.git_init(group / "svc")
-            found = _mod.scan_repos(root, max_depth=2)
-            self.assertTrue(any(p.name == "svc" for p in found))
+    assert dict(_mod.scan_dirs(tmp_path)) == {checkout: True, group: False}
+    assert dict(_mod.scan_dirs(tmp_path, max_depth=2)) == {
+        checkout: True, group: False, nested: True, notes: False,
+    }
+    assert set(_mod.scan_repos(tmp_path, max_depth=2)) == {checkout, nested}
 
 
 @pytest.mark.integration
-class WorktreeIsDirtyTests(GitRepoTests):
-    def test_clean_repo_is_not_dirty(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo = Path(tmp)
-            self.git_init(repo)
-            self.assertFalse(_mod.worktree_is_dirty(repo))
+def test_dirty_check_detects_tracked_and_untracked_changes(tmp_path, tracked_git_repo_factory):
+    checkout = tracked_git_repo_factory(tmp_path / "checkout")
+    tracked = checkout / "README"
+    original = tracked.read_bytes()
 
-    def test_modified_file_is_dirty(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo = Path(tmp)
-            self.git_init(repo)
-            (repo / "README").write_text("changed\n", encoding="utf-8")
-            self.assertTrue(_mod.worktree_is_dirty(repo))
+    assert not _mod.worktree_is_dirty(tmp_path / "missing")
+    assert not _mod.worktree_is_dirty(checkout)
+    tracked.write_text("changed")
+    assert _mod.worktree_is_dirty(checkout)
 
-    def test_untracked_file_is_dirty(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            repo = Path(tmp)
-            self.git_init(repo)
-            (repo / "new.txt").write_text("x\n", encoding="utf-8")
-            self.assertTrue(_mod.worktree_is_dirty(repo))
-
-    def test_missing_dir_is_not_dirty(self) -> None:
-        self.assertFalse(_mod.worktree_is_dirty(Path("/no/such/directory")))
-
-
-@pytest.mark.integration
-class ScanDirsTests(GitRepoTests):
-    def test_includes_plain_dirs_tagged_as_non_git(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            self.git_init(root / "api")
-            (root / "notes").mkdir()
-            found = {p.name: is_git for p, is_git in _mod.scan_dirs(root)}
-            self.assertEqual(found, {"api": True, "notes": False})
-
-    def test_plain_child_still_recursed_into_for_grandchildren(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            group = root / "group"
-            self.git_init(group / "svc")
-            (group / "docs").mkdir()
-            found = {p.name: is_git for p, is_git in _mod.scan_dirs(root, max_depth=2)}
-            self.assertEqual(found.get("group"), False)
-            self.assertEqual(found.get("svc"), True)
-            self.assertEqual(found.get("docs"), False)
-
-    def test_default_depth_is_children_only(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            group = root / "group"
-            self.git_init(group / "svc")
-            found = {p.name for p, _ in _mod.scan_dirs(root)}
-            self.assertEqual(found, {"group"})
-            self.assertNotIn("svc", found)
+    tracked.write_bytes(original)
+    assert not _mod.worktree_is_dirty(checkout)
+    (checkout / "new.txt").write_text("untracked")
+    assert _mod.worktree_is_dirty(checkout)
 
 
 class WorkspaceMembershipTests(unittest.TestCase):
@@ -197,85 +153,26 @@ class ListSubdirsTests(unittest.TestCase):
         self.assertEqual(found, [])
 
 
-class UpdateParentHistoryTests(unittest.TestCase):
-    def test_pushes_new_parent_to_front_with_timestamp(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            a = root / "a"
-            b = root / "b"
-            a.mkdir()
-            b.mkdir()
-            hist = _mod.update_parent_history(
-                [{"path": str(b), "ts": 100.0}], a, now=200.0
-            )
-            self.assertEqual([h["path"] for h in hist], [str(a), str(b)])
-            self.assertEqual(hist[0]["ts"], 200.0)
+def test_parent_history_moves_reselected_paths_and_prunes_old_entries(tmp_path):
+    newest, fresh, stale, overflow = [
+        tmp_path / name for name in ("newest", "fresh", "stale", "overflow")
+    ]
+    for directory in (newest, fresh, stale, overflow):
+        directory.mkdir()
 
-    def test_moves_existing_entry_to_front_without_duplicating(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            a = root / "a"
-            b = root / "b"
-            a.mkdir()
-            b.mkdir()
-            hist = _mod.update_parent_history(
-                [{"path": str(a), "ts": 100.0}, {"path": str(b), "ts": 90.0}],
-                b,
-                now=200.0,
-            )
-            self.assertEqual([h["path"] for h in hist], [str(b), str(a)])
-
-    def test_drops_entries_that_no_longer_exist(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            a = root / "a"
-            a.mkdir()
-            hist = _mod.update_parent_history(
-                [{"path": str(root / "gone"), "ts": 100.0}], a, now=200.0
-            )
-            self.assertEqual([h["path"] for h in hist], [str(a)])
-
-    def test_drops_entries_past_ttl(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            a = root / "a"
-            b = root / "b"
-            a.mkdir()
-            b.mkdir()
-            now = 10 * 86400.0
-            stale_ts = now - 4 * 86400  # older than 3-day TTL
-            fresh_ts = now - 1 * 86400
-            hist = _mod.update_parent_history(
-                [{"path": str(b), "ts": stale_ts}],
-                a,
-                now=now,
-                ttl_days=3.0,
-            )
-            self.assertEqual([h["path"] for h in hist], [str(a)])
-
-            hist2 = _mod.update_parent_history(
-                [{"path": str(b), "ts": fresh_ts}],
-                a,
-                now=now,
-                ttl_days=3.0,
-            )
-            self.assertEqual([h["path"] for h in hist2], [str(a), str(b)])
-
-    def test_respects_limit(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            dirs = []
-            for i in range(5):
-                d = root / f"d{i}"
-                d.mkdir()
-                dirs.append(d)
-            hist = [{"path": str(d), "ts": 100.0} for d in dirs[:4]]
-            newest = root / "newest"
-            newest.mkdir()
-            result = _mod.update_parent_history(hist, newest, limit=3, now=200.0)
-            self.assertEqual(len(result), 3)
-            self.assertEqual(result[0]["path"], str(newest))
-
+    now = 10 * 86400
+    existing = [
+        {"path": str(fresh), "ts": now - 86400},
+        {"path": str(stale), "ts": now - 4 * 86400},
+        {"path": str(tmp_path / "missing"), "ts": now - 86400},
+        {"path": str(overflow), "ts": now - 2 * 86400},
+    ]
+    history = _mod.update_parent_history(existing, newest, now=now, ttl_days=3)
+    assert history == [{"path": str(newest), "ts": now}, existing[0], existing[3]]
+    assert _mod.update_parent_history(history, fresh, now=now + 1, limit=2) == [
+        {"path": str(fresh), "ts": now + 1},
+        history[0],
+    ]
 
 class ExistingProjectNamesTests(unittest.TestCase):
     def test_missing_config_is_empty(self) -> None:
