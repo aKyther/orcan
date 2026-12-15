@@ -30,6 +30,7 @@ def test_full_role_precedes_one_numeric_suffix_and_rejects_other_names():
     assert tab_roles.role_id("reviewer-2", custom) == "reviewer-2"
     assert tab_roles.role_id("reviewer-2-9", custom) == "reviewer-2"
     assert tab_roles.role_id("coder-12", custom) == "coder"
+    assert tab_roles.role_id("assistant-1", custom) == "assistant"
     assert tab_roles.role_id("senior-coder-12", custom) is None
     assert tab_roles.role_id("coder-2", custom) == "coder-2"
     assert tab_roles.role_id("platform-1", custom) == "platform"
@@ -57,6 +58,9 @@ def test_profile_loader_does_not_follow_links_or_publish_invalid_content(tmp_pat
         tab_roles.custom_profiles(tmp_path / "link")
     builtin = tab_roles.load_profile("coder", {})
     assert "compatibility" in builtin
+    assert tab_roles.load_profile("assistant", {}).startswith(
+        "# Role: Principal Engineering Assistant & Prompt Architect\n"
+    )
     with pytest.raises(ValueError, match="unknown role"):
         tab_roles.load_profile("senior-coder", {})
     assert tab_roles.load_profile("senior-coder", {"senior-coder": "Custom role"}) == "Custom role"
@@ -251,7 +255,8 @@ def test_interactive_aliases_and_role_hooks_in_private_tmux(tmp_path):
             tmux("new-session", "-d", "-s", "later", "-n", "coder")
             later = tmux("display-message", "-p", "-t", "later:0", "#{window_id}")
             wait_for(lambda: role(later), "coder")
-            tmux("new-window", "-d", "-n", "reviewer-2", "-c", str(tmp_path), "bash --noprofile --norc -i")
+            tmux("new-window", "-d", "-t", "roles:1", "-n", "reviewer-2",
+                 "-c", str(tmp_path), "bash --noprofile --norc -i")
             new = tmux("display-message", "-p", "-t", "roles:1", "#{window_id}")
             wait_for(lambda: role(new), "reviewer-2")
 
@@ -303,6 +308,8 @@ def test_interactive_aliases_and_role_hooks_in_private_tmux(tmp_path):
             for name in ("coder-2", "reviewer-2", "scratch", "coder-2"):
                 tmux("rename-window", "-t", new, name)
             wait_for(lambda: role(new), "coder")
+            tmux("rename-window", "-t", new, "assistant-1")
+            wait_for(lambda: role(new), "assistant")
             tmux("rename-window", "-t", new, "senior-coder-2")
             wait_for(lambda: role(new), "")
             tmux("rename-window", "-t", new, "coder-2")

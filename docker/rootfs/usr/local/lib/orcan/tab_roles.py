@@ -10,7 +10,7 @@ import subprocess
 from contextlib import contextmanager
 from pathlib import Path
 
-BUILTINS = ("coder", "reviewer")
+BUILTINS = ("coder", "reviewer", "assistant")
 UNASSIGNED = "scratch"
 BUILTIN_ROOT = Path(__file__).resolve().parents[4] / "opt/orcan/roles"
 ROLE_ID = re.compile(r"[a-z][a-z0-9-]{0,63}")

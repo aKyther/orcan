@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Add an `assistant` tmux tab role for technical conversation, code analysis, and prompt design.
 - Load tab roles with `codex --yolo` and support `claude --dangerous` as a shorthand for `--dangerously-skip-permissions` in fresh interactive tmux sessions.
 - Assign tmux tab roles by window name and load their Markdown profiles when starting Claude Code or Codex interactively.
 - Apply `orcan sync` ownership flags for one run alongside existing saved exclusions. The default `$ORCAN_PROJECTS_ROOT` entry skips managed projects when they are a strict subdirectory of the Orcan data root.
