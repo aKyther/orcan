@@ -9,6 +9,7 @@ import pytest
 pytestmark = pytest.mark.integration
 
 ROOT = Path(__file__).resolve().parents[2]
+STALE_REFERENCE = (Path("scripts") / "init-project.sh").as_posix()
 
 
 @pytest.fixture
@@ -30,9 +31,8 @@ def scan(repository):
 
 
 def test_scan_checks_tracked_and_new_sources(repository):
-    stale = "/".join(["scripts", "init-project.sh"])
     path = repository / "source.txt"
-    path.write_text(stale)
+    path.write_text(STALE_REFERENCE)
     assert scan(repository).returncode == 1
     subprocess.run(["git", "add", "source.txt"], cwd=repository, check=True)
     assert scan(repository).returncode == 1
@@ -41,7 +41,6 @@ def test_scan_checks_tracked_and_new_sources(repository):
 
 
 def test_scan_excludes_even_tracked_build_output_and_secrets(repository):
-    stale = "/".join(["scripts", "init-project.sh"])
     for name in [
         "studio/target/build.txt",
         "node_modules/dependency.txt",
@@ -56,7 +55,7 @@ def test_scan_excludes_even_tracked_build_output_and_secrets(repository):
     ]:
         path = repository / name
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(stale)
+        path.write_text(STALE_REFERENCE)
         subprocess.run(["git", "add", name], cwd=repository, check=True)
     assert scan(repository).returncode == 0
 
@@ -115,22 +114,25 @@ def test_runner_forwards_module_filters_and_selection(runner_environment, mode):
         assert "-m\npytest\n-q\ntests/host" in result.stdout
 
 
-def test_coverage_runs_pytest_once_then_reports(runner_environment):
-    result = run_runner({**runner_environment, "ORCAN_TEST_MODE": "all"}, "--coverage")
+@pytest.mark.parametrize(
+    "subprocess_coverage, message",
+    [
+        ("0", "Coverage: test process only"),
+        ("1", "compatible source-file subprocesses"),
+    ],
+    ids=["process", "subprocesses"],
+)
+def test_coverage_runs_pytest_once_then_reports(runner_environment, subprocess_coverage, message):
+    result = run_runner(
+        {**runner_environment, "ORCAN_SUBPROCESS_COVERAGE": subprocess_coverage},
+        "--coverage",
+    )
     assert result.stdout.count("pytest\n-q") == 1
     assert "coverage\nrun\n-m\npytest" in result.stdout
     assert "coverage\nerase" in result.stdout
     assert "coverage\ncombine" in result.stdout
     assert "coverage\nreport\n--show-missing" in result.stdout
-    assert "Coverage: test process only" in result.stdout
-
-
-def test_extended_coverage_is_an_explicit_diagnostic_mode(runner_environment):
-    result = run_runner(
-        {**runner_environment, "ORCAN_SUBPROCESS_COVERAGE": "1"}, "--coverage"
-    )
-    assert "compatible source-file subprocesses" in result.stdout
-    assert result.stdout.count("pytest\n-q") == 1
+    assert message in result.stdout
 
 
 def test_runner_rejects_unknown_selection(runner_environment):
