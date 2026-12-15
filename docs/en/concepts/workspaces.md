@@ -4,17 +4,9 @@ description: Deep dive on Orcan workspaces — why they exist, layout, and how t
 
 # Workspaces
 
-## Problem
-
-A single repository is rarely the whole job. Without a name for “these checkouts belong together”, every person rebuilds the set ad hoc — and agents only see whatever directory they were started in.
-
-## Why workspaces exist
-
-A **workspace** is Orcan’s unit of **context**: one name, one session, one shared starter pack for agents, and one or more **projects** (repo paths).
-
-It is more important than a single project when you use coding agents, because the agent needs the **bundle**.
-
-Read [Core Ideas](../ideas/core-ideas.md) first if these terms are new.
+A **workspace** groups related project folders. This page shows how to find
+those folders inside Orcan and when to make a separate Git working copy.
+See [Core Ideas](../ideas/core-ideas.md) for the basic terms.
 
 ## How it works
 
@@ -36,36 +28,18 @@ Each project is a symlink for navigation **and** a path-parity bind mount for Do
   frontend → symlink to /absolute/path/to/frontend
 ```
 
-## Config mapping
+## Configuration
 
-```json
-{
-  "name": "myapp",
-  "projects": [
-    { "name": "backend", "path": "/absolute/path/to/backend" }
-  ]
-}
-```
-
-- `name` → session + workspace directory  
-- `projects[].name` → symlink name  
-- `projects[].path` → absolute host/container path  
-
-## Primary workspace
-
-The first enabled workspace drives `WORKSPACE_ROOT` / `CONTAINER_PROJECT_DIR` in the launch process environment (entrypoint start directory).
-
-## Trade-offs
-
-- **Gain:** one named context you can recreate.  
-- **Cost:** you must keep absolute paths accurate and run `orcan sync` after config edits.  
-- **Choice:** Orcan does not rewrite every git checkout on start; seed projects explicitly when you want that.
+See [Configuration](../getting-started/configuration.md) for the saved
+project paths and how to change them. Orcan uses the first enabled workspace in
+the launch environment to set `WORKSPACE_ROOT` and `CONTAINER_PROJECT_DIR`.
 
 ## Git worktrees
 
-A **git worktree** is another checkout of the same repository (separate path, usually another branch). Most of the time you just mount a normal clone path into a workspace and work on whatever branch is checked out.
-
-The project picker defaults to a separate worktree for Git projects. Choose **Mount as-is** to use an existing checkout. Orcan creates those under `$ORCAN_PROJECTS_ROOT/.worktrees/<workspace>/<project>/` (default `~/.orcan/sandbox/.worktrees/...`) and records them in `registry.json`. Because that path sits under the stable projects-root bind, adding a worktree does **not** require recreating the container.
+A **Git worktree** is a separate working copy in another folder. Choose
+**Worktree** to work on a branch in its own folder, or **Mount as-is** to work
+in the folder you selected. The first-run prompts offer a worktree by default
+for a Git project. Orcan creates those under `$ORCAN_PROJECTS_ROOT/.worktrees/<workspace>/<project>/` (default `~/.orcan/sandbox/.worktrees/...`) and records them in `registry.json`. Because that path sits under the stable projects-root bind, adding a worktree does **not** require recreating the container.
 
 ```bash
 orcan init   # mount paths; optionally create/pick a worktree per project
