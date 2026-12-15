@@ -116,9 +116,9 @@ Do not use **Workspace**, **Context**, **Project**, **path parity**, **context p
 
 ## Makefile reference
 
-- Document every Make target that has a `##` help string.
-- When adding a target, update `docs/en/reference/makefile.md`.
-- Keep a two-sentence “when you need this page” intro on Reference pages.
+- Give maintainer targets a `##` help string so they appear in `make help`.
+- Use the Makefile reference to explain target groups and link to their
+  procedures. Keep the full list and short descriptions in `make help`.
 
 ## Social / community links
 

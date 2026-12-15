@@ -33,9 +33,7 @@ deprecate-user:
 
 help: ## Show maintainer targets (+ CLI pointer)
 	@printf 'Orcan — maintainer Makefile\n\n'
-	@printf 'End users: install the CLI, then use orcan (not make):\n'
-	@printf '  curl -fsSL https://raw.githubusercontent.com/aKyther/orcan/main/install.sh | bash\n'
-	@printf '  orcan init /absolute/path/to/repo && orcan build && orcan up\n\n'
+	@printf 'Using Orcan? Start at https://akyther.github.io/orcan/latest/getting-started/installation/\n\n'
 	@printf 'Maintainer targets:\n'
 	@awk 'BEGIN {FS = ":.*##"} \
 		/^[a-zA-Z0-9_-]+:.*?##/ { printf "  %-22s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -182,19 +180,19 @@ docs-check: docs-venv docs-llms ## Strict docs build + product-name check
 docs-mike-latest: docs-venv ## Deploy mike alias "latest" (rolling tip of main)
 	@./scripts/repository/docs-mike.sh latest
 
-docs-mike-release: docs-venv ## Deploy mike version from pyproject (called by `make release`)
+docs-mike-release: docs-venv ## Deploy the current version of the docs with mike
 	@./scripts/repository/docs-mike.sh release "$$(./scripts/repository/release.sh print | tr -d '[:space:]')"
 
 docs-mike-delete: docs-venv ## Delete pinned docs (VERSION=X.Y.Z; removes aliases too)
 	@./scripts/repository/docs-mike.sh delete "$(VERSION)"
 
-docs-publish: ## Trigger CI docs deploy
+docs-publish: ## Run CI checks manually
 	@if ! command -v gh >/dev/null 2>&1; then \
 		printf 'gh CLI required, or run: make docs-mike-latest / docs-mike-release\n' >&2; \
 		exit 1; \
 	fi
 	@gh workflow run ci.yml
-	@printf 'Triggered CI (checks + docs "latest" deploy on main).\n'
+	@printf 'Triggered CI checks. The workflow publishes latest on documentation pushes to main.\n'
 
 docs-deploy: docs-publish ## Alias for docs-publish
 
