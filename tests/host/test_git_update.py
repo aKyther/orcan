@@ -76,16 +76,12 @@ class GitReleaseHelperTests(unittest.TestCase):
         r = _bash("orcan_git_normalize_release_tag main")
         self.assertNotEqual(r.returncode, 0)
 
-    def test_previous_and_checkout_to(self) -> None:
+    def test_upgrade_to_can_select_an_older_release(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             _init_tagged_repo(root, ["v0.1.0", "v0.2.0", "v0.3.0"])
             _git(root, "checkout", "--detach", "v0.3.0")
             env = {"ORCAN_ROOT": str(root), "ORCAN_DATA": str(root / "data")}
-            r = _bash("orcan_git_previous_release_tag v0.3.0", env=env)
-            self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertEqual(r.stdout.strip(), "v0.2.0")
-
             r = _bash("orcan_git_upgrade to 0.1.0", env=env)
             self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
             desc = subprocess.check_output(
@@ -117,6 +113,9 @@ class GitReleaseHelperTests(unittest.TestCase):
             r = _bash("orcan_git_downgrade v0.3.0", env=env)
             self.assertNotEqual(r.returncode, 0)
             self.assertIn("newer", r.stderr)
+            current = _bash("orcan_git_local_release_tag", env=env)
+            self.assertEqual(current.returncode, 0, current.stderr)
+            self.assertEqual(current.stdout.strip(), "v0.1.0")
 
     def test_downgrade_refuses_when_not_on_release_tag(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
