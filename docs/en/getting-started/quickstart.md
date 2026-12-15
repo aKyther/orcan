@@ -23,16 +23,17 @@ wait for it to finish. If a command fails, see [Troubleshooting](../guides/troub
 orcan init --cli
 ```
 
-Orcan asks a few questions one at a time.
+Press **Enter** to accept a suggested answer. For a numbered menu, type the
+number you want and press **Enter**.
 
 1. Give your workspace a short name, such as `my-workspace`.
-2. Enter the full path to your project folder. Use your own path in place of
+2. Enter the full path to your project folder, starting with `/`. Use your own path in place of
    `/home/alex/projects/my-app`. Your file manager can help you find it.
    On Windows, use the path as it appears in Linux.
 3. Give the project a short name, such as `my-app`. This is the folder name
    you will see inside Orcan.
-4. If asked, choose **Worktree** to work on a separate Git branch in another
-   folder, or **Mount as-is** to work in the folder you selected.
+4. If asked, choose **new worktree** to work on a separate branch in another
+   folder, or **mount as-is** to work in the folder you selected.
 5. Choose **No** when asked to add another project or workspace. Confirm to
    save your choices.
 

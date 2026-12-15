@@ -74,7 +74,7 @@ orcan_cmd_doctor() {
             fi
         fi
     else
-        check "generated runtime" "0" "run: orcan sync (creates JSON + mounts/* for orcan up)"
+        check "generated runtime" "0" "run: orcan init --cli, then orcan sync"
     fi
 
     # v2.0 renamed space/ → sandbox/. If JSON still points at space/, the next

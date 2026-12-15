@@ -62,9 +62,9 @@ Windows). This lets it find the newly installed command.
 orcan doctor
 ```
 
-The report checks prerequisites and the current Orcan setup. Before your first
-session, configuration, image or runtime items may still be missing. The next
-guide creates them; fix prerequisite errors first.
+Start with the **Dependencies** section of the report. Fix any missing tools
+there before continuing. On a fresh installation, the report also shows that
+you still need to choose a project and prepare Orcan for your first session.
 
 If `orcan` is not found, see
 [command not found](../guides/troubleshooting.md#orcan-command-not-found).
