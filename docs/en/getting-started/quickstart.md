@@ -6,58 +6,41 @@ tags:
 
 # First session
 
-Complete [Installation](installation.md), keep Docker running and choose a
-project folder and an AI assistant account. A **workspace** is a named group
-of project folders. Start with one folder. Edits your assistant makes in the
-connected folder also affect the files on your computer.
+Complete [Installation](installation.md) and keep Docker running. You can try
+Orcan in a practice folder or connect a folder you already use. A **workspace**
+is the name Orcan gives to one or more connected folders. When you connect an
+existing folder, edits there also affect the files on your computer.
 
 ## Where to type commands
 
-Run steps 1–4 in your computer's terminal. On Windows, use the Linux terminal
-you set up during installation. Copy one code block at a time, press Enter, and
-wait for it to finish. If a command fails, see [Troubleshooting](../guides/troubleshooting.md).
-
-Run `orcan setup` to see where this instance stores its configuration and
-workspace data, and which step comes next. You can run it again after startup
-to check the running instance. Use `orcan settings` to change saved settings.
-For a named instance or a custom configuration directory, keep the same
-[instance and path selectors](../reference/cli.md#select-an-instance) on each
-command you run. To start fresh in a custom directory on the default instance,
-use `ORCAN_HOME` to select that directory.
+Run steps 1–4 in the same kind of terminal you used to install Orcan. On
+Windows, open **Ubuntu** from the Start menu. Copy one command at a time,
+press Enter, and wait for it to finish. Step 5 starts inside Orcan.
 
 ## 1. Choose your project
 
-Use the workspace editor to manage workspace names, project folders and
-worktrees.
+If you just want to try Codex, start [without a project](#start-without-a-project).
+If you already have a folder you want Orcan to see, run the setup questions.
 
 ```bash
 orcan init --cli
 ```
 
-If you already use `CONFIG` to select a specific JSON file, open
-`orcan settings` with that selector and choose **Workspaces and projects**
-instead. Use the [workspace editor](../guides/settings.md#workspace-editor),
-then keep `CONFIG` for sync, build and startup.
+1. At **Workspace name**, type `my-workspace` and press Enter.
+2. At **Project path**, paste the location of your folder and press Enter.
+   Use the instructions below to find the location.
+3. At **Project name**, type `my-app` and press Enter. This is the name you
+   will look for when you open Orcan.
+4. If you see **Worktree options**, enter the number next to **mount as-is**
+   to use the folder you chose. A worktree creates a separate copy for Git work.
+5. Press Enter to accept **No** when asked to add another project or workspace.
+   At **Save?**, press Enter to save. Look for `init done`.
 
-Press **Enter** to accept a suggested answer. For a numbered menu, type the
-number you want and press **Enter**.
-
-1. Give your workspace a short name, such as `my-workspace`.
-2. Enter the full path to your project folder, starting with `/`. Use your own path in place of
-   `/home/alex/projects/my-app`. Your file manager can help you find it.
-   On Windows, use the path as it appears in Linux.
-3. Give the project a short name, such as `my-app`. This is the folder name
-   you will see inside Orcan.
-4. If asked, choose **new worktree** to work on a separate branch in another
-   folder, or **mount as-is** to work in the folder you selected.
-5. Choose **No** when asked to add another project or workspace. Confirm to
-   save your choices.
-
-Use letters, numbers, hyphens or underscores for names. Start each name with
-a letter or number.
-
-If you want to try Orcan without connecting a folder, see
-[Start without a project](#start-without-a-project).
+| On your computer | How to find the folder location |
+| --- | --- |
+| macOS | In Finder, right-click the folder, hold **Option**, and choose **Copy as Pathname**. A typical path is `/Users/alex/Documents/my-app`. See [Apple's Terminal guide](https://support.apple.com/guide/terminal/apd3cf6fe02-3ec8-48f1-951f-866e52955fc8/mac). |
+| Windows | Open the folder in File Explorer and copy the location shown in its address bar. In the Ubuntu terminal, use the Linux form. For example, `C:\Users\Alex\Documents\my-app` becomes `/mnt/c/Users/Alex/Documents/my-app`. See [Microsoft's WSL file guide](https://learn.microsoft.com/windows/wsl/filesystems). |
+| Linux | Open the folder in your file manager and copy its full location from the address bar. A typical path is `/home/alex/Documents/my-app`. |
 
 ## 2. Apply your choices
 
@@ -65,16 +48,16 @@ If you want to try Orcan without connecting a folder, see
 orcan sync
 ```
 
-**Expected result:** Orcan prepares the files needed to connect your project.
-Repeat this step whenever you change your workspace configuration. If `orcan up`
-later reports that `orcan.config.json` changed since the last sync, run
-`orcan sync` again and retry `orcan up`. The first sync can add the default
-[ownership exclusion](../reference/configuration.md#persistent-ownership-exclusions)
-after preparing the runtime files.
+Continue when you see `sync complete`. If a later `orcan up` says
+`orcan.config.json changed since last orcan sync`, run `orcan sync` again,
+then retry `orcan up`. On first setup, Orcan can add a default setting after
+preparing the files it needs to start.
 
 ## 3. Prepare your agent
 
-Choose **one** example below for the agent account you already use:
+For a first try with a ChatGPT account that can use Codex, choose **Codex**.
+If you already use Claude Code or Cursor CLI, choose that tab instead.
+Run the command from one tab only.
 
 === "Codex"
 
@@ -96,8 +79,10 @@ Choose **one** example below for the agent account you already use:
 
 This prepares an **image**, the reusable package of tools used to start Orcan.
 The first preparation can take several minutes or longer, depending on your
-connection and computer. Wait until the command finishes successfully.
-You do not need to repeat it each day.
+connection and computer. Continue when Orcan reports `built` followed by an
+image name, or `configured image is already built`. If it reports an error,
+see [troubleshooting image preparation](../guides/troubleshooting.md#orcan-will-not-start)
+before moving to step 4. You do not need to repeat this step each day.
 
 Other clients and tool choices are covered in [Image profiles](../guides/image-profiles.md).
 
@@ -107,14 +92,16 @@ Other clients and tool choices are covered in [Image profiles](../guides/image-p
 orcan up
 ```
 
-When it finishes, open the working environment:
+Wait for `orcan up` to finish. On a fresh setup, look for `container ready`.
+Then open Orcan.
 
 ```bash
 orcan enter
 ```
 
-Orcan opens a terminal for your workspace. Select a workspace by number if
-asked.
+Orcan opens a terminal for your workspace. If you see `Workspace number:`,
+enter the number next to `my-workspace`. When the new terminal appears,
+type the commands in step 5 there.
 
 ## 5. Open the project and talk to your agent
 
@@ -132,7 +119,7 @@ cd my-app
 
 If you already see your project files, stay in that folder.
 
-Type the command for the assistant you prepared and follow its sign-in prompts.
+Type the command for the assistant you prepared and press Enter.
 
 | Assistant | Command |
 | --- | --- |
@@ -140,9 +127,11 @@ Type the command for the assistant you prepared and follow its sign-in prompts.
 | Claude Code | `claude` |
 | Cursor CLI | `agent` |
 
-Your assistant provider handles sign-in and billing.
+If Codex asks you to sign in, follow [Sign in to Codex](../guides/troubleshooting.md#sign-in-to-codex).
+For other assistants, follow the sign-in options they show.
 
-Start with a small request, such as:
+When the assistant is ready for a message, paste this request into its input
+area and press Enter.
 
 > Explain what this project does and how to run it. Do not change files yet.
 
@@ -155,12 +144,45 @@ terminal, return later or stop Orcan.
 
 ## Start without a project
 
-Use `orcan init --scratch` instead of step 1, then continue with steps 2–4.
-Start your assistant directly in the terminal Orcan opens. Files you create
-there are saved in `.orcan-scratch` under the
-[managed projects folder](configuration.md#configuration-and-data-directories).
-You can [connect a project](configuration.md#change-settings-without-editing-files)
-later.
+On a fresh installation, use this command in place of step 1. Then follow
+steps 2–4 and choose the **Codex** build. Orcan will open an empty practice
+folder for you.
+
+```bash
+orcan init --scratch
+```
+
+If Orcan is already configured, keep that configuration. If Codex is missing,
+follow [Agent missing](../guides/troubleshooting.md#agent-or-claude-missing)
+to prepare it. If you rebuild the image while Orcan is running, finish active
+work and stop the old container before starting the new one. If Orcan is
+stopped, choose a [start command](../guides/daily-use.md#return-to-your-work),
+including `orcan up --resume` if you want to keep your last startup choices.
+Once Orcan is running with Codex, open the practice folder directly from your
+computer's terminal.
+
+```bash
+orcan enter --scratch
+```
+
+When Orcan opens the practice terminal, type `codex` and press Enter. Follow
+[Sign in to Codex](../guides/troubleshooting.md#sign-in-to-codex) if prompted.
+Then paste the following sentence into Codex and press Enter.
+
+> Give me one example of something you can help me with. Please leave my files untouched.
+
+When you see a reply, you have finished your first session. You can
+[connect a project](configuration.md#change-settings-without-editing-files) later.
+
+## Custom setups
+
+Run `orcan setup` to see which configuration you are using and what comes next.
+Use the same [instance and path selectors](../reference/cli.md#select-an-instance)
+throughout. For a fresh setup in a custom directory on the default instance,
+use `ORCAN_HOME`. If you already use `CONFIG` to select an existing JSON file,
+open Settings with that selector and choose **Workspaces and projects** in place
+of step 1. See the [workspace editor](../guides/settings.md#workspace-editor),
+and keep `CONFIG` for sync, build and startup.
 
 ## Common problems
 

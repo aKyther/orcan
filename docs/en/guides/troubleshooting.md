@@ -42,8 +42,11 @@ on Linux). Ask the person who manages the computer if you cannot change this.
 
 If the error says configuration or generated files are missing, follow
 [First session, steps 1–2](../getting-started/quickstart.md#1-choose-your-project).
-If it says the image is missing, complete step 3. `orcan up` starts prepared
-files and an existing image; it does not configure or build them automatically.
+If it says the image is missing, complete step 3. If `orcan build` fails,
+check that both `docker version` and `docker compose version` pass the
+[installation checks](../getting-started/installation.md#1-prepare-your-computer).
+If they pass, keep the build error for [a help request](#ask-for-help).
+`orcan up` starts prepared files and an existing image; it does not configure or build them automatically.
 
 If the container started but has a problem, run `orcan logs` to see its messages.
 Press **Ctrl+C** to stop following the logs. If it failed to start, keep the error
@@ -57,6 +60,42 @@ subscription and usage limits belong to that provider.
 
 If the agent needs a browser, use the link or code it provides. Never post
 sign-in codes, tokens or passwords in a bug report.
+
+### Sign in to Codex
+
+1. Run `codex` in the terminal you opened with `orcan enter`. If a sign-in
+   menu appears, select **Sign in with ChatGPT**.
+2. Complete sign-in in your computer's web browser. If Codex shows a link
+   in the terminal, open it in that browser.
+3. Return to the Orcan terminal. When Codex is ready for a message, enter
+   your first question.
+
+If the browser cannot open or Codex keeps waiting after you sign in, you can
+use a one-time code. First enable device code sign-in in your ChatGPT account's
+**Security** settings. For a managed account, ask a workspace administrator
+whether device code sign-in is allowed. See [Codex sign-in help](https://learn.chatgpt.com/docs/auth#login-on-headless-devices)
+if that option is unavailable.
+
+Open a new terminal on your computer, or **Ubuntu** on Windows. Run this to
+open a separate command prompt inside Orcan.
+
+```bash
+orcan enter --shell
+```
+
+In that prompt, run the following command. Open the link it shows in your
+computer's browser, sign in, and enter the one-time code.
+
+```bash
+codex login --device-auth
+```
+
+After login completes, switch back to the original Orcan terminal so you stay
+in the project or practice folder you opened. If Codex is still waiting for the
+browser, press **Ctrl+C** to cancel that attempt. If you return to its sign-in
+menu, press **Ctrl+C** again to exit Codex. When the original command prompt
+returns, type `codex` and press Enter. Use the second terminal only for the
+sign-in step.
 
 ## Launcher is empty / wrong projects
 

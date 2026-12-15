@@ -10,27 +10,35 @@ Install Orcan on the computer where you want it to run.
 
 ## 1. Prepare your computer
 
-Open the **terminal**, the application where you type commands. Set up Docker
-with Compose v2 for your operating system.
+A **terminal** is the app where you type commands. Choose your operating
+system below. Copy each command into the indicated terminal and press Enter.
 
 === "Linux"
 
-    Install and start [Docker Engine](https://docs.docker.com/engine/install/).
+    Open **Terminal** from your apps menu. Follow the [Docker Engine guide](https://docs.docker.com/engine/install/)
+    for your Linux distribution, including the Docker Compose plugin. If Docker
+    is running but your account gets an access error, see [Docker access](../guides/troubleshooting.md#docker-is-not-running-or-access-is-denied).
 
 === "Windows (WSL2)"
 
-    Set up [WSL2](https://learn.microsoft.com/en-us/windows/wsl/install) to run
-    Linux on Windows, then open your Linux distribution's terminal. If you use
-    [Docker Desktop](https://docs.docker.com/desktop/), turn on WSL integration
-    for that distribution. Use this Linux terminal for all Orcan commands.
+    Follow [Install WSL](https://learn.microsoft.com/windows/wsl/install) to
+    set up Ubuntu on Windows. Open **Ubuntu** from the Start menu and finish
+    creating your Linux user if asked. Install and start [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/)
+    on Windows. In Docker Desktop, open **Settings → Resources → WSL Integration**,
+    enable integration for Ubuntu and apply the change. Use the **Ubuntu**
+    terminal for the Orcan commands below. See [Docker's WSL setup guide](https://docs.docker.com/desktop/features/wsl/).
 
 === "macOS"
 
-    Open Terminal. Install and start [Docker Desktop](https://docs.docker.com/desktop/).
+    Press **Command+Space**, type **Terminal**, and press Enter. Install and
+    open [Docker Desktop](https://docs.docker.com/desktop/setup/install/mac-install/).
+    Check `bash --version` in Terminal. If it shows Bash 3.2, install
+    [Homebrew](https://brew.sh/), complete its **Next steps**, then run
+    `brew install bash`. Open a new Terminal window and check `bash --version`
+    again. Continue once it lists the newer Bash, such as version 5.x.
+    See the [Homebrew Bash package](https://formulae.brew.sh/formula/bash).
 
-You also need Git, Python 3, Bash and curl in the same terminal.
-
-Check the tools, one command at a time:
+In that terminal, run these checks one line at a time.
 
 ```bash
 docker version
@@ -41,8 +49,17 @@ bash --version
 curl --version
 ```
 
-Each command should report a version. If `docker version` cannot reach Docker, see
-[Docker problems](../guides/troubleshooting.md#docker-is-not-running-or-access-is-denied).
+- `docker version` should show both **Client** and **Server**. If it shows
+  only **Client** or an error, see [Docker problems](../guides/troubleshooting.md#docker-is-not-running-or-access-is-denied).
+- `docker compose version` should print a version. Current Docker releases
+  can report [Compose v2 or v5](https://docs.docker.com/compose/intro/history/).
+  If the command fails on Linux, [install the Compose plugin](https://docs.docker.com/compose/install/linux/).
+  On macOS or Windows, open Docker Desktop and install any available update.
+  Then repeat `docker compose version`. This check also applies if Orcan says
+  `docker compose (v2) is required`.
+- The remaining commands should each print a version. If one says
+  `command not found`, install the named tool for your operating system and
+  repeat the check before continuing.
 
 ## 2. Install Orcan
 
@@ -53,8 +70,8 @@ curl -fsSL https://raw.githubusercontent.com/aKyther/orcan/main/install.sh | bas
 The installer downloads Orcan from GitHub and makes the `orcan` command
 available in new terminals.
 
-When the installer finishes, **open a new terminal** (your Linux terminal on
-Windows). This lets it find the newly installed command.
+Look for `Installation complete.` Then open a **new terminal window**
+(the **Ubuntu** terminal on Windows) so it can find the newly installed command.
 
 ## 3. Check the installation
 
@@ -63,8 +80,8 @@ orcan doctor
 ```
 
 Start with the **Dependencies** section of the report. Fix any missing tools
-there before continuing. On a fresh installation, the report also shows that
-you still need to choose a project and prepare Orcan for your first session.
+there before continuing. On a fresh installation, it is normal for the report to show that a project,
+image or running container is missing. You prepare those in the first-session guide.
 
 If `orcan` is not found, see
 [command not found](../guides/troubleshooting.md#orcan-command-not-found).
