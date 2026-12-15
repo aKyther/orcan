@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Let controlled reviews propose project memory notes for explicit approval and optionally recall a bounded set of relevant notes.
 - Add `orcan setup` to show effective paths, first-run readiness and the next step for new and existing instances.
 - Raise the default review patch limit to 256 KiB, make it configurable, and apply it to the patch sent in each call.
 - Isolate review state for named instances, honor the selected config in Settings, and guard tmux delivery against renamed cards and copy-mode.

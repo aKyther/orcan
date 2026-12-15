@@ -2,6 +2,7 @@
 
 import io
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -141,3 +142,13 @@ def test_project_memory_survives_task_worktree_removal(tmp_path):
     )
     assert memory.project_store(repo) == shared
     assert memory.search(shared, "profile")["matches"][0]["id"] == "fact"
+
+
+def test_strict_project_store_fails_instead_of_switching_scope(tmp_path, monkeypatch):
+    def timeout(*args, **kwargs):
+        raise subprocess.TimeoutExpired("git", 2)
+
+    monkeypatch.setattr(memory.subprocess, "run", timeout)
+    assert memory.project_store(tmp_path) == tmp_path
+    with pytest.raises(ValueError, match="Git common directory"):
+        memory.project_store(tmp_path, require_git=True)

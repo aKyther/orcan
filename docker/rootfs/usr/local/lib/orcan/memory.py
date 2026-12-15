@@ -165,7 +165,7 @@ def search(root: Path, query: str, limit: int = 3, budget: int = 3000) -> dict:
     return result
 
 
-def project_store(project: Path) -> Path:
+def project_store(project: Path, *, require_git: bool = False) -> Path:
     """Git-common storage survives task-branch/worktree removal."""
     try:
         result = subprocess.run(
@@ -183,8 +183,12 @@ def project_store(project: Path) -> Path:
             timeout=2,
         )
     except (OSError, subprocess.TimeoutExpired):
-        return project
-    return Path(result.stdout.strip()).resolve() if result.returncode == 0 else project
+        result = None
+    if result is not None and result.returncode == 0 and result.stdout.strip():
+        return Path(result.stdout.strip()).resolve()
+    if require_git:
+        raise ValueError("Could not resolve the Git common directory for project memory")
+    return project
 
 
 def forget(root: Path, identifier: str, expected: str) -> dict:

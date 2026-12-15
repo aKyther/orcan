@@ -31,6 +31,8 @@ def checkout(tmp_path):
         subprocess.run(["git", "add", "app.txt"], cwd=repo, check=True)
         subprocess.run(["git", "commit", "-qm", "Fixture revision"], cwd=repo, env=env, check=True)
 
+    (repo / "unchanged.txt").write_text("unchanged\n")
+    subprocess.run(["git", "add", "unchanged.txt"], cwd=repo, check=True)
     commit("base\n")
     subprocess.run(["git", "branch", "review-base"], cwd=repo, check=True)
     commit("first change\n")
@@ -68,7 +70,11 @@ def invoke(tmp_path, checkout, executable_bin):
             "    sys.exit(1)\n"
             "if 'FAKE_RENAME' in os.environ:\n"
             "    subprocess.run(['tmux', 'rename-window', '-t', *json.loads(os.environ['FAKE_RENAME'])], check=True)\n"
+            "if 'FAKE_GIT_CONFIG_REPO' in os.environ:\n"
+            "    subprocess.run(['git', '-C', os.environ['FAKE_GIT_CONFIG_REPO'], 'config', 'diff.noprefix', 'false'], check=True)\n"
             "answer = os.environ.get('FAKE_VERDICT', 'CHANGES_REQUESTED') + '\\napp.txt:1 Check edge case\\n'\n"
+            "if 'FAKE_MEMORY' in os.environ:\n"
+            "    answer += 'ORCAN_MEMORY ' + os.environ['FAKE_MEMORY'] + '\\n'\n"
             "if '--output-last-message' in sys.argv:\n"
             "    Path(sys.argv[sys.argv.index('--output-last-message') + 1]).write_text(answer)\n"
             "    print('Codex progress output is not the final verdict')\n"
@@ -422,5 +428,250 @@ def test_tmux_submits_reply_with_enter(tmp_path, invoke, executable_bin):
             time.sleep(0.05)
         else:
             pytest.fail("The destination did not receive and submit the review")
+
+        ready.unlink()
+        output.unlink()
+        subprocess.run([
+            *endpoint, "new-window", "-t", "review:3", "-n", "memory-recipient",
+            str(pane_client), str(receiver), str(ready), str(output),
+        ], check=True)
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline and not ready.exists():
+            time.sleep(0.02)
+        assert ready.exists()
+        result = call(
+            "start", "--base", "review-base", "--reply-to", "memory-recipient", FAKE_VERDICT="APPROVE",
+            FAKE_MEMORY=json.dumps([{
+                "id": "test-evidence", "title": "Evidence", "text": "Useful project detail.", "source": "app.txt", "line": 1,
+            }]),
+            **env,
+        )
+        assert result.returncode == 0, result.stderr
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline:
+            if output.exists():
+                received = output.read_bytes()
+                if received.endswith(b"\x1b[201~\r"):
+                    break
+            time.sleep(0.02)
+        else:
+            pytest.fail("The destination did not receive and submit the review memory hint")
+        assert b"use memory list in the checkout that ran the review" in received
+        assert b"Useful project detail" not in received
     finally:
         subprocess.run([*endpoint, "kill-server"], check=False)
+
+
+@pytest.mark.parametrize("runtime", [False, True])
+def test_review_memory_requires_exact_approval_and_recalls_saved_note(tmp_path, invoke, runtime):
+    call, calls = invoke
+    state = {"runtime_state": tmp_path / "runtime"} if runtime else {}
+    start = ("start", "--base", "review-base", "--client", "codex")
+    candidate = {
+        "id": "routing-contract", "title": "Routing contract",
+        "text": "Outbound routing uses the configured default.", "source": "app.txt", "line": 1,
+    }
+    result = call(
+        *start, "--rounds", "2", FAKE_MEMORY=json.dumps([candidate]), **state,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "ORCAN_MEMORY" not in result.stdout
+    assert json.loads(call("memory", "list", **state).stdout) == []
+    assert call("close", **state).returncode == 0
+
+    result = call("memory", "list", **state)
+    assert result.returncode == 0, result.stderr
+    note, = json.loads(result.stdout)
+    assert note["sources"] == [f"{note['revision']}:\"app.txt\":1"]
+    assert call("memory", "save", "bad-token", **state).returncode == 1
+    assert len(calls.read_text().splitlines()) == 1
+
+    result = call(*start, "--recall", "routing", FAKE_VERDICT="APPROVE", FAKE_MEMORY=json.dumps([candidate]), **state)
+    assert result.returncode == 0, result.stderr
+    assert candidate["text"] not in json.loads(calls.read_text().splitlines()[-1])[2]
+    result = call("memory", "save", note["token"], **state)
+    assert result.returncode == 0, result.stderr
+    saved_hash = json.loads(result.stdout)["sha256"]
+    assert call("memory", "save", note["token"], **state).returncode == 1
+    assert len(calls.read_text().splitlines()) == 2
+
+    updated = candidate | {"text": "Outbound routing uses the active profile."}
+    result = call(*start, "--recall", "routing", FAKE_VERDICT="APPROVE", FAKE_MEMORY=json.dumps([updated]), **state)
+    assert result.returncode == 0, result.stderr
+    assert candidate["text"] in json.loads(calls.read_text().splitlines()[-1])[2]
+    assert call("memory", "save", note["token"], **state).returncode == 1
+    updated_note, = json.loads(call("memory", "list", **state).stdout)
+    assert call("memory", "save", updated_note["token"], "--expected-sha256", "stale", **state).returncode == 1
+
+    directory = tmp_path / ("runtime" if runtime else ".review-runs")
+    state_path, = directory.glob("*.json")
+    original = state_path.read_text()
+    modified = json.loads(original)
+    modified["memory_proposals"][0]["text"] = "Unapproved change."
+    state_path.write_text(json.dumps(modified))
+    assert call("memory", "save", updated_note["token"], "--expected-sha256", saved_hash, **state).returncode == 1
+    state_path.write_text(original)
+    result = call("memory", "save", updated_note["token"], "--expected-sha256", saved_hash, **state)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["sha256"] != saved_hash
+    assert len(calls.read_text().splitlines()) == 3
+
+
+@pytest.mark.parametrize("trailer", [
+    "not-json",
+    '[\n  {"id":"multiline","text":"UNPUBLISHED NOTE BODY"}\n]',
+    "[" * 1100 + "]" * 1100,
+    json.dumps([{"id": "note", "title": "Note", "text": "Review fact", "source": "../app.txt"}]),
+    json.dumps([{"id": "note", "title": "Note", "text": "Review fact", "source": "missing.txt"}]),
+    json.dumps([{"id": "note", "title": "Note", "text": "Review fact", "source": "unchanged.txt", "line": 1}]),
+    json.dumps([{"id": "note", "title": "Note", "text": "Review fact", "source": "app.txt", "line": 99}]),
+    json.dumps([{"id": "note", "title": "Note", "text": "\ud800", "source": "app.txt"}]),
+])
+def test_invalid_memory_proposal_preserves_verdict(invoke, trailer):
+    call, _ = invoke
+    result = call("start", "--base", "review-base", FAKE_VERDICT="APPROVE", FAKE_MEMORY=trailer)
+    assert result.returncode == 0, result.stderr
+    assert "APPROVE\napp.txt:1" in result.stdout
+    assert "ORCAN_MEMORY" not in result.stdout
+    assert "UNPUBLISHED NOTE BODY" not in result.stdout
+    assert trailer not in result.stdout
+    assert json.loads(call("memory", "list").stdout) == []
+
+
+def test_memory_trailer_does_not_count_toward_question_length(invoke):
+    call, calls = invoke
+    trailer = "broken" * 1500
+    result = call(
+        "start", "--base", "review-base", "--questions", "1",
+        FAKE_VERDICT="QUESTION", FAKE_MEMORY=trailer,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "QUESTION\napp.txt:1 Check edge case" in result.stdout
+    assert "ORCAN_MEMORY" not in result.stdout
+    result = call("answer", "--text", "An answer", FAKE_VERDICT="APPROVE")
+    assert result.returncode == 0, result.stderr
+    prompt = json.loads(calls.read_text().splitlines()[-1])[2]
+    assert "Reviewer question:\napp.txt:1 Check edge case" in prompt
+    assert trailer not in prompt
+
+
+def test_rename_proposal_requires_line_in_submitted_patch(checkout, invoke):
+    repo, _ = checkout
+    call, _ = invoke
+    subprocess.run(["git", "mv", "app.txt", "renamed file.txt"], cwd=repo, check=True)
+    subprocess.run(
+        ["git", "-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "Rename"],
+        cwd=repo, check=True,
+    )
+    proposal = {"id": "renamed", "title": "File moved", "text": "The app file moved."}
+    result = call(
+        "start", "--base", "HEAD^", FAKE_VERDICT="APPROVE", FAKE_MEMORY=json.dumps([
+            proposal | {"source": "renamed file.txt", "line": 1},
+            proposal | {"source": "renamed file.txt"},
+        ]),
+    )
+    assert result.returncode == 0, result.stderr
+    note, = json.loads(call("memory", "list").stdout)
+    assert note["sources"] == [f"{note['revision']}:\"renamed file.txt\""]
+
+
+
+def test_memory_evidence_preserves_path_when_git_config_changes(checkout, invoke):
+    repo, _ = checkout
+    call, calls = invoke
+    subprocess.run(["git", "config", "diff.noprefix", "true"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "color.diff", "always"], cwd=repo, check=True)
+    (repo / "nested").mkdir()
+    (repo / "nested" / "app.txt").write_text("New behavior.\n")
+    subprocess.run(["git", "add", "nested/app.txt"], cwd=repo, check=True)
+    subprocess.run(
+        ["git", "-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "Add nested file"],
+        cwd=repo, check=True,
+    )
+    proposal = {"id": "behavior", "title": "New behavior", "text": "The nested file defines new behavior."}
+    result = call(
+        "start", "--base", "HEAD^", FAKE_VERDICT="APPROVE", FAKE_GIT_CONFIG_REPO=str(repo),
+        FAKE_MEMORY=json.dumps([
+            proposal | {"source": "app.txt", "line": 1},
+            proposal | {"source": "nested/app.txt", "line": 1},
+        ]),
+    )
+    assert result.returncode == 0, result.stderr
+    prompt = json.loads(calls.read_text().splitlines()[-1])[2]
+    assert "diff --git a/nested/app.txt b/nested/app.txt" in prompt
+    note, = json.loads(call("memory", "list").stdout)
+    assert note["sources"] == [f"{note['revision']}:\"nested/app.txt\":1"]
+
+
+def test_memory_evidence_distinguishes_colon_in_path_from_line(checkout, invoke):
+    repo, commit = checkout
+    call, _ = invoke
+    (repo / "app.txt:1").write_text("Separate file.\n")
+    (repo / " app.txt").write_text("Leading space.\n")
+    subprocess.run(["git", "add", "app.txt:1", " app.txt"], cwd=repo, check=True)
+    commit("Change regular file.\n")
+    proposal = {"title": "Project detail", "text": "A useful detail."}
+    result = call(
+        "start", "--base", "HEAD^", FAKE_VERDICT="APPROVE", FAKE_MEMORY=json.dumps([
+            proposal | {"id": "literal", "source": "app.txt:1"},
+            proposal | {"id": "line", "source": "app.txt", "line": 1},
+            proposal | {"id": "space", "source": " app.txt", "line": 1},
+        ]),
+    )
+    assert result.returncode == 0, result.stderr
+    notes = json.loads(call("memory", "list").stdout)
+    assert {note["id"]: note["sources"] for note in notes} == {
+        "literal": [f"{notes[0]['revision']}:\"app.txt:1\""],
+        "line": [f"{notes[0]['revision']}:\"app.txt\":1"],
+        "space": [f"{notes[0]['revision']}:\" app.txt\":1"],
+    }
+
+
+def test_memory_evidence_io_failure_preserves_review(checkout, tmp_path, monkeypatch, capsys):
+    from argparse import Namespace
+
+    monkeypatch.syspath_prepend(str(ROOT / "docker/rootfs/usr/local/lib"))
+    from orcan import review
+
+    repo, _ = checkout
+    state_path = tmp_path / "round.json"
+    args = Namespace(
+        action="start", base="review-base", revision="HEAD", notes="", reply_to=None,
+        rounds=1, questions=0, client=None, model=None, recall=None,
+    )
+    monkeypatch.setattr(review.shutil, "which", lambda _: "/unused")
+    monkeypatch.setattr(review, "run_client", lambda *args, **kwargs: "APPROVE\nFindings")
+
+    def unavailable(*args):
+        raise OSError("Git validation unavailable")
+
+    monkeypatch.setattr(review.review_memory, "extract", unavailable)
+    review.run_round(args, review.resolve_review({}), repo, state_path, None)
+
+    state = json.loads(state_path.read_text())
+    output = capsys.readouterr()
+    assert "APPROVE\nFindings" in output.out
+    assert "could not be verified and were skipped" in output.err
+    assert state["status"] == "approved"
+    assert state["memory_proposals"] == []
+
+
+def test_memory_evidence_token_distinguishes_literal_line_suffix(checkout, invoke):
+    repo, commit = checkout
+    call, _ = invoke
+    (repo / "app.txt (line 1)").write_text("Separate file.\n")
+    subprocess.run(["git", "add", "app.txt (line 1)"], cwd=repo, check=True)
+    commit("Change regular file.\n")
+    proposal = {"id": "detail", "title": "Project detail", "text": "A useful detail."}
+    notes = []
+    for evidence in ({"source": "app.txt", "line": 1}, {"source": "app.txt (line 1)"}):
+        result = call(
+            "start", "--base", "HEAD^", FAKE_VERDICT="APPROVE",
+            FAKE_MEMORY=json.dumps([proposal | evidence]),
+        )
+        assert result.returncode == 0, result.stderr
+        note, = json.loads(call("memory", "list").stdout)
+        notes.append(note)
+    assert notes[0]["sources"] != notes[1]["sources"]
+    assert notes[0]["token"] != notes[1]["token"]
+    assert call("memory", "save", notes[0]["token"]).returncode == 1

@@ -187,3 +187,29 @@ indentation, and the result also appears in the review terminal.
 
 TODO: Verify a live Claude Code round, including model selection and budget
 behavior, once Claude credentials are available in a test instance.
+
+### Project memory from reviews
+
+A controlled review can propose up to three durable notes. After the cycle
+approves, exhausts its rounds, or is explicitly closed, inspect the latest
+verdict's proposals and save the ones you approve individually. With
+`--reply-to`, the recipient sees when proposals are available. Inspect them
+in the checkout that ran the review.
+
+```bash
+orcan settings review memory list
+orcan settings review memory save TOKEN
+```
+
+The list shows each note's text, source, reviewed commit, base and approval
+token. A source must refer to a file in the patch sent for that verdict.
+If the proposal includes a line number, it must appear in that patch. The
+token identifies the exact proposal you approved. Saved notes go to the
+project's existing memory shared across Git worktrees. To replace a note,
+inspect it with `orcan memory --project . show ID` and pass its current
+`--expected-sha256 HASH` to `memory save`. List and save run locally.
+
+Start a cycle with `--recall "search keywords"` to include up to three project
+notes, with a combined search output budget of 3000 UTF-8 bytes. The cycle
+reuses this snapshot for later rounds and clarifications. In an Orcan
+container, use `orcan-review` for the same commands.
