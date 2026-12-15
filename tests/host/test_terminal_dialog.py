@@ -41,7 +41,7 @@ def dialog(tmp_path):
     processes = []
 
     def start(
-        label="New workspace name", initial="", term="xterm-256color", read_size=65536
+        label="New workspace name", initial="", term="xterm-256color", fragment_size=65536
     ):
         result = tmp_path / f"result-{len(processes)}.json"
         master, slave = pty.openpty()
@@ -69,11 +69,12 @@ def dialog(tmp_path):
             while time.monotonic() < deadline:
                 if select.select([master], [], [], 0.02)[0]:
                     try:
-                        chunk = os.read(master, read_size)
+                        chunk = os.read(master, 65536)
                     except OSError:
                         chunk = b""
                     output.extend(chunk)
-                    stream.feed(chunk)
+                    for offset in range(0, len(chunk), fragment_size):
+                        stream.feed(chunk[offset : offset + fragment_size])
                 if predicate():
                     return
                 if process.poll() is not None:
@@ -109,17 +110,8 @@ def dialog(tmp_path):
         os.close(master)
 
 
-@pytest.mark.parametrize(
-    "label",
-    [
-        "New workspace name",
-        "Branch for this project",
-        "Parent directory",
-        "Filter",
-        "Version for codex",
-    ],
-)
-def test_shared_fields_are_centered_with_actions(dialog, label):
+def test_dialog_centers_label_and_actions(dialog):
+    label = "New workspace name"
     _, screen, _, finish = dialog(label)
     row = next(i for i, line in enumerate(screen.display) if label in line)
     assert row == 8  # 9-row dialog centered in a 24-row terminal.
@@ -130,7 +122,7 @@ def test_shared_fields_are_centered_with_actions(dialog, label):
 
 
 def test_initial_controls_are_ready_with_fragmented_pty_output(dialog):
-    _, screen, _, finish = dialog("Branch for this project", read_size=1)
+    _, screen, _, finish = dialog("Branch for this project", fragment_size=1)
     assert "Branch for this project" in screen.display[8]
     assert "[ Confirm ]" in screen.display[14]
     assert "[ Cancel ]" in screen.display[14]

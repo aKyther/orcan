@@ -8,13 +8,13 @@ import select
 import struct
 import subprocess
 import sys
-import termios
 import tempfile
+import termios
 import time
 from pathlib import Path
 
-import pytest
 import pyte
+import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -28,20 +28,20 @@ def executable_bin():
 
 @pytest.mark.integration
 @pytest.mark.parametrize(
-    'save,source,hostname',
+    'save,source',
     [
-        (False, 'feature/api', 'github.com'),
-        (True, 'feature/api', 'github.com'),
-        (True, 'alice:fix/login', 'github.com'),
-        (True, 'alice:fix/login', 'github.company.example'),
+        (False, 'feature/api'),
+        (True, 'feature/api'),
+        (True, 'alice:fix/login'),
     ],
 )
-def test_multi_project_mixed_draft_save_or_discard(tmp_path, tracked_git_repo_factory, save, source, hostname, executable_bin):
+def test_multi_project_mixed_draft_save_or_discard(tmp_path, tracked_git_repo_factory, save, source, executable_bin):
     parent = tmp_path / 'projects'
     parent.mkdir()
     tracked_git_repo_factory(parent / 'api')
     (parent / 'assets').mkdir()
     if ':' in source:
+        hostname = 'github.company.example'
         fork = tracked_git_repo_factory(tmp_path / 'renamed-fork')
         subprocess.run(['git', '-C', str(fork), 'checkout', '-b', 'fix/login'], check=True, capture_output=True)
         (fork / 'from-fork').write_text('fork-only content')

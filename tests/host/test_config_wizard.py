@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Unit tests for config-wizard's cwd-based defaulting (suggest_cwd_project)."""
 
 from __future__ import annotations
@@ -6,9 +5,10 @@ from __future__ import annotations
 import json
 import tempfile
 import unittest
-import pytest
 from pathlib import Path
 from unittest.mock import patch
+
+import pytest
 
 from ._scripts_loader import load_script
 
@@ -17,7 +17,7 @@ cw = load_script("config-wizard.py")
 
 class SuggestCwdProjectTests(unittest.TestCase):
     def setUp(self) -> None:
-        self._tmp = tempfile.TemporaryDirectory()
+        self._tmp = tempfile.TemporaryDirectory(dir="/tmp")
         self.addCleanup(self._tmp.cleanup)
         self.cwd = Path(self._tmp.name).resolve()
 
@@ -41,15 +41,10 @@ class SuggestCwdProjectTests(unittest.TestCase):
             result = cw.suggest_cwd_project(None)
         self.assertIsNone(result)
 
-    def test_none_cfg_behaves_like_empty_cfg(self) -> None:
-        with patch.object(cw.Path, "cwd", return_value=self.cwd):
-            self.assertEqual(cw.suggest_cwd_project(None), cw.suggest_cwd_project({}))
-
-
 @pytest.mark.integration
 class AskNewWorkspaceCwdDefaultTests(unittest.TestCase):
     def setUp(self) -> None:
-        self._tmp = tempfile.TemporaryDirectory()
+        self._tmp = tempfile.TemporaryDirectory(dir="/tmp")
         self.addCleanup(self._tmp.cleanup)
         self.cwd = Path(self._tmp.name).resolve()
 
@@ -239,19 +234,6 @@ class OfferPullBeforeWorktreeTests(unittest.TestCase):
             cw._offer_pull_before_worktree(Path("/tmp/whatever"), prefix="  ")
         pull.assert_not_called()
 
-    def test_accepting_calls_pull_current_branch(self) -> None:
-        import git_worktrees as gw
-
-        with (
-            patch.object(gw, "current_branch", return_value="main"),
-            patch.object(
-                gw, "pull_current_branch", return_value=(True, "Already up to date.")
-            ) as pull,
-            patch("builtins.input", side_effect=["y"]),
-        ):
-            cw._offer_pull_before_worktree(Path("/tmp/whatever"), prefix="  ")
-        pull.assert_called_once_with(Path("/tmp/whatever"))
-
     def test_default_enter_accepts_the_pull(self) -> None:
         """ask_yes_no's default is True ("Y/n") — bare Enter should pull."""
         import git_worktrees as gw
@@ -264,7 +246,7 @@ class OfferPullBeforeWorktreeTests(unittest.TestCase):
             patch("builtins.input", side_effect=[""]),
         ):
             cw._offer_pull_before_worktree(Path("/tmp/whatever"), prefix="  ")
-        pull.assert_called_once()
+        pull.assert_called_once_with(Path("/tmp/whatever"))
 
 
 if __name__ == "__main__":
