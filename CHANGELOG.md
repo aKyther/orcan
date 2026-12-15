@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 - Clarify in build help when changes to installed tools need a new image.
-- Show a single set of next steps after `orcan init`, including how to open the local terminal.
+- Link to the first-session guide after installation and show how to open the local terminal after `orcan init`.
 - Preview the latest handoff and its next step in the Cockpit workspace picker.
 - Suggest relevant project notes when Claude receives a prompt in a workspace with an identifiable project. Memory lookups open existing stores read-only.
 - Ask workspace agents to save a bounded handoff after material work and resume from it. Claude workspace defaults also load the current brief through a session-start hook.

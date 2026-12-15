@@ -155,14 +155,6 @@ else
 fi
 
 info ""
-info "${bold}Done.${reset} Host needs: bash, git, python3, docker compose"
-info ""
-info "Next:"
-info "  orcan doctor"
-info "  orcan init /absolute/path/to/your/repo"
-info "  orcan build"
-info "  orcan up"
-info ""
-info "Config home: ${CONFIG_HOME}"
-info "Docs: https://akyther.github.io/orcan/latest/"
-info "Note: orcan is Bash; sync/init use python3 on the host (stdlib only)."
+info "${bold}Installation complete.${reset}"
+info "Open a new terminal and run: orcan doctor"
+info "Your first session: https://akyther.github.io/orcan/latest/getting-started/quickstart/"
