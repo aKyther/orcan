@@ -10,8 +10,9 @@ Usage:
   orcan --instance NAME COMMAND [arguments]
 
 Set up Orcan:
+  setup     Show setup status, effective paths and the next step
   doctor    Check whether your computer and Orcan are ready
-  init      Choose project folders (--cli for questions, --scratch without projects)
+  init      Manage workspaces and projects (--cli for questions, --scratch without projects)
   settings  Change installed assistants, optional services and other settings
   sync      Apply saved settings and update workspace files
   build     Prepare an image with your selected assistants and tools

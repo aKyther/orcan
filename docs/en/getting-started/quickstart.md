@@ -17,7 +17,14 @@ Run steps 1–4 in your computer's terminal. On Windows, use the Linux terminal
 you set up during installation. Copy one code block at a time, press Enter, and
 wait for it to finish. If a command fails, see [Troubleshooting](../guides/troubleshooting.md).
 
+Run `orcan setup` to see where this instance stores its configuration and
+workspace data, and which step comes next. You can run it again after startup
+to check the running instance. Use `orcan settings` to change saved settings.
+
 ## 1. Choose your project
+
+Use the workspace editor to manage workspace names, project folders and
+worktrees.
 
 ```bash
 orcan init --cli

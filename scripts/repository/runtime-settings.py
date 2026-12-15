@@ -27,6 +27,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--home", default=os.environ.get("ORCAN_HOME", "."))
     parser.add_argument("--config", default=os.environ.get("CONFIG") or os.environ.get("ORCAN_CONFIG_FILE", ""))
+    parser.add_argument("--setup-report", action="store_true")
     parser.add_argument("--state-read", type=Path)
     parser.add_argument("--state-write", type=Path)
     parser.add_argument("values", nargs="*")
@@ -57,8 +58,21 @@ def main() -> None:
         return
     home = Path(args.home).resolve()
     config = Path(args.config) if args.config else home / "orcan.config.json"
+    if args.setup_report and config.exists() and not config.is_file():
+        raise ValueError(f"selected configuration path must be a regular JSON file: {config}")
     cfg = load_config(config) if config.exists() else {}
     runtime_path = Path(host_paths(cfg, home)["ORCAN_RUNTIME_DIR"]) / "runtime-config.json"
+    if args.setup_report:
+        valid = True
+        if runtime_path.exists():
+            try:
+                document = json.loads(runtime_path.read_text())
+                workspaces = document.get("workspaces", []) if isinstance(document, dict) else None
+                valid = isinstance(workspaces, list) and all(isinstance(ws, dict) for ws in workspaces)
+            except (OSError, ValueError):
+                valid = False
+        print(shell_exports(host_environment(cfg, home) | {"ORCAN_SETUP_RUNTIME_VALID": int(valid)}))
+        return
     runtime = json.loads(runtime_path.read_text()) if runtime_path.exists() else {}
     values = host_environment(cfg, home, runtime)
     from orcan.plugin_registry import resolve

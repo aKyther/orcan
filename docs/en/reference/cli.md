@@ -37,7 +37,8 @@ Check with `orcan doctor`. Details: [Installation](../getting-started/installati
 
 | Command | Role |
 | --- | --- |
-| `orcan init` | Open the workspace editor with a visible draft status and guidance for the selected action. Run `orcan sync` after saving. Use `--cli` for the sequential wizard. |
+| `orcan setup` | Show effective paths, setup status and the next step. Use it before the first start or to check a configured instance. |
+| `orcan init` | Manage workspaces, project folders and worktrees. Run `orcan sync` after saving. Use `--cli` for the sequential wizard. |
 | `orcan init --scratch` | Prepare a first setup without workspaces or project folders. Continue with [First session](../getting-started/quickstart.md#2-apply-your-choices). |
 | `orcan init PATH` | Non-interactive: scaffold a single project (scripts/CI) + show; run `orcan sync` separately |
 | `orcan sync [--prune-orphans] [--no-chown PATTERN] [--chown-exclude PATH]` | Apply saved settings and update workspace metadata, including in a running container. `--prune-orphans` also stops sessions for removed workspaces. See [Persistent ownership exclusions](configuration.md#persistent-ownership-exclusions). |

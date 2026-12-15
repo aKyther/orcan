@@ -29,8 +29,10 @@ if [[ "${1:-}" == "--instance" ]]; then
     shift 2
 fi
 
-# A startup preview must not create configuration directories during bootstrap.
-if [[ "${1:-}" == up || "${1:-}" == build ]]; then
+# Reports and startup previews must not create configuration directories.
+if [[ "${1:-}" == setup ]]; then
+    export ORCAN_READ_ONLY=1 PYTHONDONTWRITEBYTECODE=1
+elif [[ "${1:-}" == up || "${1:-}" == build ]]; then
     for _orcan_argument in "${@:2}"; do
         if [[ "${_orcan_argument}" == --plan || ( "${1:-}" == build && "${_orcan_argument}" == --check-space ) ]]; then export ORCAN_READ_ONLY=1 PYTHONDONTWRITEBYTECODE=1; fi
     done
@@ -55,7 +57,7 @@ main() {
             source "${ORCAN_CLI_DIR}/commands/version.sh"
             orcan_cmd_version "$@"
             ;;
-        init | sync | sandbox | migrate | context | compact | memory | actions | executor | storage | plugins | settings | studio | bundle | up | down | build | pull | publish | url | logs | seed | update | upgrade | downgrade | doctor | status | uninstall | enter | attach | go-in)
+        setup | init | sync | sandbox | migrate | context | compact | memory | actions | executor | storage | plugins | settings | studio | bundle | up | down | build | pull | publish | url | logs | seed | update | upgrade | downgrade | doctor | status | uninstall | enter | attach | go-in)
             local script=""
             case "${cmd}" in
                 go-in) script="${ORCAN_CLI_DIR}/commands/enter.sh" ;;
