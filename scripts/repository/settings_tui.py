@@ -4,11 +4,17 @@ from __future__ import annotations
 
 import argparse
 import curses
+import json
+import os
+import shlex
+import tempfile
 import subprocess
 import sys
 import textwrap
 from pathlib import Path
 
+from config_io import load_config
+from host_config import host_paths
 from settings_model import SettingsModel
 from orcan.storage_config import resolve as resolve_storage
 from context_tui import _init_curses_session, _prompt_line
@@ -66,6 +72,12 @@ def detail_rows(model, page, width=100):
     if page=='container':
         resources=RESOURCE_DEFAULTS | PROCESS_DEFAULTS | model.data.get('resources',{})
         return [('image','Docker image',model.data.get('image','orcan:latest')),('timezone','Timezone',model.data.get('timezone','UTC'))]+[(key,'Temporary /tmp size (RAM)' if key=='tmpfs_size' else key.replace('_',' ').capitalize(),str(value)) for key,value in resources.items()]+guidance_rows(['Image: local Docker tag for Orcan. Image contents are selected in Agents and image.', 'CPU and memory are shared by all processes and executor workers in this container, not assigned per worker.', 'Memory accepts Docker sizes, for example 4g. shm_size and tmpfs_size are separate size limits.', 'Changing these settings can recreate the container on the next up and interrupt attached sessions. Saving settings alone does not restart anything.'],width)
+    if page == 'paths':
+        return [(key, key.replace('_', ' ').capitalize(), value) for key, value in model.paths().items()] + guidance_rows([
+            'Clear a path to use its default. Paths point to directories on the host.',
+            'Agent data and session history live under the data root.',
+            'Review any mount changes before recreating the container. Saving paths does not move files.',
+        ], width)
     if page=='storage':
         values=resolve_storage(model.data.get('storage'))
         return [('path','Artifact storage host path',values['path']),
@@ -106,6 +118,8 @@ def rows(model, page, width=100):
             ('plugins', 'Optional services', 'Enable and configure integrations'),
             ('tmux', 'Terminal layout', 'Windows and history'),
             ('storage', 'Artifact storage', 'Host path, SSHFS and large temporary files'),
+            ('paths', 'Host paths', 'Data, cache, workspaces, sandbox and plugins'),
+            ('json', 'Edit all settings as JSON', 'Open a temporary draft in your editor'),
             ('review', 'Review and save', 'Changes and next steps'),
             ('reload', 'Reload configuration', 'Discard this draft'),
         ]
@@ -160,6 +174,23 @@ def draw(screen,model,page,selected,message):
     return selected,items
 
 
+def edit_json_draft(screen, model):
+    editor = shlex.split(os.environ.get("VISUAL") or os.environ.get("EDITOR") or "vi")
+    with tempfile.TemporaryDirectory(prefix="orcan-settings-") as directory:
+        path = Path(directory) / "orcan.config.json"
+        path.write_text(json.dumps(model.data, indent=2) + "\n", encoding="utf-8")
+        curses.def_prog_mode()
+        curses.endwin()
+        try:
+            result = subprocess.run([*editor, str(path)], check=False)
+        finally:
+            curses.reset_prog_mode()
+            screen.clear()
+        if result.returncode:
+            raise ValueError("Editor exited unsuccessfully. The draft was kept.")
+        model.replace_draft(load_config(path))
+
+
 def run_screen(screen,model):
     _init_curses_session()
     try:curses.curs_set(0)
@@ -204,6 +235,9 @@ def run_screen(screen,model):
             if item.startswith('help:'):
                 page=item;selected=0;message='';continue
             if page=='home':
+                if item == 'json':
+                    edit_json_draft(screen, model)
+                    continue
                 if item=='reload':
                     if not model.dirty or confirm(screen,'Discard this draft and reload?'): return 'reload',[]
                     continue
@@ -239,6 +273,10 @@ def run_screen(screen,model):
                 else:
                     value=_prompt_line(screen,'Version for '+name,model.agents()[name]['version'])
                     if value is not None:model.set_agent_version(name,value)
+            elif page == 'paths':
+                value = _prompt_line(screen, items[selected][1], items[selected][2])
+                if value is not None:
+                    model.set_path(item, value.strip())
             elif page=='storage':
                 values=resolve_storage(model.data.get('storage'))
                 if item=='local':model.set_storage('path','')
@@ -270,7 +308,11 @@ def main():
         except KeyboardInterrupt:action,steps='cancel',[]
         if action=='reload': continue
         if action=='workspaces':
-            subprocess.run([sys.executable,str(Path(__file__).with_name('context_tui.py')),'--config',str(model.path)],check=False)
+            subprocess.run(
+                [sys.executable, str(Path(__file__).with_name('context_tui.py')), '--config', str(model.path)],
+                env=os.environ | host_paths(model.original, model.path.parent),
+                check=False,
+            )
             continue
         if action=='saved':
             print('Saved '+str(model.path))

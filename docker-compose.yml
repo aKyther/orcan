@@ -63,9 +63,10 @@ services:
       TERM: xterm-256color
       ORCAN_TMUX_HISTORY_LIMIT: ${TMUX_HISTORY_LIMIT:-20000}
       COLORTERM: truecolor
+      ORCAN_COCKPIT_STATE_PATH: /home/developer/.local/share/orcan/plugins/cockpit/last-session
       # Shell history under $HOME (host: $ORCAN_DATA/history)
       HISTFILE: /home/developer/.local/share/orcan/history/.zsh_history
-      # Tool caches all nest under ~/.cache (host: $ORCAN_DATA/cache) — one bind.
+      # Tool caches all nest under ~/.cache (host: ORCAN_CACHE_DIR) — one bind.
       XDG_CACHE_HOME: /home/developer/.cache
       npm_config_cache: /home/developer/.cache/npm
       PNPM_HOME: /home/developer/.cache/pnpm
@@ -118,7 +119,7 @@ services:
       # mount, which would break `docker compose` for anyone invoking it
       # directly (e.g. tests/integration/test-path-parity.sh) before
       # `orcan sync` has generated runtime JSON.
-      - ${ORCAN_PROJECTS_ROOT:-${HOME}/.config/orcan/sandbox}:${ORCAN_PROJECTS_ROOT:-${HOME}/.config/orcan/sandbox}
+      - ${ORCAN_PROJECTS_ROOT:-${HOME}/.orcan/sandbox}:${ORCAN_PROJECTS_ROOT:-${HOME}/.orcan/sandbox}
       - ${ORCAN_DATA}/cursor:/home/developer/.cursor
       - ${ORCAN_DATA}/cursor-app:/home/developer/.config/cursor
       - ${ORCAN_DATA}/claude:/home/developer/.claude
@@ -126,8 +127,9 @@ services:
       - ${ORCAN_DATA}/gemini:/home/developer/.gemini
       - ${ORCAN_DATA}/copilot:/home/developer/.copilot
       # Single cache bind — npm/pnpm/cargo/go live under ~/.cache via env (see above).
-      - ${ORCAN_DATA}/cache:/home/developer/.cache
+      - ${ORCAN_CACHE_DIR:-${ORCAN_DATA}/.cache}:/home/developer/.cache
       - ${ORCAN_DATA}/history:/home/developer/.local/share/orcan/history
-      - ${ORCAN_DATA}/dotfiles:/home/developer/.config/orcan/dotfiles
+      - ${ORCAN_COCKPIT_DATA_DIR:-${ORCAN_DATA}/plugins/cockpit/default}:/home/developer/.local/share/orcan/plugins/cockpit
+      - ${ORCAN_DOTFILES_DIR:-${ORCAN_DATA}/dotfiles}:/home/developer/.config/orcan/dotfiles
     tmpfs:
       - /tmp:size=${TMPFS_SIZE:-512m},mode=1777

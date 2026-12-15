@@ -4,12 +4,12 @@
 
 orcan_runtime_compose_mounts_file() {
     orcan_load_config 2>/dev/null || true
-    printf '%s\n' "${ORCAN_COMPOSE_PROJECTS:-${ORCAN_RUNTIME_DIR}/compose-projects.generated.yml}"
+    printf '%s\n' "${ORCAN_COMPOSE_PROJECTS:-${ORCAN_RUNTIME_DIR:-${ORCAN_HOME}/mounts}/compose-projects.generated.yml}"
 }
 
 orcan_runtime_config_json_file() {
     orcan_load_config 2>/dev/null || true
-    printf '%s\n' "${ORCAN_CONFIG_HOST:-${ORCAN_RUNTIME_DIR}/runtime-config.json}"
+    printf '%s\n' "${ORCAN_CONFIG_HOST:-${ORCAN_RUNTIME_DIR:-${ORCAN_HOME}/mounts}/runtime-config.json}"
 }
 
 orcan_runtime_config_is_stale() {

@@ -20,7 +20,8 @@ def draft(tmp_path, monkeypatch):
     return model.WorkspaceDraft(tmp_path / 'home' / 'orcan.config.json')
 
 
-def test_empty_workspace_and_multi_selection_stay_in_memory(draft, tmp_path):
+def test_empty_workspace_and_multi_selection_stay_in_memory(draft, tmp_path, monkeypatch):
+    monkeypatch.setattr(model, 'is_git_repo', lambda path: False)
     ws = draft.add_workspace('daily')
     paths = [tmp_path / name for name in ['api', 'web', 'assets']]
     for path in paths:
@@ -54,6 +55,9 @@ def test_mixed_modes_and_individual_branches_are_created_only_on_save(draft, tmp
     assets.mkdir()
     ws = draft.add_workspace('daily')
     draft.add_projects(ws, [api, web, assets])
+    assert [(p['_mode'], p['_branch']) for p in ws['projects']] == [
+        ('worktree', 'api-daily'), ('worktree', 'web-daily'), ('mount', ''),
+    ]
     for project, branch in zip(ws['projects'][:2], ['feature/api', 'feature/ui']):
         project['_mode'] = 'worktree'
         project['_branch'] = branch
@@ -133,7 +137,8 @@ def test_workspace_delete_removes_entries_but_mount_directory_survives(draft, tm
     assert mount.is_dir()
 
 
-def test_vertical_rows_expose_project_actions_and_independent_modes(draft, tmp_path):
+def test_vertical_rows_expose_project_actions_and_independent_modes(draft, tmp_path, monkeypatch):
+    monkeypatch.setattr(model, 'is_git_repo', lambda path: False)
     ws = draft.add_workspace('daily')
     for name in ['api', 'assets']:
         (tmp_path / name).mkdir()

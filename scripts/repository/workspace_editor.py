@@ -5,7 +5,7 @@ import curses
 from pathlib import Path
 
 from context_selection import scan_dirs
-from git_worktrees import is_git_repo, is_under_managed_root
+from git_worktrees import is_git_repo, is_under_managed_root, suggest_worktree_branch
 from workspace_draft import WorkspaceDraft
 
 
@@ -127,7 +127,7 @@ def pick_projects(screen, parent, connected):
             items.append((None, 'Nothing selected yet — use Space on a folder above.', ''))
         items += [
             (None, 'NEXT STEP', 'Return selected projects to the workspace draft; no directories are created here.'),
-            ('add', f'Add selected projects ({len(selected)})', 'Add to the draft as mount as-is. Edit each project to choose its own worktree and branch.'),
+            ('add', f'Add selected projects ({len(selected)})', 'Git projects default to worktrees. Open a project to change its mode or branch.'),
             ('current', 'Select this folder as a project', str(parent)),
             ('browse', 'Jump to another folder...', 'Browse folders; selections from previous folders are kept.'),
             ('clear', 'Clear selection', 'Unselect all pending projects.'),
@@ -205,17 +205,18 @@ def edit_project(screen, draft, ws, project):
         pending = '_mode' in project
         managed = is_under_managed_root(Path(project['path']))
         mode = project.get('_mode', 'worktree' if managed else 'mount')
-        items = [('name', 'Name: ' + project['name'], 'The project name shown inside this workspace.')]
+        items = []
         if pending:
             items += [
-                ('mount', ('[x]' if mode == 'mount' else '[ ]') + ' Mount as-is', 'Work directly in the existing directory. No copy is created.'),
                 ('worktree', ('[x]' if mode == 'worktree' else '[ ]') + ' Worktree', 'Create a separate Git working directory on the branch below. Only this project changes.'),
+                ('mount', ('[x]' if mode == 'mount' else '[ ]') + ' Mount as-is', 'Work directly in the existing directory. No copy is created.'),
             ]
             if mode == 'worktree':
                 items.append(('branch', 'Branch: ' + (project['_branch'] or '(required)'), 'Branch name or GitHub owner:branch (for example alice:fix/login). Forks are resolved and fetched on save.'))
         else:
             items.append((None, 'Mode: ' + ('existing managed worktree' if managed else 'mount as-is'), 'Existing checkout stays in place. To choose a new worktree, add its source repository as a new project.'))
-        items += [('path', 'Directory: ' + project['path'], 'Choose another source directory for this project.'),
+        items += [('name', 'Name: ' + project['name'], 'The project name shown inside this workspace.'),
+                  ('path', 'Directory: ' + project['path'], 'Choose another source directory for this project.'),
                   ('remove', 'Remove project...', 'Remove from this workspace; existing directories are kept unless you explicitly select managed worktree removal.'),
                   ('back', 'Done — return to workspace', 'Keep edits in memory. Nothing is created yet.')]
         action = choose(screen, 'Orcan / Project: ' + project['name'], items, message or ws['name'])
@@ -232,9 +233,7 @@ def edit_project(screen, draft, ws, project):
                     raise ValueError('Only Git repositories support worktrees. Use mount as-is for this directory.')
                 project['_mode'] = action
                 if action == 'worktree' and not project['_branch']:
-                    value = _prompt_line(screen, 'Branch for this project (or owner:branch)', 'feature/' + ws['name'])
-                    if value:
-                        project['_branch'] = value.strip()
+                    project['_branch'] = suggest_worktree_branch(Path(project['path']), project['name'], ws['name'])
             elif action == 'branch':
                 value = _prompt_line(screen, 'Branch for this project (or owner:branch)', project['_branch'])
                 if value:
@@ -332,7 +331,7 @@ def run(screen, draft, args):
                 parent = Path(args.dir).expanduser() if args.dir else Path(ws['projects'][0]['path']).parent if ws['projects'] else Path.cwd()
                 paths = pick_projects(screen, parent, {p['path'] for p in ws['projects']})
                 draft.add_projects(ws, paths)
-                message = 'Projects added as mount as-is. Select each project to choose its mode and branch.' if paths else ''
+                message = 'Projects added. Git projects default to worktrees; open a project to edit its mode and branch.' if paths else ''
             elif action == 'delete':
                 if _confirm_line(screen, 'Remove workspace and all its project entries?'):
                     managed = any(is_under_managed_root(Path(p['path'])) for p in ws['projects'])

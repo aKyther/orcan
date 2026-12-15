@@ -13,6 +13,8 @@ in their host login tools or process environment.
 | Agents and tools | Agent CLIs in `build.agents`, their versions, and optional Go/Rust toolchains |
 | Resources | Docker image, timezone and container CPU/memory/process limits |
 | Terminal layout | tmux windows, history and window prefix |
+| Host paths | Data root, cache, managed projects, workspace metadata, runtime files, dotfiles and plugin data |
+| Edit all settings as JSON | Edit a temporary draft in `VISUAL` or `EDITOR`, then review and save it from Settings |
 | Artifact storage | Existing host path (including SSHFS), optional expected mountpoint, and mount checks |
 | Review and save | Changed settings and the commands needed to apply them |
 | Reload configuration | Discard the draft and read the current JSON |

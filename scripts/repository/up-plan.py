@@ -12,7 +12,7 @@ sys.dont_write_bytecode = True
 from pathlib import Path
 
 from config_io import load_config
-from host_config import host_environment, resolve_settings
+from host_config import host_environment, host_paths, resolve_settings
 from orcan.image_profile import resolve as image_profile, requirements
 from orcan.plugin_registry import catalog
 from path_guards import checked_project_dir
@@ -22,7 +22,7 @@ planner = runpy.run_path(str(Path(__file__).with_name('plugin-plan.py')))['plan'
 
 def preview(config: Path, home: Path, arguments: list[str], saved_path: Path | None = None) -> dict:
     cfg = load_config(config) if config.is_file() else {}
-    runtime_path = Path(os.environ.get('ORCAN_RUNTIME_DIR') or home / 'mounts') / 'runtime-config.json'
+    runtime_path = Path(host_paths(cfg, home)['ORCAN_RUNTIME_DIR']) / 'runtime-config.json'
     runtime = json.loads(runtime_path.read_text()) if runtime_path.is_file() else {}
     saved = json.loads(saved_path.read_text()) if '--resume' in arguments and saved_path and saved_path.is_file() else None
     resolved = planner(cfg, arguments, saved, preview=True)
@@ -33,6 +33,23 @@ def preview(config: Path, home: Path, arguments: list[str], saved_path: Path | N
         {'source':host['ORCAN_CONFIG_HOST'], 'target':'/etc/orcan/config.json', 'read_only':True, 'purpose':'runtime configuration'},
         {'source':host['ORCAN_PROJECTS_ROOT'], 'target':host['ORCAN_PROJECTS_ROOT'], 'read_only':False, 'purpose':'managed projects'},
     ]
+    for env_key, target, purpose in (
+        ('ORCAN_CACHE_DIR', '/home/developer/.cache', 'shared tool cache'),
+        ('ORCAN_DOTFILES_DIR', '/home/developer/.config/orcan/dotfiles', 'user dotfiles'),
+        ('ORCAN_COCKPIT_DATA_DIR', '/home/developer/.local/share/orcan/plugins/cockpit', 'Cockpit state'),
+    ):
+        mounts.append({'source': host[env_key], 'target': target, 'read_only': False, 'purpose': purpose})
+    for folder, target in (
+        ('codex', '.codex'), ('claude', '.claude'), ('cursor', '.cursor'),
+        ('cursor-app', '.config/cursor'), ('gemini', '.gemini'), ('copilot', '.copilot'),
+        ('history', '.local/share/orcan/history'),
+    ):
+        mounts.append({'source': str(Path(host['ORCAN_DATA']) / folder),
+                       'target': '/home/developer/' + target, 'read_only': False, 'purpose': folder + ' data'})
+    if plugins['redis']['enabled']:
+        mounts.append({'source': host['ORCAN_EXECUTOR_DATA_DIR'],
+                       'target': host['ORCAN_EXECUTOR_CONTAINER_DIR'],
+                       'read_only': False, 'purpose': 'executor state'})
     if host['ORCAN_STORAGE_ROOT']:
         mounts.append({'source':host['ORCAN_STORAGE_ROOT'],'target':host['ORCAN_STORAGE_ROOT'],
                        'read_only':False,'purpose':'artifact storage','require_mount':host['ORCAN_STORAGE_REQUIRE_MOUNT']=='1',
@@ -47,7 +64,7 @@ def preview(config: Path, home: Path, arguments: list[str], saved_path: Path | N
         name = workspace.get('name') or (projects[0].get('name', f'workspace-{index+1}') if projects and isinstance(projects[0],dict) else '')
         if not isinstance(name, str) or not name or '/' in name:
             raise ValueError('workspace names must be non-empty names without slashes')
-        mounts.append({'source':str(home/'workspaces'/name),'target':'/home/developer/workspaces/'+name,'read_only':False,'purpose':'workspace metadata'})
+        mounts.append({'source':str(Path(host['ORCAN_WORKSPACES_DIR']) / name),'target':'/home/developer/workspaces/'+name,'read_only':False,'purpose':'workspace metadata'})
         for project in workspace.get('projects', []):
             source = project.get('path') if isinstance(project,dict) else project
             if not isinstance(source,str) or not Path(source).is_absolute():

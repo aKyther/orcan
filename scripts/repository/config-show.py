@@ -5,14 +5,16 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
 ROOT = Path(
-    __import__("os").environ.get("ORCAN_HOME") or Path(__file__).resolve().parents[2]
+    os.environ.get("ORCAN_HOME") or Path(__file__).resolve().parents[2]
 )
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from config_io import die, discover_config, load_config  # noqa: E402
+from host_config import host_paths  # noqa: E402
 
 
 def load_json(path: Path) -> dict:
@@ -56,7 +58,7 @@ def main() -> None:
     )
     parser.add_argument(
         "--runtime",
-        default=str(ROOT / "workspaces" / "index.json"),
+        default="",
         help="Generated manifest from orcan sync",
     )
     args = parser.parse_args()
@@ -66,8 +68,7 @@ def main() -> None:
     else:
         config_path = discover_config(ROOT)
 
-    runtime_path = Path(args.runtime)
-
+    cfg = {}
     if config_path and config_path.is_file():
         cfg = load_config(config_path)
         print_workspaces(f"Config: {config_path}", cfg.get("workspaces") or [])
@@ -75,6 +76,8 @@ def main() -> None:
     else:
         print("Config: (missing — run orcan init)\n")
 
+    runtime_path = Path(args.runtime or os.environ.get("ORCAN_WORKSPACE_MANIFEST")
+                        or Path(host_paths(cfg, ROOT)["ORCAN_WORKSPACES_DIR"]) / "index.json")
     if runtime_path.is_file():
         manifest = load_json(runtime_path)
         print_workspaces(f"Runtime: {runtime_path}", manifest.get("workspaces") or [])

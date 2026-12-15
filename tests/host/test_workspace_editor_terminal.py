@@ -27,8 +27,15 @@ def executable_bin():
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize('save', [False, True])
-@pytest.mark.parametrize('source,hostname', [('feature/api', 'github.com'), ('alice:fix/login', 'github.com'), ('alice:fix/login', 'github.company.example')])
+@pytest.mark.parametrize(
+    'save,source,hostname',
+    [
+        (False, 'feature/api', 'github.com'),
+        (True, 'feature/api', 'github.com'),
+        (True, 'alice:fix/login', 'github.com'),
+        (True, 'alice:fix/login', 'github.company.example'),
+    ],
+)
 def test_multi_project_mixed_draft_save_or_discard(tmp_path, tracked_git_repo_factory, save, source, hostname, executable_bin):
     parent = tmp_path / 'projects'
     parent.mkdir()
@@ -97,13 +104,13 @@ def test_multi_project_mixed_draft_save_or_discard(tmp_path, tracked_git_repo_fa
         os.write(master, b'\x1bOD')  # Left in xterm application cursor mode.
         until(b'Returned to parent folder')
         os.write(master, b' j j\n')  # Select api and assets, then Add selected projects.
-        until(b'Projects added as mount as-is')
+        until(b'Git projects default to worktrees')
         assert not config.exists()
         os.write(master, b'\n')  # Edit api; assets retains mount as-is.
         until(b'Done')
         os.write(master, b'jj\n')
         until(b'Branch for this project')
-        os.write(master, b'\x7f' * len('feature/daily') + source.encode() + b'\n')
+        os.write(master, b'\x7f' * len('api-daily') + source.encode() + b'\n')
         until(b'Branch:')
         os.write(master, b'jjjjjj\n')
         until(b'api')

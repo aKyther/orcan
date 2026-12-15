@@ -8,7 +8,7 @@ from pathlib import Path
 
 from config_io import dump_config, load_config
 from defaults import RESOURCE_DEFAULTS, TMUX_DEFAULTS, PROCESS_DEFAULTS
-from host_config import host_environment
+from host_config import HOST_PATH_FIELDS, host_environment, host_paths
 from orcan.storage_config import resolve as resolve_storage
 from orcan.image_profile import AGENTS, TOOLS, PYTHONS, agent_entry, tool_entry, requirements, resolve as image_profile
 from orcan.plugin_registry import catalog, resolve as resolve_plugins, validate_field, validate_selection, change_selection
@@ -150,6 +150,35 @@ class SettingsModel:
         validate_host(proposed, self.path.parent)
         self.data = proposed
 
+    def paths(self, data=None):
+        values = host_paths(self.data if data is None else data, self.path.parent)
+        return {key: values[env] for key, env in HOST_PATH_FIELDS.items()}
+
+    def set_path(self, key, value):
+        proposed = copy.deepcopy(self.data)
+        if value:
+            proposed[key] = str(Path(value).expanduser())
+        else:
+            proposed.pop(key, None)
+        validate_host(proposed, self.path.parent)
+        self.data = proposed
+
+    def replace_draft(self, data):
+        for key in ("host_id", "container_id", "identity"):
+            if data.get(key) != self.original.get(key):
+                raise ValueError(f"{key} is assigned by Orcan during instance creation")
+        workspaces = data.get("workspaces", [])
+        if not isinstance(workspaces, list) or any(
+            not isinstance(workspace, dict)
+            or not isinstance(workspace.get("projects", []), list)
+            or any(not isinstance(project, dict) for project in workspace.get("projects", []))
+            for workspace in workspaces
+        ):
+            raise ValueError("workspaces and projects must be arrays of objects")
+        validate_host(data, self.path.parent)
+        self.data = dict(data)
+        self._plugins_edited = False
+
     def set_tmux(self, key, value):
         if key == 'initial_windows' and (type(value) is not int or not 1 <= value <= 9):
             raise ValueError('Initial windows must be from 1 to 9')
@@ -163,8 +192,7 @@ class SettingsModel:
         validate_selection(self.plugins())
         if 'build' in self.data: image_profile(self.data)
 
-    @staticmethod
-    def _effective_config(data, plugins):
+    def _effective_config(self, data, plugins):
         effective = copy.deepcopy(data)
         effective['resources'] = RESOURCE_DEFAULTS | PROCESS_DEFAULTS | data.get('resources', {})
         effective['tmux'] = TMUX_DEFAULTS | data.get('tmux', {})
@@ -172,6 +200,7 @@ class SettingsModel:
         effective['timezone'] = data.get('timezone', 'UTC')
         effective['plugins'] = plugins
         effective['storage'] = resolve_storage(data.get('storage'))
+        effective.update(self.paths(data))
         for legacy in ('executor', 'executor_port', 'ttyd'):
             effective.pop(legacy, None)
         return effective
@@ -192,7 +221,7 @@ class SettingsModel:
         if build_changed: actions.append('orcan build')
         startup_changed = build_changed or any(
             new.get(key) != old.get(key)
-            for key in ('image', 'timezone', 'resources', 'workspaces', 'plugins', 'storage')
+            for key in ('image', 'timezone', 'resources', 'workspaces', 'plugins', 'storage', *HOST_PATH_FIELDS)
         )
         if startup_changed:
             actions += ['orcan up --plan', 'orcan up (after active background jobs finish)']
@@ -204,6 +233,8 @@ class SettingsModel:
             notes.append('Tmux defaults changed; existing sessions are not restarted or reconfigured by saving.')
         if resolve_storage(self.data.get('storage')) != resolve_storage(self.original.get('storage')):
             notes.append('Storage changes need sync and container recreation after active jobs finish. Existing artifacts are not moved.')
+        if self.paths() != self.paths(self.original):
+            notes.append('Path changes can require container recreation. Move existing agent data or managed worktrees separately before applying new paths.')
         if self.dirty and not self.effective_dirty:
             notes.append('Only explicit defaults or configuration layout changed; sync refreshes prepared files without build or startup.')
         elif self.next_actions() == ['orcan sync']:
@@ -238,8 +269,15 @@ class SettingsModel:
         for key,value in resolve_storage(self.data.get('storage')).items():
             if old_storage[key]!=value:
                 lines.append(f'storage.{key}: {old_storage[key]!r} -> {value!r}')
+        old_paths = self.paths(self.original)
+        for key, value in self.paths().items():
+            if old_paths[key] != value:
+                lines.append(f'{key}: {old_paths[key]!r} -> {value!r}')
         for key in ('image','timezone'):
             if self.original.get(key)!=self.data.get(key):lines.append(f'{key}: {self.original.get(key)!r} -> {self.data.get(key)!r}')
+        for key in ('registry', 'cockpit', 'workspaces', '_comment'):
+            if self.original.get(key) != self.data.get(key):
+                lines.append(f'{key}: changed in the JSON draft')
         if self.dirty and not lines: lines.append('Configuration representation changed; effective settings are unchanged.' if not self.effective_dirty else 'Configuration changed; review the apply steps.')
         return lines
 

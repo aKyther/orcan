@@ -114,24 +114,24 @@ def safe_segment(value: str, *, label: str) -> str:
     return flat
 
 
+def live_host_paths() -> dict[str, str]:
+    from config_io import load_config
+    from host_config import host_paths
+
+    home = Path(os.environ.get("ORCAN_HOME") or (
+        Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "orcan"
+    ))
+    config = Path(os.environ.get("ORCAN_CONFIG_FILE") or home / "orcan.config.json")
+    return host_paths(load_config(config) if config.is_file() else {}, home)
+
+
 def orcan_data_root() -> Path:
-    raw = os.environ.get("ORCAN_DATA", "").strip()
-    if raw:
-        return Path(raw).expanduser().resolve()
-    return (Path.home() / ".config" / "orcan").resolve()
+    return Path(os.environ.get("ORCAN_DATA") or live_host_paths()["ORCAN_DATA"]).resolve()
 
 
 def projects_root() -> Path:
-    """Stable managed-projects mount root (Compose: ORCAN_PROJECTS_ROOT).
-
-    Default ``$ORCAN_DATA/sandbox``. Managed worktrees live under
-    ``<projects_root>/.worktrees/`` so they inherit that single bind and do
-    not force a container recreate when added.
-    """
-    raw = os.environ.get("ORCAN_PROJECTS_ROOT", "").strip()
-    if raw:
-        return Path(raw).expanduser().resolve()
-    return orcan_data_root() / "sandbox"
+    """Stable managed-projects mount root (Compose: ORCAN_PROJECTS_ROOT)."""
+    return Path(os.environ.get("ORCAN_PROJECTS_ROOT") or live_host_paths()["ORCAN_PROJECTS_ROOT"]).resolve()
 
 
 def managed_worktrees_root(projects: Path, instance: str = "") -> Path:
@@ -341,6 +341,17 @@ def branch_exists(repo: Path, branch: str) -> bool:
         repo, "show-ref", "--verify", "--quiet", f"refs/heads/{branch}", check=False
     )
     return r.returncode == 0
+
+
+def suggest_worktree_branch(repo: Path, project: str, workspace: str) -> str:
+    """Choose a readable name with a numeric suffix if that ref already exists."""
+    base = re.sub(r"[^A-Za-z0-9_-]+", "-", f"{project}-{workspace}").strip("-") or "orcan-work"
+    branch = base
+    number = 2
+    while branch_exists(repo, branch) or remote_branch_exists(repo, branch):
+        branch = f"{base}-{number}"
+        number += 1
+    return branch
 
 
 def remote_branch_exists(repo: Path, branch: str, remote: str = "origin") -> bool:

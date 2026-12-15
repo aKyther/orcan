@@ -115,5 +115,46 @@ def test_enter_routes_to_tmux_by_default(arguments: str, rows: str, expected: st
     assert result.stdout == expected
 
 
+@pytest.mark.parametrize(
+    ("arguments", "last", "resumes"),
+    [
+        ("", "Second workspace", True),
+        ("", "Removed workspace", False),
+        ("--choose", "Second workspace", False),
+    ],
+)
+def test_enter_resumes_only_a_current_workspace(arguments, last, resumes):
+    result = run_shell(
+        f"""
+        set -Eeuo pipefail
+        source cli/lib/common.sh
+        source cli/commands/enter.sh
+        orcan_require_docker() {{ :; }}
+        orcan_record_workspace_use() {{ printf 'recorded %s\n' "$1"; }}
+        orcan_enter_exec() {{
+            case "$1 $2" in
+                "orcan-workspaces bootstrap")
+                    printf 'First workspace\t/work/first\tfirst\n'
+                    printf 'Second workspace\t/work/second\tsecond\n'
+                    ;;
+                "tmux show-options") printf '%s\n' '{last}' ;;
+                *) printf '%s|' "$@" ;;
+            esac
+        }}
+        orcan_cmd_enter {arguments}
+        """
+    )
+    if resumes:
+        assert result.returncode == 0, result.stderr
+        assert result.stdout == (
+            "recorded Second workspace\n"
+            "cursor-tmux-workspace-attach|second|/work/second|Second workspace|"
+        )
+    else:
+        assert result.returncode != 0
+        assert "pick a workspace: orcan attach WORKSPACE" in result.stderr
+        assert result.stdout == ""
+
+
 if __name__ == "__main__":
     unittest.main()

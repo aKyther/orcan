@@ -36,7 +36,7 @@ orcan_cmd_studio() {
             orcan_load_config
             local data="${ORCAN_DATA:-${XDG_CONFIG_HOME:-${HOME}/.config}/orcan}"
             local projects_root="${ORCAN_PROJECTS_ROOT:-${data}/sandbox}"
-            local workspace_index="${ORCAN_WORKSPACE_INDEX:-${ORCAN_HOME}/workspaces/index.json}"
+            local workspace_index="${ORCAN_WORKSPACE_INDEX:-${ORCAN_WORKSPACE_MANIFEST:-${ORCAN_HOME}/workspaces/index.json}}"
             if [[ -z "${ORCAN_NAMED_INSTANCE:-}" && ! -f "${workspace_index}" && -f "${HOME}/workspaces/index.json" ]]; then
                 workspace_index="${HOME}/workspaces/index.json"
             fi

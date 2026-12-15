@@ -95,10 +95,6 @@ Default host root: `~/.config/orcan`.
 | `history/` | `~/.local/share/orcan/history` (`HISTFILE`; per-workspace files under `history/workspaces/<name>/` in tmux) |
 | `dotfiles/` | `~/.config/orcan/dotfiles` |
 
-Inside the container, `~/orcan-map/` is a symlink map (agents, cache, history,
-dotfiles, workspaces) so the sandbox tree is easy to browse. Tools still
-use their normal homes (`~/.cursor`, …).
-
 Named Docker volumes are **not** used for this data.
 
 Upgrading from an older `$ORCAN_DATA` layout (flat `npm/` / `shell-history/`

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Create or update a minimal orcan.config.json from PROJECT_DIR."""
+"""Prepare a project-free config or attach a project to orcan.config.json."""
 
 from __future__ import annotations
 
@@ -53,9 +53,9 @@ def main() -> None:
         default="",
         help="Path to config (default: discover or create orcan.config.json)",
     )
-    parser.add_argument(
-        "--project-dir", required=True, help="Absolute host path to a repo"
-    )
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--project-dir", help="Absolute host path to a repo")
+    mode.add_argument("--scratch", action="store_true", help="Prepare a project-free config")
     parser.add_argument(
         "--workspace",
         default="",
@@ -71,17 +71,30 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    project = resolve_project(args.project_dir)
-    ws_name = (args.workspace or project.name).strip()
-    if not ws_name:
-        die("workspace name is empty")
-
     if args.config:
         config_path = Path(args.config)
         if not config_path.is_absolute():
             config_path = (ROOT / config_path).resolve()
     else:
         config_path = discover_config(ROOT) or default_write_path(ROOT)
+
+    if args.scratch:
+        cfg = load_config_or_create(config_path)
+        if cfg.get("workspaces") not in (None, []) or cfg.get("workspace") or cfg.get("projects"):
+            die("configuration already has workspaces or projects; use orcan enter --scratch")
+        if not cfg.revision or cfg.get("workspaces") is None:
+            cfg["workspaces"] = []
+            try:
+                dump_config(config_path, cfg)
+            except ValueError as exc:
+                die(str(exc))
+        print(f"Project-free configuration: {config_path}")
+        return
+
+    project = resolve_project(args.project_dir)
+    ws_name = (args.workspace or project.name).strip()
+    if not ws_name:
+        die("workspace name is empty")
 
     try:
         checked_workspace_project(

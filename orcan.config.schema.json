@@ -363,6 +363,26 @@
       "type": "string",
       "description": "Absolute host directory for persistent agent data and caches."
     },
+    "cache_root": {
+      "type": "string",
+      "description": "Absolute host directory for tool caches."
+    },
+    "workspaces_root": {
+      "type": "string",
+      "description": "Absolute host directory for generated workspace metadata."
+    },
+    "runtime_root": {
+      "type": "string",
+      "description": "Absolute host directory for generated runtime configuration and launch state."
+    },
+    "dotfiles_root": {
+      "type": "string",
+      "description": "Absolute host directory for user-edited dotfiles."
+    },
+    "plugins_root": {
+      "type": "string",
+      "description": "Absolute host directory for generated plugin settings and plugin data."
+    },
     "timezone": {
       "type": "string",
       "default": "UTC"

@@ -131,6 +131,9 @@ ensure_session() {
 
 ensure_session
 cd "${WORKSPACE_ROOT}"
+if [[ -n "${ORCAN_TMUX_SWITCH_CLIENT:-}" ]]; then
+    exec tmux -f "${TMUX_CONF}" switch-client -c "${ORCAN_TMUX_SWITCH_CLIENT}" -t "=${SESSION}"
+fi
 if [[ "${ORCAN_TMUX_ATTACH:-1}" == "0" ]]; then
     exit 0
 fi

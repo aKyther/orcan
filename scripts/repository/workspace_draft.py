@@ -11,7 +11,7 @@ from context_selection import NAME_RE, worktree_is_dirty
 from git_worktrees import (
     ManifestEntry, create_worktree, find_worktree_by_branch, is_git_repo,
     is_under_managed_root, load_manifest, managed_worktree_path,
-    manifest_remove, manifest_upsert, remove_worktree,
+    manifest_remove, manifest_upsert, remove_worktree, suggest_worktree_branch,
 )
 from path_guards import checked_workspace_project
 from fork_worktrees import worktree_branch
@@ -64,7 +64,12 @@ class WorkspaceDraft:
                 name = f'{base}-{number}'
                 number += 1
             self.name(name, [])
-            ws['projects'].append({'name': name, 'path': str(path), '_mode': 'mount', '_branch': ''})
+            worktree = is_git_repo(path) and not is_under_managed_root(path)
+            branch = suggest_worktree_branch(path, name, ws['name']) if worktree else ''
+            ws['projects'].append({
+                'name': name, 'path': str(path),
+                '_mode': 'worktree' if worktree else 'mount', '_branch': branch,
+            })
             names.add(name)
             known.add(str(path))
 

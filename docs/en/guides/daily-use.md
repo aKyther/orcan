@@ -22,7 +22,8 @@ orcan enter
 You do not need to repeat installation, configuration or image preparation each
 day. If you changed the configuration, run `orcan sync` before starting.
 
-Select your workspace if prompted. If your agent is still running, continue in
+Orcan resumes the last workspace used on the running tmux server. Run
+`orcan enter --choose` to choose another, or select a workspace if prompted. If your agent is still running, continue in
 its terminal. If it has stopped, open your project folder and launch it again
 with `codex`, `claude`, or `agent`, depending on what you installed. Conversation
 resume options belong to that agent; opening Orcan does not guarantee that the
@@ -30,7 +31,8 @@ agent resumes a previous conversation.
 
 ## Switch workspaces or open another project
 
-In tmux, press **Ctrl+Space**, then **s**, to choose a workspace session. In Cockpit,
+In tmux, press **Ctrl+Space**, then **s**, to choose a workspace session.
+Selecting a workspace marked **(new)** starts it. In Cockpit,
 use **F4**. To move into one of the workspace’s project
 folders, use `pwd` to check where you are, `ls` to see folder names and
 `cd folder-name` to open one. Replace `folder-name` with the label you chose;

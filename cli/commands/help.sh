@@ -9,8 +9,9 @@ Usage:
   orcan <command> [arguments]
 
 Commands:
-  init [PATH]              No PATH: TUI to create/edit workspaces (default)
+  init [PATH|--scratch]    No PATH: TUI to create/edit workspaces (default)
                            --cli: old sequential prompt wizard instead
+                           --scratch: prepare a setup without projects
                            PATH: non-interactive scaffold (scripts/CI)
                            Saves configuration; run orcan sync separately
                            Pass --no-chown / --chown-exclude to sync as needed
@@ -68,7 +69,7 @@ Commands:
   url                      Print http://localhost:<port>
   logs [docker|supervisor]
                            Follow container logs (default) or show durable supervisord / scanner logs
-  enter [--launcher|--scratch|--shell|--tmux [SESSION]]
+  enter [--choose|--launcher|--scratch|--shell|--tmux [SESSION]]
                            Local terminal into the running container
                            (default: workspace tmux; --launcher opens Cockpit; alias: go-in)
   attach WORKSPACE         Create or resume a workspace tmux session
@@ -94,7 +95,7 @@ Ritual:
 
 Install home:  ORCAN_ROOT (clone)
 User config:   ORCAN_HOME (default ~/.config/orcan)
-Tool data:     ORCAN_DATA (default ~/.config/orcan — same root as ORCAN_HOME)
+Tool data:     ORCAN_DATA (default ~/.orcan on new installations)
 
 Host deps:     bash, git, python3 (sync/wizard), docker compose
                (orcan doctor checks these)

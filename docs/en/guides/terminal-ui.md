@@ -136,6 +136,17 @@ characters. **Inside the cockpit** the arrow chords differ — see
 | `Ctrl+Alt+←/→` | Previous / next window |
 | `Ctrl+Shift+←/→` | Swap window left / right |
 
+### Paste into Vim in tmux
+
+Use your terminal’s normal paste shortcut to paste system clipboard text, or
+**Ctrl+Space**, then **]**, to paste from the tmux buffer. Orcan sets
+`TERM=tmux-256color` in new panes so Vim can recognize a multiline paste
+and preserve its indentation.
+
+After reloading the tmux config, open a new pane for the updated `TERM`.
+In an existing Vim session, a one-off workaround is `:set paste`, paste in
+Insert mode, then run `:set nopaste` to restore normal editing.
+
 ### Cockpit + browser (do not break) { #cockpit-browser }
 
 The cockpit uses legacy Meta input instead of enabling the Kitty keyboard

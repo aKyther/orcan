@@ -194,3 +194,20 @@ def test_explicit_top_level_defaults_do_not_require_runtime_work(tmp_path,field,
     model = make_model(tmp_path)
     model.set_resource(field,value)
     assert model.next_actions() == ['orcan sync']
+
+
+def test_host_path_and_full_json_edits_share_the_reviewed_draft(tmp_path):
+    model = make_model(tmp_path)
+    original = model.path.read_bytes()
+    folders = {key: tmp_path / key for key in ("data_root", "cache_root", "workspaces_root", "plugins_root")}
+    for key, path in folders.items():
+        model.set_path(key, str(path))
+        assert model.paths()[key] == str(path)
+        assert not path.exists()
+    draft = dict(model.data, cockpit={"peek_chars": 256}, registry={"repository": "org/orcan"})
+    model.replace_draft(draft)
+    assert model.path.read_bytes() == original
+    assert "orcan up --plan" in model.next_actions()
+    assert "cockpit: changed in the JSON draft" in model.review()
+    model.save()
+    assert json.loads(model.path.read_text()) == draft

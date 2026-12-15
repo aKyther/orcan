@@ -80,6 +80,54 @@ def resolve_settings(cfg: dict) -> dict:
     }
 
 
+HOST_PATH_FIELDS = {
+    "data_root": "ORCAN_DATA",
+    "cache_root": "ORCAN_CACHE_DIR",
+    "projects_root": "ORCAN_PROJECTS_ROOT",
+    "workspaces_root": "ORCAN_WORKSPACES_DIR",
+    "runtime_root": "ORCAN_RUNTIME_DIR",
+    "dotfiles_root": "ORCAN_DOTFILES_DIR",
+    "plugins_root": "ORCAN_PLUGINS_DIR",
+}
+
+
+def host_paths(cfg: dict, home: Path) -> dict[str, str]:
+    """Resolve the writable host roots and retain existing installation paths."""
+    legacy_home = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "orcan"
+    instance = os.environ.get("ORCAN_NAMED_INSTANCE")
+    if instance and not re.fullmatch(r"[a-z][a-z0-9-]{0,47}", instance):
+        die("invalid named instance for host paths")
+    default_home = legacy_home / "instances" / instance if instance else legacy_home
+    standard_home = home.resolve() == default_home.resolve()
+    legacy_data = any((legacy_home / directory).exists() for directory in (
+        "cache", "sandbox", "history", "codex", "claude", "cursor",
+        "cursor-app", "gemini", "copilot",
+    ))
+
+    def configured(key, default):
+        value = cfg.get(key) or os.environ.get(HOST_PATH_FIELDS[key]) or str(default)
+        if not isinstance(value, str) or not Path(value).is_absolute() or any(c in value for c in "\n\r$`"):
+            die(f"{key} must be an absolute path without shell expansions")
+        checked_project_dir(value, must_exist=False)
+        return Path(value)
+
+    data = configured("data_root", legacy_home if legacy_data or not standard_home else Path.home() / ".orcan")
+    instance_root = data / "instances" / instance if instance else data
+    legacy_layout = not standard_home or data == legacy_home
+    workspaces = home / "workspaces"
+    runtime = home / "mounts"
+    paths = {
+        "data_root": data,
+        "cache_root": configured("cache_root", data / ("cache" if (data / "cache").is_dir() or legacy_layout else ".cache")),
+        "projects_root": configured("projects_root", data / "sandbox"),
+        "workspaces_root": configured("workspaces_root", workspaces if legacy_layout or workspaces.is_dir() else instance_root / "workspaces"),
+        "runtime_root": configured("runtime_root", runtime if legacy_layout or runtime.is_dir() else instance_root / "mounts"),
+        "plugins_root": configured("plugins_root", data / "plugins"),
+        "dotfiles_root": configured("dotfiles_root", data / "dotfiles" if (data / "dotfiles").is_dir() or legacy_layout else home / "dotfiles"),
+    }
+    return {HOST_PATH_FIELDS[key]: str(path) for key, path in paths.items()}
+
+
 def host_environment(cfg: dict, home: Path, runtime: dict | None = None) -> dict[str, str]:
     """Map known JSON fields to process variables; never accept arbitrary exports."""
     settings = resolve_settings(cfg)
@@ -91,12 +139,7 @@ def host_environment(cfg: dict, home: Path, runtime: dict | None = None) -> dict
         die("resources.cpus must be a positive number")
     if not isinstance(cfg.get("timezone", "UTC"), str):
         die("timezone must be a string")
-    data = cfg.get("data_root") or os.environ.get("ORCAN_DATA") or str(Path.home() / ".config/orcan")
-    projects = cfg.get("projects_root") or os.environ.get("ORCAN_PROJECTS_ROOT") or str(Path(data) / "sandbox")
-    for value in (data, projects):
-        if not isinstance(value, str) or not Path(value).is_absolute() or any(c in value for c in "\n\r$`"):
-            die("data_root and projects_root must be absolute paths without shell expansions")
-        checked_project_dir(value, must_exist=False)
+    paths = host_paths(cfg, home)
     try:
         storage = resolve_storage(cfg.get("storage"))
     except ValueError as error:
@@ -109,15 +152,26 @@ def host_environment(cfg: dict, home: Path, runtime: dict | None = None) -> dict
         die("registry supports host, repository and tag")
     if any(not isinstance(value, str) or any(c.isspace() for c in value) for value in registry.values()):
         die("registry values must be strings without whitespace")
-    root = Path(os.environ.get("ORCAN_RUNTIME_DIR") or home / "mounts")
+    root = Path(paths["ORCAN_RUNTIME_DIR"])
     workspaces = (runtime or {}).get("workspaces", [])
     ws = next((ws for ws in workspaces if ws.get("enabled") is not False), {})
+    namespace = os.environ.get("ORCAN_NAMED_INSTANCE") or "default"
+    plugin_root = Path(paths["ORCAN_PLUGINS_DIR"])
+    executor_legacy = Path(paths["ORCAN_DATA"]) / "history" / "executor" / namespace
+    has_legacy_executor = executor_legacy.is_dir() and any(executor_legacy.iterdir())
     result = {
         "IMAGE_LOCAL": image,
         "IMAGE_REGISTRY": registry.get("host", "ghcr.io"),
         "IMAGE_REPOSITORY": registry.get("repository", "akyther/orcan"),
         "IMAGE_TAG": registry.get("tag", ""),
-        "ORCAN_DATA": data, "ORCAN_PROJECTS_ROOT": projects,
+        **paths,
+        "ORCAN_COCKPIT_DATA_DIR": str(plugin_root / "cockpit" / namespace),
+        "ORCAN_EXECUTOR_DATA_DIR": str(executor_legacy if has_legacy_executor else plugin_root / "executor" / namespace),
+        "ORCAN_EXECUTOR_CONTAINER_DIR": (
+            "/home/developer/.local/share/orcan/history/executor/" + namespace
+            if has_legacy_executor
+            else "/home/developer/.local/share/orcan/plugins/executor"
+        ),
         "ORCAN_STORAGE_ROOT": storage["path"],
         "ORCAN_STORAGE_MOUNT": (storage["mount_path"] or storage["path"]) if storage["path"] else "",
         "ORCAN_STORAGE_REQUIRE_MOUNT": int(storage["require_mount"]),
@@ -128,7 +182,7 @@ def host_environment(cfg: dict, home: Path, runtime: dict | None = None) -> dict
         "ORCAN_CONFIG_HOST": str(root / "runtime-config.json"),
         "ORCAN_CONFIG": "/etc/orcan/config.json",
         "ORCAN_COMPOSE_PROJECTS": str(root / "compose-projects.generated.yml"),
-        "ORCAN_WORKSPACE_MANIFEST": str(home / "workspaces/index.json"),
+        "ORCAN_WORKSPACE_MANIFEST": str(Path(paths["ORCAN_WORKSPACES_DIR"]) / "index.json"),
         "WORKSPACE_ROOT": ws.get("root", "/home/developer"),
         "WORKSPACE_NAME": ws.get("name", ""),
         "WORKSPACE_META_PATH": ws.get("meta_path", ""),

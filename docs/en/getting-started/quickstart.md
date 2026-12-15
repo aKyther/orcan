@@ -47,11 +47,18 @@ full folder path, for example `/home/alex/projects/my-app`. Replace this example
 with your own path; keep quotes around paths containing spaces when using shell
 commands. A folder's Properties or your file manager can help you find its path.
 
-For your first session, choose **No** for a separate **worktree**; that option
-creates another working copy of the project. Choose **No** when asked to add
+For a Git project, the default **Worktree** option creates a separate checkout
+with a suggested branch name. Choose **Mount as-is** if you prefer the existing
+checkout. Choose **No** when asked to add
 another project or workspace, then confirm saving your choices.
 
 **Expected result:** Orcan saves your choices. This step does not start anything.
+
+If you want to start without a project, use `orcan init --scratch` in place of
+the workspace setup above. Continue with the same steps below. The first
+`orcan enter` will open a scratch shell in tmux, and its files will stay under
+`.orcan-scratch` in the managed projects folder. You can connect projects later
+with `orcan init PATH` followed by `orcan sync`.
 
 ## 2. Apply your choices
 

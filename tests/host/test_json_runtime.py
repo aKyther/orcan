@@ -126,3 +126,56 @@ def test_invalid_json_does_not_start_compose(tmp_path):
     result = run('source cli/lib/common.sh; docker() { echo STARTED; }; orcan_compose_build config', env)
     assert result.returncode != 0
     assert "STARTED" not in result.stdout
+
+
+def test_fresh_home_keeps_config_separate_from_runtime_and_plugin_data(tmp_path):
+    home = tmp_path / "home"
+    config_home = home / ".config/orcan"
+    config_home.mkdir(parents=True)
+    (config_home / "orcan.config.json").write_text(json.dumps({
+        "workspaces": [],
+        "plugins": {"ttyd": {"host_port": 17699}, "redis": {"workers": 2}},
+        "cockpit": {"peek_chars": 256},
+    }))
+    env = {key: value for key, value in os.environ.items()
+           if not key.startswith("ORCAN_") and key not in {"XDG_CONFIG_HOME", "CONFIG"}}
+    env.update(HOME=str(home), ORCAN_HOME=str(config_home), ORCAN_ROOT=str(ROOT))
+    result = run("bash scripts/repository/sync-runtime.sh", env)
+    assert result.returncode == 0, result.stderr
+
+    data = home / ".orcan"
+    assert (data / ".cache").is_dir()
+    assert (data / "sandbox/.worktrees").is_dir()
+    assert (data / "workspaces/index.json").is_file()
+    assert (data / "mounts/runtime-config.json").is_file()
+    assert (config_home / "dotfiles").is_dir()
+    assert not (config_home / "mounts").exists()
+    assert not (config_home / "workspaces").exists()
+    for name, field, expected in (
+        ("ttyd", "host_port", 17699), ("executor", "workers", 2),
+        ("cockpit", "peek_chars", 256),
+    ):
+        assert json.loads((data / "plugins" / name / "default/settings.json").read_text())[field] == expected
+    # Creating user dotfiles during sync must not make the next run select the old data root.
+    result = run('eval "$(python3 scripts/repository/runtime-settings.py)"; printf "%s" "$ORCAN_DATA"', env)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == str(data)
+
+
+def test_existing_agent_cache_and_executor_state_keep_their_paths(tmp_path):
+    home = tmp_path / "home"
+    legacy = home / ".config/orcan"
+    for folder in ("cache", "codex", "workspaces", "mounts", "history/executor/default/jobs"):
+        (legacy / folder).mkdir(parents=True, exist_ok=True)
+    env = {key: value for key, value in os.environ.items()
+           if not key.startswith("ORCAN_") and key not in {"XDG_CONFIG_HOME", "CONFIG"}}
+    env.update(HOME=str(home), ORCAN_HOME=str(legacy))
+    result = run('''
+eval "$(python3 scripts/repository/runtime-settings.py)"
+printf '%s\n' "$ORCAN_DATA" "$ORCAN_CACHE_DIR" "$ORCAN_WORKSPACES_DIR" "$ORCAN_RUNTIME_DIR" "$ORCAN_EXECUTOR_DATA_DIR"
+''', env)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == [
+        str(legacy), str(legacy / "cache"), str(legacy / "workspaces"),
+        str(legacy / "mounts"), str(legacy / "history/executor/default"),
+    ]

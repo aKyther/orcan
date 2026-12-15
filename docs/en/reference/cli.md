@@ -18,7 +18,8 @@ curl -fsSL https://raw.githubusercontent.com/aKyther/orcan/main/install.sh | bas
 | --- | --- |
 | `~/.local/share/orcan` | Git clone (`ORCAN_ROOT`) |
 | `~/.local/bin/orcan` | Launcher |
-| `~/.config/orcan` | Config + runtime JSON + `mounts/*` (`ORCAN_HOME`) *and* tool data / logins (`ORCAN_DATA`) — same root by default |
+| `~/.config/orcan` | User configuration and dotfiles |
+| `~/.orcan` | Default data root on new installations. Contains generated workspace and runtime files, caches, managed projects, and agent and plugin data |
 
 Override only if needed: `ORCAN_HOME=/path` or `ORCAN_USE_CWD=1` (use `./orcan.config.json` in the current directory).
 
@@ -39,6 +40,7 @@ Check with `orcan doctor`. Details: [Installation](../getting-started/installati
 | Command | Role |
 | --- | --- |
 | `orcan init` | No PATH: TUI to create/edit workspaces (default) + show; run `orcan sync` separately. `--cli`: old sequential prompt wizard instead |
+| `orcan init --scratch` | Prepare a first setup without workspaces or project folders. Then use `orcan sync`, `orcan up`, and `orcan enter`. |
 | `orcan init PATH` | Non-interactive: scaffold a single project (scripts/CI) + show; run `orcan sync` separately |
 | `orcan sync [--prune-orphans] [--no-chown PATTERN] [--chown-exclude /absolute/path]` | Apply `orcan.config.json` → runtime JSON + `mounts/*`; live-reconciles a running container. `--prune-orphans` also kills orphaned tmux sessions from a removed/renamed workspace (default: report only). Use `--no-chown "external"` to skip ownership changes for every matching name at any depth under the data root, including its subtree. Quoted shell-style globs such as `--no-chown "external*"` are supported and case-sensitive; patterns contain no slashes. Repeat either flag for multiple exclusions. Repeat `--chown-exclude` to skip ownership changes for directories and their contents, such as SSHFS mounts. Exclusions are saved in `orcan.config.json` under `ownership.excluded_names` and `ownership.excluded_paths`, and apply to every later sync. `init` saves configuration without running sync. Remove entries there to re-enable ownership changes. They do not remove projects from the workspace. |
 | `orcan migrate [--yes] [--no-symlink]` | Move configured projects under the managed root (`ORCAN_PROJECTS_ROOT`); dry-run unless `--yes` — fewer future container recreates |
@@ -69,7 +71,7 @@ Check with `orcan doctor`. Details: [Installation](../getting-started/installati
 | `orcan pull` | Pull portable all-agents `orcan:<VERSION>` → `orcan:latest` |
 | `orcan publish` | Push an all-agents `orcan:latest` (**manual**; partial images are refused) |
 | `orcan url` | Print browser terminal URL (requires `orcan up --web-terminal`) |
-| `orcan enter` / `orcan go-in` | Create or resume a workspace tmux session locally. Use `--launcher` for Cockpit, `--scratch` for a project-free tmux session, `--shell` for zsh, or `--tmux [SESSION]` to attach to an existing session. |
+| `orcan enter` / `orcan go-in` | Resume the last workspace used on the tmux server, or select one with `--choose`. Use `--launcher` for Cockpit, `--scratch` for a project-free tmux session, `--shell` for zsh, or `--tmux [SESSION]` to attach to an existing session. |
 | `orcan attach WORKSPACE` | Create or resume one configured workspace's tmux session and attach the current terminal. For a remote native terminal: `ssh -tt HOST 'orcan attach WORKSPACE'` |
 | `orcan update` | Dev channel: fast-forward this checkout to `origin/main` |
 | `orcan upgrade [--to VERSION]` | Release channel: newest release tag `vX.Y.Z` (default), or `--to` pins one (up or down) |

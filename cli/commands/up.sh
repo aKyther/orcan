@@ -30,6 +30,7 @@ orcan_cmd_up() {
         printf '  Plugin defaults: orcan settings; temporary overrides: --with NAME | --without NAME\n'
         return 0
     fi
+    orcan_load_config || return
     local preview=0 json=0 argument
     local -a startup_arguments=()
     for argument in "$@"; do

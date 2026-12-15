@@ -228,8 +228,8 @@ SHORTCUTS: list[Shortcut] = [
         "sessions",
         ("terminal",),
         (
-            "bind s run-shell '/etc/tmux/scripts/session-switch.sh'",
-            "bind w run-shell '/etc/tmux/scripts/session-switch.sh'",
+            "bind s run-shell '/etc/tmux/scripts/session-switch.sh #{q:client_name}'",
+            "bind w run-shell '/etc/tmux/scripts/session-switch.sh #{q:client_name}'",
         ),
     ),
     Shortcut(

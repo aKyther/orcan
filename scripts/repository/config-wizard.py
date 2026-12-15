@@ -218,7 +218,7 @@ def resolve_project_mount(
     workspace: str,
     prefix: str = "  ",
 ) -> str:
-    """Default: mount the path. Optional advanced help to create/pick a git worktree."""
+    """Offer a worktree first for Git repositories and mount as-is for any directory."""
     try:
         from git_worktrees import (
             format_table,
@@ -246,29 +246,20 @@ def resolve_project_mount(
         existing = []
 
     info(f"{prefix}Path: {source}")
-    info(f"{prefix}Press Enter to mount it as-is (usual choice).")
-    if not ask_yes_no(
-        f"{prefix}Create/use a separate git worktree instead?",
-        default=False,
-    ):
-        success(f"{prefix}mounting {source}")
-        return str(source)
-
-    info(f"{prefix}Advanced: separate checkout (your clone stays untouched).")
     choices_opts: list[tuple[str, str]] = [
         (
             "create",
             f"new worktree at {managed_root(ensure=False)}/{workspace}/{project_name}/",
         ),
-        ("cancel", "never mind — mount the path above"),
+        ("mount", "mount as-is"),
     ]
     if len(existing) > 1:
         info(f"{prefix}Existing worktrees:")
         info(format_table(existing))
-        choices_opts.insert(1, ("pick", "use one of the existing worktrees"))
+        choices_opts.append(("pick", "use one of the existing worktrees"))
 
     action = ask_menu(f"{prefix}Worktree options:", choices_opts, default="create")
-    if action == "cancel":
+    if action == "mount":
         success(f"{prefix}mounting {source}")
         return str(source)
 
@@ -331,11 +322,12 @@ def _create_worktree_with_retry(
         branch_exists,
         create_worktree,
         find_worktree_by_branch,
+        suggest_worktree_branch,
     )
 
     _offer_pull_before_worktree(source, prefix=prefix)
 
-    default_branch = project_name
+    default_branch = suggest_worktree_branch(source, project_name, workspace)
     while True:
         branch = ask(
             f"{prefix}Branch name for the new worktree", default_branch
@@ -644,7 +636,7 @@ def print_orientation() -> None:
     info("Quick map:")
     info("  workspace = name for a group of folders (asked first)")
     info("  project   = one folder path + its short label (asked per folder)")
-    info("  worktree  = optional separate git checkout (say n unless you need it)")
+    info("  worktree  = default separate checkout for Git projects; choose mount as-is to use the current folder")
 
 
 def print_next_steps() -> None:

@@ -45,8 +45,10 @@ class PathGuardError(ValueError):
 def checked_workspace_project(path: Path | str, config_root: Path) -> Path:
     """Reject navigation directories while allowing links to real checkouts."""
     resolved = Path(path).resolve()
+    host_meta = os.environ.get("ORCAN_WORKSPACES_DIR")
     roots = (
         (config_root / "workspaces").resolve(),
+        Path(host_meta).resolve() if host_meta else (Path.home() / ".orcan" / "workspaces").resolve(),
         Path(DEFAULT_DEVELOPER_WORKSPACES).resolve(),
     )
     for root in roots:

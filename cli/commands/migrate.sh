@@ -22,7 +22,7 @@ orcan_cmd_migrate() {
 usage: orcan migrate [--yes] [--no-symlink]
 
   Move every configured project currently outside the managed root
-  (ORCAN_PROJECTS_ROOT, default ~/.config/orcan/sandbox) under it, and
+  (ORCAN_PROJECTS_ROOT, default ~/.orcan/sandbox on new installations) under it, and
   update orcan.config.json in place.
 
   Default is a dry-run (prints the plan only). Pass --yes to actually move.

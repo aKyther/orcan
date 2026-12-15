@@ -17,7 +17,7 @@ Prefer this file over crawling the whole docs site. In a **live** Orcan workspac
 | | |
 | --- | --- |
 | **What** | Context orchestrator — workspaces, path parity, context pack; **not** model routing |
-| **Config** | Edit `orcan.config.json`; `orcan settings` edits plugins/agents/resources in a TUI; `up --plan` previews without side effects; manifests are generated; dotenv files are ignored |
+| **Config** | Edit `orcan.config.json`; `orcan settings` edits host paths, plugins, agents and resources, with a full JSON draft editor; `up --plan` previews without side effects; manifests are generated; dotenv files are ignored |
 | **API** | `orcan` CLI; Make is maintainer / `make dev-*` preview only |
 | **Ritual** | `orcan init` → `orcan sync` → `orcan build` (if needed) → `orcan up` (does **not** sync) |
 | **UX preview** | `make dev-restart` / `dev-doctor` / `dev-smoke` / `dev-visual` under isolated `orcan:dev-ux` |
@@ -29,7 +29,7 @@ Prefer this file over crawling the whole docs site. In a **live** Orcan workspac
 - **Workspaces** = named sets of projects that form one daily job
 - **Path parity** = same absolute paths on host and in the container (required for Docker-from-Docker)
 - **Context pack** = paths, ignores, AGENTS/CLAUDE seeds, and optional session brief
-- **Config is JSON only** — `orcan.config.json` under **`ORCAN_HOME`**; tool data / history under **`ORCAN_DATA`** (both default `~/.config/orcan`; no YAML user profiles, no host PyYAML stack)
+- **Config is JSON only** — `orcan.config.json` under **`ORCAN_HOME`**; tool data / history under **`ORCAN_DATA`** (`~/.config/orcan` for JSON, `~/.orcan` for data on new installations; existing data locations are preserved)
 - **Ritual** — `orcan init` → `orcan sync` → `orcan build` (when image inputs change) → `orcan up` (daily; does **not** run sync). **`orcan sync`** reconciles workspace meta on the host even when the container is down; live in-container reconcile when it is up — see [Runtime reconcile](https://akyther.github.io/orcan/latest/ideas/runtime-reconcile/)
 - **Operations and context** — `orcan sandbox pull` refreshes clean parent repositories while leaving linked task worktrees untouched. Host lifecycle, runtime plugin checks, cockpit vs direct tmux, selective project knowledge and archived handoff: [Orcan flow](https://akyther.github.io/orcan/latest/guides/orcan-flow/). No whole-transcript import or automatic model invocation.
 - **Image profiles** — JSON `build.agents` and optional `build.tools` objects; `orcan build --plan` previews. Installed clients control workspace/home seeds. Custom files are preserved; see [Image profiles](https://akyther.github.io/orcan/latest/guides/image-profiles/).

@@ -23,6 +23,7 @@ orcan_cmd_doctor() {
     }
 
     printf '%s%sorcan doctor%s\n\n' "${ORCAN_CLR_BOLD}" "" "${ORCAN_CLR_RESET}"
+    orcan_load_config || return
     printf 'Paths\n'
     check "ORCAN_ROOT" "$([[ -d ${ORCAN_ROOT} && -f ${ORCAN_ROOT}/cli/orcan.sh ]] && echo 1 || echo 0)" "${ORCAN_ROOT}"
     check "ORCAN_HOME" "$([[ -d ${ORCAN_HOME} ]] && echo 1 || echo 0)" "${ORCAN_HOME}"
@@ -43,8 +44,8 @@ orcan_cmd_doctor() {
     printf '\nEnvironment\n'
     if [[ -f "${ORCAN_CONFIG_FILE}" ]]; then
         orcan_load_config
-        local projects="${ORCAN_COMPOSE_PROJECTS:-${ORCAN_RUNTIME_DIR}/compose-projects.generated.yml}"
-        local runtime="${ORCAN_CONFIG_HOST:-${ORCAN_RUNTIME_DIR}/runtime-config.json}"
+        local projects="${ORCAN_COMPOSE_PROJECTS:-${ORCAN_RUNTIME_DIR:-${ORCAN_HOME}/mounts}/compose-projects.generated.yml}"
+        local runtime="${ORCAN_CONFIG_HOST:-${ORCAN_RUNTIME_DIR:-${ORCAN_HOME}/mounts}/runtime-config.json}"
         check "compose mounts" "$([[ -f ${projects} ]] && echo 1 || echo 0)" "${projects}"
         local git_name="${GIT_AUTHOR_NAME:-}"
         local git_email="${GIT_AUTHOR_EMAIL:-}"
@@ -53,7 +54,7 @@ orcan_cmd_doctor() {
         else
             check "git identity" "0" "set host git user.name/email, then: orcan sync"
         fi
-        local git_overlay="${ORCAN_COMPOSE_GIT:-${ORCAN_RUNTIME_DIR}/compose-git.generated.yml}"
+        local git_overlay="${ORCAN_COMPOSE_GIT:-${ORCAN_RUNTIME_DIR:-${ORCAN_HOME}/mounts}/compose-git.generated.yml}"
         if [[ -f "${git_overlay}" ]]; then
             check "git overlay (up --ssh)" "1" "${git_overlay}"
         else
@@ -163,7 +164,7 @@ orcan_cmd_doctor() {
     fi
 
     printf '\nWorkspace mapping\n'
-    local runtime_cfg="${ORCAN_CONFIG_HOST:-${ORCAN_RUNTIME_DIR}/runtime-config.json}"
+    local runtime_cfg="${ORCAN_CONFIG_HOST:-${ORCAN_RUNTIME_DIR:-${ORCAN_HOME}/mounts}/runtime-config.json}"
     if [[ -f "${runtime_cfg}" ]]; then
         local audit_container="" audit_level audit_label audit_detail
         if orcan_have docker; then
@@ -185,7 +186,7 @@ orcan_cmd_doctor() {
             ORCAN_HOME="${ORCAN_HOME}" \
                 ORCAN_DATA="${ORCAN_DATA:-}" \
                 ORCAN_PROJECTS_ROOT="${ORCAN_PROJECTS_ROOT:-}" \
-                ORCAN_COMPOSE_PROJECTS="${ORCAN_COMPOSE_PROJECTS:-${ORCAN_RUNTIME_DIR}/compose-projects.generated.yml}" \
+                ORCAN_COMPOSE_PROJECTS="${ORCAN_COMPOSE_PROJECTS:-${ORCAN_RUNTIME_DIR:-${ORCAN_HOME}/mounts}/compose-projects.generated.yml}" \
                 orcan_host_python "${ORCAN_SCRIPTS}/workspace-audit.py" \
                     --home "${ORCAN_HOME}" \
                     --container "${audit_container}" \

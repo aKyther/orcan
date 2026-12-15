@@ -32,7 +32,7 @@ orcan_cmd_sync() {
     done
 
     orcan_require_python
-    mkdir -p "${ORCAN_HOME}" "${ORCAN_RUNTIME_DIR}"
+    mkdir -p "${ORCAN_HOME}"
 
     local cfg=""
     if cfg="$(orcan_config_path)"; then

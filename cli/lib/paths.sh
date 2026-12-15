@@ -29,8 +29,6 @@ orcan_paths_init() {
 
     export ORCAN_ROOT ORCAN_HOME
     export ORCAN_CONFIG_FILE="${ORCAN_CONFIG_FILE:-${ORCAN_HOME}/orcan.config.json}"
-    export ORCAN_RUNTIME_DIR="${ORCAN_RUNTIME_DIR:-${ORCAN_HOME}/mounts}"
-    export ORCAN_DATA="${ORCAN_DATA:-${XDG_CONFIG_HOME:-${HOME}/.config}/orcan}"
 
     # Host scripts always live in the install/clone.
     export ORCAN_SCRIPTS="${ORCAN_ROOT}/scripts/repository"

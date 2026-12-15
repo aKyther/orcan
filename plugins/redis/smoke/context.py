@@ -22,10 +22,11 @@ manifest.write_text(json.dumps({'agents': {name: 1 for name in selected}}))
 os.environ['ORCAN_AGENTS_FILE'] = str(manifest)
 for command in ['init-cursor-home', 'init-claude-home', 'init-ai-statusline']:
     subprocess.run([command], check=True, stdout=subprocess.DEVNULL)
-subprocess.run(['bash', '-c', 'source /usr/local/bin/docker-entrypoint; persist_claude_config; run_init; run_init_claude_home; run_init_ai_statusline; ensure_orcan_home_map'], check=True, stdout=subprocess.DEVNULL)
-links = {path.name for path in (home / 'orcan-map/agents').iterdir()}
-expected = set(selected) | ({'cursor-app'} if 'cursor' in selected else set())
-assert links == expected
+subprocess.run(['bash', '-c', 'source /usr/local/bin/docker-entrypoint; persist_claude_config; run_init; run_init_claude_home; run_init_ai_statusline; ensure_tool_directories'], check=True, stdout=subprocess.DEVNULL)
+assert not (home / 'orcan-map').exists()
+for directory in ('.local/share/orcan/history', '.cache/npm', '.cache/pnpm',
+                  '.cache/cargo/bin', '.cache/go', '.cache/go-build'):
+    assert (home / directory).is_dir()
 project = root / 'project'
 project.mkdir()
 subprocess.run(['orcan-init-project', str(project)], check=True, stdout=subprocess.DEVNULL)

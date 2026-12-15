@@ -36,7 +36,7 @@ Story: `docs/en/why-orcan.md` → `ideas/core-ideas.md` → `ideas/mental-model.
 | | |
 | --- | --- |
 | **Public API** | `orcan` CLI (`bin/orcan`, `cli/`) — not Make |
-| **Config** | JSON only: `orcan.config.json` under **`ORCAN_HOME`** (default `~/.config/orcan/`). Tool data / history: **`ORCAN_DATA`** (same default root; see `orcan help`) |
+| **Config** | JSON only: `orcan.config.json` under **`ORCAN_HOME`** (default `~/.config/orcan/`). Tool data / history: **`ORCAN_DATA`** (default `~/.orcan` for new installations) |
 | **Ritual** | `orcan init` → `orcan settings` → `orcan sync` → `orcan build` (when needed) → `orcan up` (start only) |
 | **Runtime** | `orcan enter` → tmux 3.6a → zsh; `orcan enter --launcher` opens Cockpit; CMD = `orcan-supervisord` (`keepalive` or `ttyd`) |
 | **Cockpit** | Top: `🌀 orcan` (About) + workspace pill + metrics · Overlay: workspaces + glance · Center: tmux · Bottom: status. Keys: **F4** · **F1**/? · **F5** brief · **`i`** · **`lg`** |
@@ -74,6 +74,24 @@ container CMD → orcan-supervisord → keepalive|ttyd
 - Terminal UI guide: `docs/en/guides/terminal-ui.md`; rule `.cursor/rules/terminal-ui.mdc`
 - Version SoT: `plugins/cockpit/pyproject.toml` → `version`; root `VERSION` is a mirror
 - Docs: English; B1–B2; story before commands; `docs/STYLE_GUIDE.md`
+
+### Settings, host data and project selection
+
+- Use `orcan settings` to edit and review user configuration, including host
+  paths and plugin values. Keep one authored JSON configuration for each instance.
+- Keep user configuration and dotfiles under `ORCAN_HOME` (default
+  `~/.config/orcan`). On new installations use `ORCAN_DATA` (default `~/.orcan`)
+  for cache (`.cache/`), generated workspace and runtime files (`workspaces/`
+  and `mounts/`), and managed projects and scratch (`sandbox/`). Preserve
+  existing installs and migrate explicitly.
+- Keep agent sessions and logins in separate agent-owned mounts. Keep generated
+  plugin settings and plugin state under `plugins/<plugin>/<instance>/` in the
+  data root. Cockpit, ttyd and the executor each own their plugin directory.
+  The executor uses the `executor/` directory and keeps its public `redis`
+  plugin ID and aliases.
+- When adding a Git project, offer a separate worktree first with an editable
+  `<project>-<workspace>` branch. Offer Mount as-is second and use it for non-Git
+  directories and already selected managed checkouts.
 
 ### SSH inside the container
 
@@ -268,7 +286,7 @@ version. Historical tags and changelog sections remain unchanged.
 Hard-won; `run_test()` / headless `Pilot` often miss these — verify thin chrome via real pty + `pyte` when needed.
 
 - **Box model:** a Textual widget with `height: 1` *and* a single-sided `border-top`/`border-bottom` consumes the whole row (content never appears). `#top-bar` / `#status-bar` are `height: 3` bordered cards for this reason — keep an even height if you re-add a border.
-- **tmux status:** `status on` (one row, window tabs). Identity/metrics live in cockpit bars — raw `tmux attach` / `orcan enter --tmux` will not show CPU/RAM/branch. Prefer `status on` over `status 1` (live reload `prefix r` rejects `1`).
+- **tmux status:** `status on` (one row with workspace name and window tabs). CPU/RAM/branch details live in Cockpit. Prefer `status on` over `status 1` (live reload `prefix r` rejects `1`).
 - **Alt+1..9:** right-Alt/AltGr on international Windows layouts often fails — use `prefix 0`..`prefix 9` fallback (`keybindings.conf`).
 - **Buttons:** override Textual `DEFAULT_CSS` (`border: none; min-width: 0`) for compact rows; very narrow forced `Button` can corrupt a row — prefer `Static` + `on_click` (`#sidebar-toggle`). `Button.press()` debounces ~0.2s — space `pilot.click()` with `pause(0.3)`.
 - **`#center`:** no outer padding on `#center` itself (aligns with `#workspaces` / `#top-bar`).

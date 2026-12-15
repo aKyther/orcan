@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Stop creating the redundant `~/orcan-map` shortcut directory in the container.
+- Separate host configuration from new installations’ data under `~/.orcan`. Edit host paths and the full JSON draft in Settings. Group generated settings and state by plugin.
+- Default new Git projects to worktrees with an editable project-and-workspace branch name.
+- Add `orcan init --scratch` to prepare a first Orcan setup without projects.
+- Resume the last workspace on entry, switch to configured workspaces without starting every session, and show the active workspace on the tmux status bar.
+- Preserve multiline Vim paste indentation with `tmux-256color` and bracketed paste from the tmux buffer.
+
 - Open tmux directly with `orcan enter`. Use `--launcher` for Cockpit or `--scratch` for a project-free shell with a persistent working folder.
 
 

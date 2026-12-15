@@ -4,15 +4,16 @@
 orcan_cmd_init() {
     local project_dir=""
     local workspace="${WORKSPACE:-}"
-    local cli_mode=""
+    local cli_mode="" scratch=""
 
     while [[ $# -gt 0 ]]; do
         case "$1" in
             -h | --help)
-                printf 'usage: orcan init [PATH] [--cli]\n'
+                printf 'usage: orcan init [PATH | --scratch] [--cli]\n'
                 printf '  No PATH: TUI to create/edit workspaces (default) — pick a folder,\n'
                 printf '           multi-select repos, or manage what is already configured.\n'
                 printf '           --cli: old sequential prompt wizard instead of the TUI.\n'
+                printf '  --scratch: prepare a first setup with no workspaces or projects.\n'
                 printf '  PATH:    non-interactive — connect one project from PATH (or confirm it is\n'
                 printf '           already connected); useful for scripts/CI.\n'
                 printf '  Saves configuration only. Run orcan sync separately to apply it.\n'
@@ -23,6 +24,10 @@ orcan_cmd_init() {
             --no-chown | --chown-exclude)
                 orcan_usage_error "orcan init: $1 belongs to orcan sync; run init first, then orcan sync $1 VALUE"
                 return 2
+                ;;
+            --scratch)
+                scratch=1
+                shift
                 ;;
             --cli)
                 cli_mode=1
@@ -39,10 +44,17 @@ orcan_cmd_init() {
         esac
     done
 
+    if [[ -n "${scratch}" && -n "${project_dir}${cli_mode}" ]]; then
+        orcan_usage_error "orcan init --scratch cannot be combined with PATH or --cli"
+    fi
+
     orcan_require_python
     mkdir -p "${ORCAN_HOME}"
 
-    if [[ -z "${project_dir}" ]]; then
+    if [[ -n "${scratch}" ]]; then
+        orcan_host_python "${ORCAN_SCRIPTS}/config-scaffold.py" \
+            --config "${ORCAN_CONFIG_FILE}" --scratch || return
+    elif [[ -z "${project_dir}" ]]; then
         local editor=context_tui.py editor_status=0
         if [[ -n "${cli_mode}" ]]; then
             editor=config-wizard.py

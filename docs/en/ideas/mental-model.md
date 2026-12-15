@@ -105,7 +105,7 @@ Path parity is not a random feature. It follows from “agents may run Docker ag
 ## Sandbox as the stable anchor
 
 Managed project checkouts and Orcan worktrees live under
-`$ORCAN_PROJECTS_ROOT` (default `~/.config/orcan/sandbox`). That directory is
+`$ORCAN_PROJECTS_ROOT` (default `~/.orcan/sandbox` for new installations). That directory is
 **one always-mounted bind** in Compose.
 
 | Piece | Role |

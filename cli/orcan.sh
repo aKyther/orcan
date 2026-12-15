@@ -19,12 +19,13 @@ if [[ "${1:-}" == "--instance" ]]; then
         exit 2
     fi
     export ORCAN_HOME="${base_home}/instances/${instance}"
-    export ORCAN_DATA="${ORCAN_DATA:-${base_home}}"
+    if [[ -n "${ORCAN_INSTANCES_ROOT:-}" && -z "${ORCAN_DATA:-}" ]]; then
+        export ORCAN_DATA="${base_home}"
+    fi
     export ORCAN_INSTANCE="${instance}"
     export ORCAN_NAMED_INSTANCE="${instance}"
     export COMPOSE_PROJECT_NAME="orcan-${instance}"
     export ORCAN_CONFIG_FILE="${ORCAN_HOME}/orcan.config.json"
-    export ORCAN_RUNTIME_DIR="${ORCAN_HOME}/mounts"
     shift 2
 fi
 

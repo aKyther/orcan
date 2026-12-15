@@ -121,41 +121,13 @@ run_init_ai_statusline() {
     "${AI_STATUSLINE_SCRIPT}" || true
 }
 
-ensure_orcan_home_map() {
-    # Visible sandbox map under ~/orcan-map (symlinks only — tools keep ~/.cursor etc.).
-    local root="${HOME}/orcan-map"
-    local history_dir="${HOME}/.local/share/orcan/history"
-    local dotfiles="${ORCAN_DOTFILES:-${HOME}/.config/orcan/dotfiles}"
-    mkdir -p "${root}/agents" "${history_dir}" \
+ensure_tool_directories() {
+    mkdir -p "${HOME}/.local/share/orcan/history" \
         "${HOME}/.cache/npm" \
         "${HOME}/.cache/pnpm" \
         "${HOME}/.cache/cargo/bin" \
         "${HOME}/.cache/go" \
         "${HOME}/.cache/go-build"
-
-    local client target
-    for client in cursor claude codex gemini copilot; do
-        target="${HOME}/.${client}"
-        if orcan-agent-enabled "${client}"; then
-            ln -sfn "${target}" "${root}/agents/${client}"
-        elif [[ -L "${root}/agents/${client}" && "$(readlink "${root}/agents/${client}")" == "${target}" ]]; then
-            rm -- "${root}/agents/${client}"
-        fi
-    done
-    if orcan-agent-enabled cursor; then
-        ln -sfn "${HOME}/.config/cursor" "${root}/agents/cursor-app"
-    elif [[ -L "${root}/agents/cursor-app" && "$(readlink "${root}/agents/cursor-app")" == "${HOME}/.config/cursor" ]]; then
-        rm -- "${root}/agents/cursor-app"
-    fi
-    ln -sfn "${HOME}/.cache" "${root}/cache"
-    ln -sfn "${history_dir}" "${root}/history"
-    ln -sfn "${dotfiles}" "${root}/dotfiles"
-    if [[ -d "${HOME}/workspaces" ]]; then
-        ln -sfn "${HOME}/workspaces" "${root}/workspaces"
-    fi
-    if [[ -f /opt/orcan/container-home-README.md ]]; then
-        cp -f /opt/orcan/container-home-README.md "${root}/README.md"
-    fi
 }
 
 seed_managed_default() {
@@ -304,7 +276,7 @@ ensure_shell_home() {
     mkdir -p "${HOME}/.ssh"
     chmod 700 "${HOME}/.ssh" 2>/dev/null || true
 
-    ensure_orcan_home_map
+    ensure_tool_directories
 
     if [[ -f "${HOME}/.profile" ]]; then
         if grep -q 'cursor-dev-path\|cind-path' "${HOME}/.profile" 2>/dev/null; then

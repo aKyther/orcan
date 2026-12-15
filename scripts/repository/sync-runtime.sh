@@ -98,14 +98,12 @@ ORCAN_DATA_SUBDIRS=(
     codex
     gemini
     copilot
-    cache
     history
-    dotfiles
     context
     sandbox
     state
 )
-mkdir -p "${ORCAN_DATA}"
+mkdir -p "${ORCAN_DATA}" "${ORCAN_CACHE_DIR}" "${ORCAN_DOTFILES_DIR}" "${ORCAN_COCKPIT_DATA_DIR}" "${ORCAN_EXECUTOR_DATA_DIR}"
 for sub in "${ORCAN_DATA_SUBDIRS[@]}"; do
     mkdir -p "${ORCAN_DATA}/${sub}"
 done
@@ -116,7 +114,7 @@ mkdir -p "${ORCAN_PROJECTS_ROOT}/.worktrees"
 
 # Seed example overlays once (never overwrite user files).
 DOTFILES_SRC="${ORCAN_ROOT}/docker/rootfs/opt/orcan/dotfiles"
-DOTFILES_DST="${ORCAN_DATA}/dotfiles"
+DOTFILES_DST="${ORCAN_DOTFILES_DIR}"
 if [[ -d "${DOTFILES_SRC}" ]]; then
     mkdir -p "${DOTFILES_DST}/zshrc.d" "${DOTFILES_DST}/bashrc.d"
     if [[ -f "${DOTFILES_SRC}/README.md" && ! -e "${DOTFILES_DST}/README.md" ]]; then

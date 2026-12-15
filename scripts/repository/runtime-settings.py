@@ -10,7 +10,7 @@ import subprocess
 from pathlib import Path
 
 from config_io import load_config
-from host_config import host_environment
+from host_config import host_environment, host_paths
 
 STATE_KEYS = {
     "WITH_DOCKER", "WITH_GIT", "WITH_NETWORK", "WITH_TTYD", "WITH_TTYD_AUTH",
@@ -58,7 +58,7 @@ def main() -> None:
     home = Path(args.home).resolve()
     config = Path(args.config) if args.config else home / "orcan.config.json"
     cfg = load_config(config) if config.exists() else {}
-    runtime_path = Path(os.environ.get("ORCAN_RUNTIME_DIR") or home / "mounts") / "runtime-config.json"
+    runtime_path = Path(host_paths(cfg, home)["ORCAN_RUNTIME_DIR"]) / "runtime-config.json"
     runtime = json.loads(runtime_path.read_text()) if runtime_path.exists() else {}
     values = host_environment(cfg, home, runtime)
     from orcan.plugin_registry import resolve

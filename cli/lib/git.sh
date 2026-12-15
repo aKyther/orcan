@@ -108,7 +108,8 @@ orcan_git_fetch_origin() {
 }
 
 orcan_git_clear_update_hint_cache() {
-    rm -f "${ORCAN_DATA:-${XDG_CONFIG_HOME:-${HOME}/.config}/orcan}/cache/update-check" 2>/dev/null || true
+    orcan_load_config 2>/dev/null || true
+    rm -f "${ORCAN_CACHE_DIR:-${ORCAN_DATA:-${HOME}/.orcan}/.cache}/update-check" 2>/dev/null || true
 }
 
 # Detach HEAD on an existing local release tag (after fetch).
@@ -149,7 +150,7 @@ orcan_maybe_hint_upgrade() {
         return 0
     fi
 
-    cache_dir="${ORCAN_DATA:-${XDG_CONFIG_HOME:-${HOME}/.config}/orcan}/cache"
+    cache_dir="${ORCAN_CACHE_DIR:-${ORCAN_DATA:-${HOME}/.orcan}/.cache}"
     cache_file="${cache_dir}/update-check"
     mkdir -p "${cache_dir}" 2>/dev/null || true
     now="$(date +%s 2>/dev/null || echo 0)"

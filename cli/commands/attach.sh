@@ -39,7 +39,7 @@ EOF
     while IFS=$'\t' read -r name root session _repos; do
         [[ "${name}" == "${workspace}" ]] || continue
         [[ -n "${root}" && -n "${session}" ]] || break
-        orcan_record_workspace_use || true
+        orcan_record_workspace_use "${name}" || true
         orcan_info "attaching workspace: ${workspace}"
         orcan_enter_exec cursor-tmux-workspace-attach "${session}" "${root}" "${name}"
         return $?

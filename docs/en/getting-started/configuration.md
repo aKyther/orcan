@@ -141,9 +141,33 @@ orcan context show
 | `mounts/compose-git.generated.yml` | Written by `orcan up --ssh` (SSH mounts) |
 | `mounts/compose-network.generated.yml` | Written by `orcan up --network NAME` (join an existing Docker network) |
 | `workspaces/<name>/` | Host-backed workspace meta |
-| `$ORCAN_DATA` tree | Default `~/.config/orcan` (Cursor/Claude home, caches) |
+| `$ORCAN_DATA` tree | Persistent agent data, cache and history |
 
 Do not edit or commit generated `mounts/` or `workspaces/` files.
+
+## Configuration and data directories
+
+Orcan keeps `orcan.config.json` and user dotfiles in `~/.config/orcan` on new
+installations. **Host paths** in `orcan settings` shows the resolved locations.
+Use **Edit all settings as JSON** to change options without a dedicated form.
+
+| Host path for new installs | Contents |
+| --- | --- |
+| `~/.config/orcan/orcan.config.json` | User settings, including plugin settings |
+| `~/.config/orcan/dotfiles` | Custom tmux, Vim and shell options |
+| `~/.orcan/.cache` | Tool caches mounted at the container user's `~/.cache` |
+| `~/.orcan/workspaces` and `~/.orcan/mounts` | Generated workspaces, mounts and startup state |
+| `~/.orcan/sandbox` | Managed projects, worktrees and the scratch folder |
+| `~/.orcan/{codex,claude,cursor,cursor-app,gemini,copilot}` | Agent logins and session data at their usual paths in the container |
+| `~/.orcan/history` | Shell and Orcan history |
+| `~/.orcan/plugins/<plugin>/<instance>` | Generated settings and plugin-owned data, such as Cockpit reconnect state or executor jobs |
+
+`orcan sync` regenerates plugin settings from the user's JSON, using
+`plugins/executor` for the `redis` plugin. Named instances have separate
+generated workspace and runtime directories. Existing installations retain
+their detected paths. Changing a path in Settings prepares new mount sources on
+sync. Move existing data separately if you want to use it at the new location.
+Projects outside the managed root keep their host paths inside the container.
 
 ## Upgrade from dotenv configuration
 

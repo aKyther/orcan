@@ -29,7 +29,7 @@ Use **F4** for an existing workspace. To connect another project, follow
 
 ## Can I customize aliases / tmux / vim?
 
-**Yes.** Put overlays in `$ORCAN_DATA/dotfiles` (default `~/.config/orcan/dotfiles`). Image defaults stay; your files are bind-mounted. See [User dotfiles](guides/dotfiles.md). For the shared Warm Graphite / Amber terminal look (tmux, starship, lazygit, …): [Terminal UI](guides/terminal-ui.md).
+**Yes.** Put overlays in `~/.config/orcan/dotfiles` (or the configured dotfiles root). Image defaults stay; your files are bind-mounted. See [User dotfiles](guides/dotfiles.md). For the shared Warm Graphite / Amber terminal look (tmux, starship, lazygit, …): [Terminal UI](guides/terminal-ui.md).
 
 ## Must I use the browser (ttyd)?
 
@@ -71,8 +71,6 @@ Under `$ORCAN_DATA` (default `~/.config/orcan`):
 | `cache/` | All tool caches under container `~/.cache` (npm, pnpm, cargo, go, uv, …) |
 | `history/` | Shell history (`HISTFILE`) |
 | `dotfiles/` | Personal shell/tmux/vim overlays |
-
-Browse the sandbox map inside the container at `~/orcan-map/` (symlinks only).
 
 After `orcan build --agent codex --force` / restart, you should **not** need to `/login` again unless you wiped `$ORCAN_DATA` or never completed login while the volume was mounted.
 

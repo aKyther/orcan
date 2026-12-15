@@ -10,7 +10,7 @@ Image defaults (aliases under `/etc/orcan/shell`, tmux under `/etc/tmux`, skel v
 
 | Host | Container |
 | --- | --- |
-| `$ORCAN_DATA/dotfiles` (default `~/.config/orcan/dotfiles`) | `~/.config/orcan/dotfiles` |
+| `~/.config/orcan/dotfiles` (or the configured dotfiles root) | `~/.config/orcan/dotfiles` |
 
 `orcan sync` creates the directory and copies `*.example` files once (never overwrites your files).
 

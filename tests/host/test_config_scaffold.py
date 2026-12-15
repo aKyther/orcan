@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -15,6 +16,43 @@ pytestmark = pytest.mark.integration
 
 ROOT = Path(__file__).resolve().parents[2]
 SCAFFOLD = ROOT / "scripts" / "repository" / "config-scaffold.py"
+
+
+@pytest.mark.parametrize(
+    ("existing", "expected"),
+    [
+        (None, {"workspaces": []}),
+        ({"tmux": {"initial_windows": 1}}, {"tmux": {"initial_windows": 1}, "workspaces": []}),
+        ({"workspaces": [{"name": "dev", "projects": [{"name": "repo", "path": "/repo"}]}]}, None),
+        ({"projects": [{"name": "repo", "path": "/repo"}]}, None),
+    ],
+)
+def test_init_scratch(tmp_path, existing, expected):
+    command = [str(ROOT / "bin" / "orcan"), "--instance", "test", "init", "--scratch"]
+    config = tmp_path / "instances" / "test" / "orcan.config.json"
+    config.parent.mkdir(parents=True)
+    if existing is not None:
+        config.write_text(json.dumps(existing), encoding="utf-8")
+    first_save = None
+    for _ in range(1 if expected is None else 2):
+        result = subprocess.run(
+            command,
+            env={**os.environ, "ORCAN_INSTANCES_ROOT": str(tmp_path)},
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        if expected is None:
+            assert result.returncode != 0
+            assert "orcan enter --scratch" in result.stderr
+            assert config.read_text(encoding="utf-8") == json.dumps(existing)
+        else:
+            assert result.returncode == 0, result.stderr
+            assert json.loads(config.read_text(encoding="utf-8")) == expected
+            current = config.read_bytes()
+            if first_save is not None:
+                assert current == first_save
+            first_save = current
 
 
 class ConfigScaffoldTests(unittest.TestCase):

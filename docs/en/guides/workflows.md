@@ -27,10 +27,17 @@ orcan enter --launcher
 ```
 
 With a single workspace, `orcan enter` opens it directly. With more than one,
-choose by number, or use `orcan attach WORKSPACE` to skip the prompt. Inside
-tmux, use **Ctrl+Space**, then **s**, to switch sessions.
+it resumes the last workspace used on the running tmux server. If no remembered
+workspace is available, choose by number. Use `orcan enter --choose` to show the
+list again, or `orcan attach WORKSPACE` to select by name.
 
-Use `orcan enter --scratch` for a project-free shell in the running container.
+Inside tmux, press **Ctrl+Space**, then **s**, to switch sessions. The menu shows
+configured workspaces and live sessions. Choosing a workspace marked **(new)**
+starts its session. The active workspace appears on the left of the tmux status bar.
+
+For a first setup without projects, start with `orcan init --scratch`, then
+follow the [first-session steps](../getting-started/quickstart.md#2-apply-your-choices).
+Use `orcan enter --scratch` for a project-free shell in a running container.
 Orcan also uses it when the running configuration lists no workspaces. Files live
 in `.orcan-scratch` under the managed projects root and survive container
 recreation. The session itself lasts until it exits or the container stops.
@@ -182,7 +189,7 @@ checkout location.
 
 **When:** you want a second checkout without changing the clone you use for `main` / pulls.
 
-In the wizard, after you enter a project path, answer **yes** to the advanced worktree question (default is **no** — just mount the path).
+In the wizard, select **new worktree** for a separate checkout, or **mount as-is** for the selected folder. The suggested branch includes the project and workspace names.
 
 Or non-interactively:
 
@@ -304,7 +311,7 @@ The command asks for `yes`, stops Orcan Compose variants, and removes the
 launcher plus a standard installer clone. A development checkout is reported
 and kept. `--purge-data` removes `ORCAN_HOME`/`ORCAN_DATA` contents but protects
 the full `ORCAN_PROJECTS_ROOT` and configured project paths. With the default
-layout this leaves `~/.config/orcan/sandbox` in place. `--purge-images` targets
+layout this leaves the managed sandbox in place. `--purge-images` targets
 only local tags matching `orcan:*`; an image still used by another container is
 reported and kept.
 

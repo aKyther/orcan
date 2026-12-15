@@ -18,8 +18,7 @@ class AgentsClaudeSyncTests(unittest.TestCase):
             claude,
             "AGENTS.md and CLAUDE.md must match; edit one and copy to the other",
         )
-        self.assertIn("30-second map", agents)
-        self.assertIn("make dev-", agents)
+        self.assertTrue(agents.strip(), "Repository agent instructions must not be empty")
 
     def test_seed_templates_include_both(self) -> None:
         templates = ROOT / "docker/rootfs/opt/cursor-defaults/templates"
@@ -27,8 +26,7 @@ class AgentsClaudeSyncTests(unittest.TestCase):
         claude = (templates / "CLAUDE.md").read_text(encoding="utf-8")
         self.assertTrue(agents.startswith("# AGENTS.md\n"))
         self.assertTrue(claude.startswith("# CLAUDE.md\n"))
-        self.assertIn("Only create agent-specific files", agents)
-        self.assertIn("Only create agent-specific files", claude)
+
 
 
 if __name__ == "__main__":

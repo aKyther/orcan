@@ -8,7 +8,7 @@ _orcan_compose_file() {
     if [[ -n "${override}" ]]; then
         printf '%s\n' "${override}"
     else
-        printf '%s\n' "${ORCAN_RUNTIME_DIR}/${2}"
+        printf '%s\n' "${ORCAN_RUNTIME_DIR:-${ORCAN_HOME}/mounts}/${2}"
     fi
 }
 
@@ -83,7 +83,8 @@ orcan_compose_build() {
 }
 
 orcan_up_state_file() {
-    printf '%s\n' "${ORCAN_RUNTIME_DIR}/up-state.json"
+    if [[ -z "${ORCAN_RUNTIME_DIR:-}" ]]; then orcan_load_config || return; fi
+    printf '%s\n' "${ORCAN_RUNTIME_DIR:-${ORCAN_HOME}/mounts}/up-state.json"
 }
 
 # Persist the last `orcan up` overlay combo so down/logs can reuse it.
@@ -108,7 +109,8 @@ orcan_write_up_state() {
 # Last requested `orcan up` flags; unlike up-state.json, `orcan down` keeps it
 # so `orcan up --resume` can restore the same stack. Never stores credentials.
 orcan_last_up_file() {
-    printf '%s\n' "${ORCAN_RUNTIME_DIR}/last-up.json"
+    if [[ -z "${ORCAN_RUNTIME_DIR:-}" ]]; then orcan_load_config || return; fi
+    printf '%s\n' "${ORCAN_RUNTIME_DIR:-${ORCAN_HOME}/mounts}/last-up.json"
 }
 
 orcan_write_last_up() {

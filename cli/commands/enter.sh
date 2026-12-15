@@ -15,18 +15,14 @@ orcan_enter_exec() {
 
 # Best-effort recent/history row for `orcan context recent` — never blocks
 # or fails the actual enter. See scripts/repository/history.py. Workspace
-# granularity only (no --project-path): a workspace can hold several
-# projects and `orcan enter` doesn't pick one, unlike e.g. a future
-# per-project "resume last work item" flow.
+# granularity only (no --project-path).
 orcan_record_workspace_use() {
-    orcan_load_config
-    [[ -n "${WORKSPACE_NAME:-}" ]] || return 0
+    local workspace="$1" data
     orcan_require_python 2>/dev/null || return 0
-    ORCAN_DATA="${ORCAN_DATA:-${HOME}/.config/orcan}" \
-        orcan_host_python "${ORCAN_SCRIPTS}/history.py" \
-            --data "${ORCAN_DATA:-${HOME}/.config/orcan}" \
-            record --workspace "${WORKSPACE_NAME}" \
-        >/dev/null 2>&1
+    orcan_load_config || return 0
+    data="${ORCAN_DATA:-${HOME}/.config/orcan}"
+    orcan_host_python "${ORCAN_SCRIPTS}/history.py" --data "${data}" \
+        record --workspace "${workspace}" >/dev/null 2>&1
 }
 
 orcan_enter_scratch() {
@@ -41,7 +37,7 @@ orcan_enter_scratch() {
 }
 
 orcan_enter_workspace() {
-    local rows row name root session selected=
+    local choose="$1" rows row name root session selected='' last=''
     local workspaces=() workspace_rows=()
     rows="$(orcan_enter_exec orcan-workspaces bootstrap)" \
         || orcan_die "could not read workspaces from the running container"
@@ -51,33 +47,48 @@ orcan_enter_workspace() {
         workspace_rows+=("${row}")
     done <<< "${rows}"
 
-    case "${#workspaces[@]}" in
-        0) orcan_enter_scratch; return $? ;;
-        1) row="${workspace_rows[0]}" ;;
-        *)
-            if [[ ! -t 0 ]]; then
-                printf '  %s\n' "${workspaces[@]}" >&2
-                orcan_die "pick a workspace: orcan attach WORKSPACE"
-            fi
-            local PS3="Workspace number: "
-            select selected in "${workspaces[@]}"; do
-                [[ -n "${selected}" ]] || continue
-                for row in "${workspace_rows[@]}"; do
-                    [[ "${row%%$'\t'*}" == "${selected}" ]] && break
-                done
+    if [[ "${choose}" == 0 && "${#workspaces[@]}" -gt 1 ]]; then
+        last="$(orcan_enter_exec tmux show-options -gqv @orcan-last-workspace 2>/dev/null)" || last=
+    fi
+    if [[ -n "${last}" ]]; then
+        for row in "${workspace_rows[@]}"; do
+            if [[ "${row%%$'\t'*}" == "${last}" ]]; then
+                selected="${last}"
                 break
-            done
-            [[ -n "${selected:-}" ]] || return 1
-            ;;
-    esac
+            fi
+        done
+    fi
+
+    if [[ -z "${selected}" ]]; then
+        case "${#workspaces[@]}" in
+            0) orcan_enter_scratch; return $? ;;
+            1) row="${workspace_rows[0]}" ;;
+            *)
+                if [[ ! -t 0 ]]; then
+                    printf '  %s\n' "${workspaces[@]}" >&2
+                    orcan_die "pick a workspace: orcan attach WORKSPACE"
+                fi
+                local PS3="Workspace number: "
+                select selected in "${workspaces[@]}"; do
+                    [[ -n "${selected}" ]] || continue
+                    for row in "${workspace_rows[@]}"; do
+                        [[ "${row%%$'\t'*}" == "${selected}" ]] && break
+                    done
+                    break
+                done
+                [[ -n "${selected:-}" ]] || return 1
+                ;;
+        esac
+    fi
 
     IFS=$'\t' read -r name root session <<< "${row}"
+    orcan_record_workspace_use "${name}" || true
     orcan_enter_exec cursor-tmux-workspace-attach "${session}" "${root}" "${name}"
 }
 
 orcan_cmd_enter() {
     local mode="workspace"
-    local session=""
+    local session="" choose=0
 
     while [[ $# -gt 0 ]]; do
         case "$1" in
@@ -87,6 +98,11 @@ orcan_cmd_enter() {
                 ;;
             -l | --launcher)
                 mode="launcher"
+                shift
+                ;;
+            --choose)
+                mode="workspace"
+                choose=1
                 shift
                 ;;
             --scratch)
@@ -105,11 +121,12 @@ orcan_cmd_enter() {
                 ;;
             -h | --help)
                 cat <<'EOF'
-usage: orcan enter [--launcher|--scratch|--shell|--tmux [SESSION]]
+usage: orcan enter [--choose|--launcher|--scratch|--shell|--tmux [SESSION]]
 
   Enter the running Orcan container from a local terminal (same stack as ttyd).
 
-  (default)                create or resume a workspace tmux session
+  (default)                create or resume the last workspace tmux session
+  --choose                 choose a workspace by number when there are several
   --launcher / -l          open Cockpit (agent-launcher)
   --scratch                create or resume tmux in a project-free folder
   --shell / -s             interactive zsh (not in tmux)
@@ -131,11 +148,10 @@ EOF
     done
 
     orcan_require_docker
-    orcan_record_workspace_use || true
 
     case "${mode}" in
         workspace)
-            orcan_enter_workspace
+            orcan_enter_workspace "${choose}"
             ;;
         scratch)
             orcan_enter_scratch

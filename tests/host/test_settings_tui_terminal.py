@@ -6,8 +6,10 @@ import json
 import os
 import pty
 import select
+import shlex
 import struct
 import subprocess
+import sys
 import termios
 import time
 from pathlib import Path
@@ -18,8 +20,20 @@ pytestmark=pytest.mark.integration
 ROOT=Path(__file__).resolve().parents[2]
 
 
-@pytest.mark.parametrize('save,save_key',[(False,b's'),(True,b's'),(True,b'\n')])
-@pytest.mark.parametrize('section',['plugins','agents','storage'])
+# Exercise each editor's save flow. Cancel and the alternate save shortcut
+# are shared by all pages, so one case each covers those paths.
+@pytest.mark.parametrize(
+    'section,save,save_key',
+    [
+        ('plugins', True, b's'),
+        ('agents', True, b's'),
+        ('storage', True, b's'),
+        ('paths', True, b's'),
+        ('json', True, b's'),
+        ('paths', False, b's'),
+        ('plugins', True, b'\n'),
+    ],
+)
 def test_settings_terminal_selection_review_save_and_cancel(tmp_path,save,save_key,section):
     path=tmp_path/'orcan.config.json'
     path.write_text('{"workspaces":[],"build":{"agents":["codex"],"tools":[]}}')
@@ -27,6 +41,20 @@ def test_settings_terminal_selection_review_save_and_cancel(tmp_path,save,save_k
     master,slave=pty.openpty()
     fcntl.ioctl(slave,termios.TIOCSWINSZ,struct.pack('HHHH',28,120,0,0))
     env={**os.environ,'TERM':'xterm-256color','ORCAN_HOME':str(tmp_path),'ORCAN_CONFIG_FILE':str(path),'ORCAN_RUNTIME_DIR':str(tmp_path/'mounts'),'CONFIG':''}
+    original_data_root = str(tmp_path / 'old-data')
+    new_data_root = str(tmp_path / 'new-data')
+    env['ORCAN_DATA'] = original_data_root
+    if section == 'json':
+        editor = tmp_path / 'editor.py'
+        editor.write_text(
+            "import json, sys\n"
+            "from pathlib import Path\n"
+            "path = Path(sys.argv[1])\n"
+            "data = json.loads(path.read_text())\n"
+            "data['cockpit'] = {'peek_chars': 256}\n"
+            "path.write_text(json.dumps(data))\n"
+        )
+        env['VISUAL'] = shlex.join([sys.executable, str(editor)])
     proc=subprocess.Popen([str(ROOT/'bin/orcan'),'settings'],cwd=ROOT,env=env,stdin=slave,stdout=slave,stderr=slave,close_fds=True)
     os.close(slave)
     output=bytearray()
@@ -54,16 +82,27 @@ def test_settings_terminal_selection_review_save_and_cancel(tmp_path,save,save_k
             os.write(master,b'j\n')
             until(b'Image contents only')
             os.write(master,b' ')  # Claude row; select it for the image.
-        else:
+        elif section=='storage':
             os.write(master,b'jjjjj\n')
             until(b'Artifact storage host path')
             os.write(master,b'\n')
             until(b'Confirm')
             os.write(master,b'/mnt/remote storage\n')
+        elif section == 'paths':
+            os.write(master, b'jjjjjj\n')
+            until(b'Data root')
+            os.write(master, b'\n')
+            until(b'Confirm')
+            os.write(master, b'\x7f' * len(original_data_root) + new_data_root.encode() + b'\n')
+        else:
+            os.write(master, b'jjjjjjj\n')
         until(b'unsaved')
         if save:
             os.write(master,b'r')
-            until(b'plugins.redis.enabled' if section=='plugins' else b'storage.path' if section=='storage' else b'Image agents:')
+            until({
+                'plugins': b'plugins.redis.enabled', 'storage': b'storage.path', 'agents': b'Image agents:',
+                'paths': b'data_root', 'json': b'cockpit: changed in the JSON draft',
+            }[section])
             os.write(master,save_key)
             until(b'Save the reviewed settings?')
             os.write(master,b'y\n')
@@ -80,6 +119,11 @@ def test_settings_terminal_selection_review_save_and_cancel(tmp_path,save,save_k
             elif section=='storage':
                 assert cfg['storage']=={'path':'/mnt/remote storage','mount_path':'','require_mount':True}
                 assert cfg['build']['agents']==['codex']
+            elif section == 'paths':
+                assert cfg['data_root'] == new_data_root
+                assert not Path(new_data_root).exists()
+            elif section == 'json':
+                assert cfg['cockpit'] == {'peek_chars': 256}
             else:
                 assert cfg['build']['agents']==['codex','claude']
                 assert 'plugins' not in cfg
