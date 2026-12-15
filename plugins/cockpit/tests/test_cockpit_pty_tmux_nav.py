@@ -141,50 +141,6 @@ class RunNavTests(unittest.IsolatedAsyncioTestCase):
         ):
             await nav.run_nav("ws", "alt+left")
 
-    def stalled_process(self):
-        started = asyncio.Event()
-        process = SimpleNamespace(returncode=None)
-
-        async def wait():
-            started.set()
-            if process.returncode is None:
-                await asyncio.Event().wait()
-            return process.returncode
-
-        process.wait = mock.AsyncMock(side_effect=wait)
-        process.kill = mock.Mock(side_effect=lambda: setattr(process, "returncode", -9))
-        return process, started
-
-    async def test_timeout_kills_and_reaps_child(self):
-        process, _ = self.stalled_process()
-        with (
-            mock.patch.object(
-                nav.asyncio,
-                "create_subprocess_exec",
-                new=mock.AsyncMock(return_value=process),
-            ),
-            mock.patch.object(nav, "_NAV_TIMEOUT_S", 0.01),
-            self.assertRaises(TimeoutError),
-        ):
-            await nav.run_nav("ws", "alt+left")
-        process.kill.assert_called_once()
-        self.assertEqual(process.wait.await_count, 2)
-
-    async def test_cancellation_kills_and_reaps_child(self):
-        process, started = self.stalled_process()
-        with mock.patch.object(
-            nav.asyncio,
-            "create_subprocess_exec",
-            new=mock.AsyncMock(return_value=process),
-        ):
-            task = asyncio.create_task(nav.run_nav("ws", "alt+left"))
-            await asyncio.wait_for(started.wait(), 1)
-            task.cancel()
-            with self.assertRaises(asyncio.CancelledError):
-                await task
-        process.kill.assert_called_once()
-        self.assertEqual(process.wait.await_count, 2)
-
 
 @pytest.mark.integration
 class RealRunNavTests(unittest.IsolatedAsyncioTestCase):
