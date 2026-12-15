@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 - Configure the executor dashboard bind address independently from the browser terminal in Settings.
+- Configure bounded Claude Code and Codex reviews, with author notes, separate limits for review rounds and clarifications, and optional tmux replies.
 - Preserve the caller's terminal and resolve the running container once when attaching to a workspace by name.
 - Render pane labels with native tmux formats and batch tmux environment updates when opening a workspace.
 - Use the browser terminal container port in Compose publishing and health checks, as shown in the startup preview.

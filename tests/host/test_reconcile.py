@@ -97,6 +97,8 @@ class ApplyWorkspacesTests(unittest.TestCase):
             agents, (self.ws_root / "CLAUDE.md").read_text(encoding="utf-8")
         )
         self.assertIn("project's `AGENTS.md` / `CLAUDE.md` is SoT", agents)
+        self.assertIn("`orcan-review start --base REF --revision SHA --notes TEXT`", agents)
+        self.assertIn("use `--reply-to TAB` to send it to another ready tab", agents)
         readme = (self.ws_root / "README.workspace.md").read_text(encoding="utf-8")
         self.assertIn(f"| `app` | `{self.repo}` | `{self.ws_root / 'app'}` |", readme)
         self.assertIn("[AGENTS.md](AGENTS.md)", readme)

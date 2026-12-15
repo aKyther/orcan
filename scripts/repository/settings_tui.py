@@ -25,8 +25,18 @@ from defaults import PROCESS_DEFAULTS, RESOURCE_DEFAULTS, TMUX_DEFAULTS
 from host_config import host_paths
 from orcan.image_profile import AGENTS, IMAGES, PYTHONS, TOOL_HELP, TOOLS
 from orcan.plugin_registry import catalog
+from orcan.review_settings import resolve_review
 from orcan.storage_config import resolve as resolve_storage
 from settings_model import SettingsModel
+
+REVIEW_FIELDS = {
+    'client': 'Review client (claude or codex)',
+    'claude_model': 'Claude model',
+    'codex_model': 'Codex model',
+    'max_rounds': 'Maximum rounds per cycle',
+    'claude_budget_usd': 'Claude estimated USD per call',
+    'max_questions': 'Maximum question replies per cycle',
+}
 
 
 def safe_text(text):
@@ -110,6 +120,14 @@ def detail_rows(model, page, width=100):
                    ('back', 'Back to editing', 'Keep this draft'),
                    ('discard', 'Discard changes and close', 'Confirmation required')]
         return actions + [(None,line,'') for line in model.review()] + guidance_rows(model.application_notes(),width)
+    if page == 'agent-review':
+        values = resolve_review(model.data)
+        return [(key, label, str(values[key])) for key, label in REVIEW_FIELDS.items()] + guidance_rows([
+            'Each cycle starts with one round unless you explicitly request more.',
+            'Limits apply to reviews started through orcan settings review.',
+            'Question replies require explicit approval at start and each reply runs the client again.',
+            'Claude estimates spend per call. Codex uses the call limits and timeout.',
+        ], width)
     return []
 
 
@@ -130,6 +148,7 @@ def rows(model, page, width=100):
             ('json', 'Edit all settings as JSON', 'Open a temporary draft in your editor'),
             ('review', 'Review and save', 'Changes and next steps'),
             ('reload', 'Reload configuration', 'Discard this draft'),
+            ('agent-review', 'Agent review', 'Client, models and round limit'),
         ]
     result = detail_rows(model, page, width)
     if page.startswith('plugin:'):
@@ -426,6 +445,18 @@ def run_screen(screen,model):
                 else:
                     value=_prompt_line(screen,items[selected][1],values[item])
                     if value is not None:model.set_storage(item,value.strip())
+            elif page == 'agent-review':
+                current = resolve_review(model.data)
+                value = _prompt_line(screen, items[selected][1], str(current[item]))
+                if value is not None:
+                    value = value.strip()
+                    if item in ('max_rounds', 'max_questions'):
+                        value = int(value)
+                    elif item == 'claude_budget_usd':
+                        value = float(value)
+                    proposed = model.data.get('review', {}) | {item: value}
+                    resolve_review({'review': proposed})
+                    model.data['review'] = proposed
             elif page in ('container','tmux'):
                 current=items[selected][2]
                 value=_prompt_line(screen,items[selected][1],current)
@@ -435,7 +466,7 @@ def run_screen(screen,model):
             elif page=='workspaces' and item=='manage':
                 if model.dirty:message='Save or discard this settings draft before opening the workspace manager.'
                 else:return 'workspaces',[]
-        except (ValueError,OSError,SystemExit) as error:message=str(error)
+        except (TypeError,ValueError,OSError,SystemExit) as error:message=str(error)
 
 
 def main():
@@ -466,4 +497,4 @@ def main():
 
 if __name__=='__main__':
     try:main()
-    except (ValueError,OSError,curses.error) as error:raise SystemExit('orcan: '+str(error)) from None
+    except (TypeError,ValueError,OSError,curses.error) as error:raise SystemExit('orcan: '+str(error)) from None

@@ -1,0 +1,14 @@
+#!/usr/bin/env python3
+"""Run a controlled review from inside an Orcan workspace."""
+import os
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+
+from orcan.review import main
+
+main(
+    runtime_config=Path(os.environ.get("ORCAN_CONFIG") or "/etc/orcan/config.json"),
+    state_dir=Path.home() / ".cache/orcan/review-runs",
+)

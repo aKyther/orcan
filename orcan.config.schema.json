@@ -9,6 +9,43 @@
     "workspaces"
   ],
   "properties": {
+    "review": {
+      "type": "object",
+      "properties": {
+        "client": {
+          "enum": ["claude", "codex"],
+          "default": "claude"
+        },
+        "claude_model": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$",
+          "default": "sonnet"
+        },
+        "codex_model": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$",
+          "default": "gpt-6.2-sol"
+        },
+        "max_rounds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5,
+          "default": 1
+        },
+        "max_questions": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5,
+          "default": 0
+        },
+        "claude_budget_usd": {
+          "type": "number",
+          "minimum": 0.01,
+          "maximum": 100,
+          "default": 0.5
+        }
+      }
+    },
     "plugins": {
       "type": "object",
       "additionalProperties": false,

@@ -30,6 +30,7 @@ ROOT=Path(__file__).resolve().parents[2]
         ('storage', True, b's'),
         ('paths', True, b's'),
         ('json', True, b's'),
+        ('agent-review', True, b's'),
         ('paths', False, b's'),
         ('plugins', True, b'\n'),
     ],
@@ -99,6 +100,12 @@ def test_settings_terminal_selection_review_save_and_cancel(tmp_path,save,save_k
             until(b'Back to editing')
             os.write(master, b'j\n\n')
             os.write(master, b'\x7f' * len(original_data_root) + new_data_root.encode() + b'\n')
+        elif section == 'agent-review':
+            os.write(master, b'j' * 10 + b'\n')
+            until(b'Maximum rounds per cycle')
+            os.write(master, b'jjj\n')
+            until(b'Confirm')
+            os.write(master, b'\x7f5\njj\n\x7f2\n')
         else:
             os.write(master, b'jjjjjjj\n')
         until(b'unsaved')
@@ -107,6 +114,7 @@ def test_settings_terminal_selection_review_save_and_cancel(tmp_path,save,save_k
             until({
                 'plugins': b'plugins.redis.enabled', 'storage': b'storage.path', 'agents': b'Image agents:',
                 'paths': b'data_root', 'json': b'cockpit: changed in the JSON draft',
+                'agent-review': b'review.max_rounds',
             }[section])
             os.write(master,save_key)
             until(b'Save the reviewed settings?')
@@ -129,6 +137,8 @@ def test_settings_terminal_selection_review_save_and_cancel(tmp_path,save,save_k
                 assert not Path(new_data_root).exists()
             elif section == 'json':
                 assert cfg['cockpit'] == {'peek_chars': 256}
+            elif section == 'agent-review':
+                assert cfg['review'] == {'max_rounds': 5, 'max_questions': 2}
             else:
                 assert cfg['build']['agents']==['codex','claude']
                 assert 'plugins' not in cfg

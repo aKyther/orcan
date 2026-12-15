@@ -122,3 +122,57 @@ External-storage instructions and manifest paths are generated only when
 `storage.path` is non-empty. With no storage configured, or after choosing local
 storage, workspace instructions contain no SSHFS/scratch-path guidance. This
 also applies when the executor is enabled or an old storage environment remains.
+
+## Agent review
+
+Open **Agent review** in `orcan settings` to choose Claude Code or Codex, set
+the models used for reviews, and allow up to five rounds per cycle. Claude
+defaults to Sonnet and Codex defaults to `gpt-6.2-sol`. Edit the model ID if a
+different model is available for your client. Claude uses an estimated USD
+budget per call. Both clients have a three-minute timeout per call.
+Controlled Codex runs use existing authentication and the selected model
+with a fresh, read-only session. They skip user configuration and disable
+shell commands, subagents, apps, plugins and web search for that run.
+
+Run the command from a Git checkout on the host. Inside an Orcan workspace,
+use `orcan-review` with the same subcommands. Existing containers need an
+image build and recreation to pick up the command. Run `orcan sync` after
+saving review settings to update the workspace's configuration. Review compares
+committed `HEAD` with its merge base against the supplied local ref, such as
+`origin/main` or `origin/master`. Pass `--revision SHA` to review another
+locally available commit. The client receives the patch and author notes.
+The command accepts patches up to 96 KiB.
+
+```bash
+orcan settings review start --base origin/main --notes "Explain what changed and why"
+```
+
+The default is one round. To authorize a cycle, raise the maximum in
+**Agent review** and pass `--rounds 5` when starting. After findings, commit a
+changed patch and run `orcan settings review next --notes "Explain the fixes"`.
+Approval ends the cycle. Failed launches after reservation count toward the
+limit. Use `orcan settings review close` to close an interrupted or failed
+cycle. `--client` and `--model` select overrides when starting a cycle.
+The host and container each keep local cycle state per checkout. Continue a
+cycle from the environment where it started.
+
+**Maximum question replies per cycle** is zero by default. Raise it in
+Settings and pass `--questions N` at start to authorize up to five replies
+separately from review rounds. If the reviewer asks a question, use
+`orcan settings review answer --text "Author's answer"`. The review continues
+on the same commit using the model selected at start. Each reply starts one
+additional client call, with the same per-call timeout and Claude budget.
+For example, one review round and two allowed replies authorize at most three
+client calls. These controls apply to Orcan's review command. A slash command
+started directly in Claude Code or Codex follows the client's own settings.
+
+To pass a request between tmux windows, run
+`orcan settings review message --to reviewer --text "Describe the base, commit, changes and what to check"`.
+To return findings, add `--reply-to coder` to `start`, `next` or `answer`. Use a window
+with a single pane running Claude or Codex in the foreground and ready for
+input. Orcan checks the recipient before starting a review and again before
+pasting and pressing Enter. Messages preserve line breaks and indentation,
+and the result also appears in the review terminal.
+
+TODO: Verify a live Claude Code round, including model selection and budget
+behavior, once Claude credentials are available in a test instance.

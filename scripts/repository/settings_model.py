@@ -1,17 +1,32 @@
 """Editable settings draft with explicit review, validation and guarded JSON save."""
 from __future__ import annotations
 
-import copy
 import contextlib
+import copy
 import io
 from pathlib import Path
 
 from config_io import dump_config, load_config
-from defaults import RESOURCE_DEFAULTS, TMUX_DEFAULTS, PROCESS_DEFAULTS
+from defaults import PROCESS_DEFAULTS, RESOURCE_DEFAULTS, TMUX_DEFAULTS
 from host_config import HOST_PATH_FIELDS, host_environment, host_paths
+from orcan.image_profile import (
+    AGENTS,
+    PYTHONS,
+    TOOLS,
+    agent_entry,
+    requirements,
+    tool_entry,
+)
+from orcan.image_profile import resolve as image_profile
+from orcan.plugin_registry import (
+    catalog,
+    change_selection,
+    validate_field,
+    validate_selection,
+)
+from orcan.plugin_registry import resolve as resolve_plugins
+from orcan.review_settings import resolve_review
 from orcan.storage_config import resolve as resolve_storage
-from orcan.image_profile import AGENTS, TOOLS, PYTHONS, agent_entry, tool_entry, requirements, resolve as image_profile
-from orcan.plugin_registry import catalog, resolve as resolve_plugins, validate_field, validate_selection, change_selection
 
 
 def validate_host(data, home):
@@ -176,6 +191,7 @@ class SettingsModel:
         ):
             raise ValueError("workspaces and projects must be arrays of objects")
         validate_host(data, self.path.parent)
+        resolve_review(data)
         self.data = dict(data)
         self._plugins_edited = False
 
@@ -189,6 +205,7 @@ class SettingsModel:
 
     def validate(self):
         validate_host(self.data,self.path.parent)
+        resolve_review(self.data)
         validate_selection(self.plugins())
         if 'build' in self.data: image_profile(self.data)
 
@@ -244,6 +261,10 @@ class SettingsModel:
 
     def review(self):
         lines=[]
+        old_review = resolve_review(self.original)
+        for key, value in resolve_review(self.data).items():
+            if old_review.get(key) != value:
+                lines.append(f'review.{key}: {old_review.get(key)!r} -> {value!r}')
         old_plugins=resolve_plugins(self.original)
         new_plugins=self.plugins()
         for entry in catalog():

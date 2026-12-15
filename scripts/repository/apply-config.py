@@ -19,9 +19,10 @@ sys.path.insert(
 )
 from config_io import die, discover_config, dump_config
 from config_io import load_config as load_user_config
-from host_config import resolve_settings as _resolved_runtime_settings
 from host_config import host_environment
+from host_config import resolve_settings as _resolved_runtime_settings
 from orcan.identity import validate_identity
+from orcan.review_settings import resolve_review
 from orcan.storage_config import resolve as resolve_storage
 from path_guards import (
     DEFAULT_DEVELOPER_WORKSPACES,
@@ -512,7 +513,8 @@ def build_from_config(cfg: dict, repo_root: Path) -> dict:
 
     try:
         identity = validate_identity(cfg.get("identity"))
-    except ValueError as error:
+        review = resolve_review(cfg)
+    except (TypeError, ValueError) as error:
         die(str(error))
     runtime: dict = {
         "identity": identity,
@@ -522,6 +524,8 @@ def build_from_config(cfg: dict, repo_root: Path) -> dict:
 
     if cfg.get("storage") is not None:
         runtime["storage"] = resolve_storage(cfg["storage"])
+    if "review" in cfg:
+        runtime["review"] = review
     project_paths = [p["path"] for ws in workspaces for p in ws["projects"]]
 
     return {
