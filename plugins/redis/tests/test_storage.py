@@ -220,12 +220,37 @@ def test_worktree_report_is_bounded_without_admission_budget(tmp_path, monkeypat
     root = tmp_path / "worktrees"
     root.mkdir()
     monkeypatch.setattr(storage, "worktree_root", lambda: root)
-    entry = Mock()
-    entry.stat.return_value = SimpleNamespace(st_mode=stat.S_IFREG, st_nlink=1, st_blocks=8)
-    monkeypatch.setattr(storage.os, "scandir", lambda path: iter([entry] * 150001))
+    metadata = SimpleNamespace(st_mode=stat.S_IFREG, st_nlink=1, st_blocks=8)
+    closed = False
+
+    class Entry:
+        def stat(self, *, follow_symlinks):
+            assert not follow_symlinks
+            return metadata
+
+    def entries():
+        nonlocal closed
+        entry = Entry()
+        try:
+            for _ in range(150001):
+                yield entry
+        finally:
+            closed = True
+
+    iterator = entries()
+
+    def scan(path):
+        assert path == root
+        return iterator
+
+    monkeypatch.setattr(storage.os, "scandir", scan)
+
     result = storage.worktree_capacity()
+
     assert result["incomplete"]
     assert result["entries"] == 150000
+    assert result["allocated_bytes"] == 149999 * 4096
+    assert closed
     assert "budget_bytes" not in result
 
 
