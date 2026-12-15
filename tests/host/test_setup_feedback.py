@@ -67,6 +67,31 @@ docker(){
         yield run
 
 
+def test_public_help_points_to_setup_and_session_help(tmp_path):
+    result = subprocess.run(
+        [str(ROOT / "bin/orcan"), "--help"],
+        cwd=ROOT,
+        env={
+            **os.environ,
+            "ORCAN_HOME": str(tmp_path / "home"),
+            "ORCAN_CONFIG_FILE": str(tmp_path / "home/orcan.config.json"),
+            "ORCAN_RUNTIME_DIR": str(tmp_path / "mounts"),
+        },
+        capture_output=True,
+        text=True,
+        timeout=5,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    commands = {
+        line.split()[0] for line in result.stdout.splitlines() if line.startswith("  ")
+    }
+    assert {"doctor", "init", "sync", "build", "up", "enter", "down"} <= commands
+    assert "/getting-started/quickstart/" in result.stdout
+    assert "/reference/cli/" in result.stdout
+    assert not (tmp_path / "mounts").exists()
+
+
 @pytest.mark.parametrize("code", ["1", "2", "7"])
 @pytest.mark.parametrize("mode", ["", " --cli"])
 def test_init_editor_error_is_not_reported_as_cancellation(shell, code, mode):

@@ -40,60 +40,6 @@ fi
 # shellcheck source=lib/common.sh
 source "${ORCAN_CLI_DIR}/lib/common.sh"
 
-usage() {
-    cat <<'EOF'
-orcan — work-context orchestrator for coding agents
-
-Usage:
-  orcan <command> [arguments]
-  orcan --instance NAME <command> [arguments]
-
-Commands:
-  init         No PATH: TUI to create/edit workspaces + show; sync separately
-               (--cli: old sequential prompt wizard instead)
-               PATH: non-interactive scaffold (scripts/CI) + show; sync separately
-  sync         Apply orcan.config.json → runtime JSON + mounts/* for Compose
-  sandbox      Bulk parent Git updates (pull [--dry-run])
-  migrate      Move projects under the managed root (fewer future recreates)
-  context      Manage context (show | add | tui | worktrees | worktree | assert | hook)
-  memory       Bounded project knowledge search and archived handoff recaps
-  compact      Check brief size or archive and apply an agent-written summary
-  actions      Experimental offline action proposals and confirmed local scripts
-  plugins      List built-in capabilities and verify enabled runtime plugins
-  storage      Disk usage and guarded expired executor cleanup
-  executor     Background procedures (requires up --with-redis)
-  settings     TUI for plugins, agents/image, container and terminal settings
-  up           Start prepared container; sync/build remain explicit (orcan enter; --web-terminal | --web-terminal-auth for browser)
-  down         Stop containers
-  build        Build selected components (--plan; --check-space for storage report)
-  pull         Pull portable all-agents orcan:<VERSION> → orcan:latest
-  publish      Manual push of all-agents orcan:latest (not part of build)
-  url          Print browser terminal URL
-  logs         Follow container logs
-  enter        Local terminal into the container (alias: go-in)
-  attach       Create or resume one workspace tmux session
-  update       Dev channel: fast-forward to origin/main
-  upgrade      Release channel: checkout newest release tag (or --to VERSION)
-  downgrade    Previous release (or --to VERSION)
-  doctor       Check host dependencies, config, and image agents
-  status       Show installation/config/data paths, runtime and image agents
-  uninstall    Remove Orcan; optional --purge-data / --purge-images (projects kept)
-  version      Print version
-  help         Show this help
-
-Examples:
-  orcan init                       # interactive wizard
-  orcan init /absolute/path/to/repo
-  orcan sync
-  orcan up
-  orcan enter
-  orcan build --agent codex
-
-Docs: https://akyther.github.io/orcan/latest/
-Host:  bash + git + python3 (sync/wizard) + docker compose
-EOF
-}
-
 main() {
     local cmd="${1:-help}"
     shift || true
