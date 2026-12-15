@@ -115,7 +115,7 @@ For UI or image checks, see `docs/en/development/testing.md`. Use the isolated
 ## Orcan project environments
 
 - Use Orcan's `uv run` for managed Python projects and ignore host `.venv` directories.
-- Keep installed dependencies, build outputs and caches out of mounted worktrees.
+- Before the first build, check where the tool writes dependencies, build outputs and caches. If any would land in a mounted worktree, use an approved isolated profile or flag the missing profile in Fast Handoff. See [project workflows](docs/en/guides/workflows.md#inside-the-container).
 - Reuse tool state under `/var/lib/orcan/runtime/<workspace-id>/<project-id>/`, including Cargo's `CARGO_TARGET_DIR` under `rust/target`.
 - Use Orcan's `gradle`, `orcan-project-tool ./gradlew`, or `sbt`. Install local Node dependencies only in an isolated project view.
 - Leave shared `~/.cache` maintenance to Orcan.
