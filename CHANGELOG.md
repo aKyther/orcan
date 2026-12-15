@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Preserve external project bind mounts for paths containing a space before `#`.
 - Show scratch and existing-project paths up front, and explain which project selection modes edit the original folder.
 - Start new single-project tmux sessions in the project folder and preserve the current directory when reattaching.
 - Show a readiness verdict and next command in `orcan doctor`, and introduce `orcan setup` as the first-session recovery command.

@@ -57,11 +57,19 @@ def compose_bind_paths(compose_file: Path) -> set[str]:
         return set()
     paths: set[str] = set()
     for line in compose_file.read_text(encoding="utf-8").splitlines():
-        m = re.match(r"^\s+-\s+([^:#]+):([^:#\s]+)\s*$", line)
-        if not m:
+        if not (entry := line.lstrip()).startswith("- "):
             continue
-        host, container = m.group(1).strip(), m.group(2).strip()
-        if host == container:
+        entry = entry[2:]
+        if entry.startswith('"'):
+            try:
+                entry = json.loads(entry)
+            except ValueError:
+                continue
+        else:
+            # Older generated overlays used plain short-syntax entries.
+            entry = re.split(r"\s+#", entry, maxsplit=1)[0].rstrip()
+        host, _, target = entry.partition(":")
+        if host and host == target:
             paths.add(host)
     return paths
 

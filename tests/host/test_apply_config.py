@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+import uuid
 from pathlib import Path
 
 import pytest
@@ -70,12 +73,12 @@ def test_managed_root_omits_only_covered_project_binds(tmp_path):
 
     for root in (managed, alias):
         compose = apply_config.write_compose_projects(projects, tmp_path, managed_root=root)
-        assert f"      - {project}:{project}" not in compose.splitlines()
-        assert f"      - {external}:{external}" in compose.splitlines()
+        assert f'      - "{project}:{project}"' not in compose.splitlines()
+        assert f'      - "{external}:{external}"' in compose.splitlines()
 
     legacy = apply_config.write_compose_projects(projects, tmp_path, managed_root=None)
-    assert f"      - {project}:{project}" in legacy.splitlines()
-    assert f"      - {external}:{external}" in legacy.splitlines()
+    assert f'      - "{project}:{project}"' in legacy.splitlines()
+    assert f'      - "{external}:{external}"' in legacy.splitlines()
 
 
 def test_rejects_project_path_under_workspace_meta(tmp_path, capsys):
@@ -201,6 +204,7 @@ def test_apply_mounts_linked_checkout_and_only_main_repository_metadata(
     tmp_path, committed_git_repo_factory, monkeypatch
 ):
     root = tmp_path
+    monkeypatch.setenv("ORCAN_PROJECTS_ROOT", str(root / "managed"))
     main_repo = committed_git_repo_factory(root / "main-checkout")
     worktree_path = root / "elsewhere" / "linked-worktree"
     worktree_path.parent.mkdir()
@@ -234,6 +238,59 @@ def test_apply_mounts_linked_checkout_and_only_main_repository_metadata(
     compose = (root / "mounts/compose-projects.generated.yml").read_text()
     git_dir = (main_repo / ".git").resolve()
     binds = {line.strip() for line in compose.splitlines() if line.strip().startswith("- ")}
-    assert f"- {worktree_path}:{worktree_path}" in binds
-    assert f"- {git_dir}:{git_dir}" in binds
-    assert f"- {main_repo}:{main_repo}" not in binds
+    assert f'- "{worktree_path}:{worktree_path}"' in binds
+    assert f'- "{git_dir}:{git_dir}"' in binds
+    assert f'- "{main_repo}:{main_repo}"' not in binds
+
+
+def test_external_project_hash_path_is_a_compose_bind(tmp_path, monkeypatch):
+    """Set ORCAN_TEST_MOUNT_IMAGE and use a daemon-visible --basetemp to test the live bind."""
+    if shutil.which("docker") is None:
+        pytest.skip("Docker Compose CLI unavailable")
+    version = subprocess.run(
+        ["docker", "compose", "version"], capture_output=True, check=False,
+    )
+    if version.returncode:
+        pytest.skip("Docker Compose CLI unavailable")
+
+    project = tmp_path / "external # project"
+    project.mkdir()
+    (project / "sentinel").write_text("from the original folder")
+    monkeypatch.setenv("ORCAN_WORKSPACES_DIR", str(tmp_path / "workspaces"))
+    compose = tmp_path / "compose.yml"
+    compose.write_text(
+        apply_config.write_compose_projects(
+            [{"projects": [{"path": str(project)}]}], tmp_path, tmp_path / "managed",
+        )
+    )
+    image = os.environ.get("ORCAN_TEST_MOUNT_IMAGE")
+    base = tmp_path / "base.yml"
+    base.write_text(json.dumps({"services": {"orcan": {"image": image or "unused"}}}))
+    prefix = [
+        "docker", "compose", "--env-file", "/dev/null", "-p", f"orcan-mount-{uuid.uuid4().hex}",
+        "-f", str(base), "-f", str(compose),
+    ]
+    rendered = subprocess.run(
+        [*prefix, "config", "--format", "json"], capture_output=True, text=True,
+        check=True, timeout=20,
+    )
+    volumes = json.loads(rendered.stdout)["services"]["orcan"]["volumes"]
+    assert any(
+        volume["type"] == "bind" and volume["source"] == volume["target"] == str(project)
+        for volume in volumes
+    )
+    workspace_audit = load_script("workspace-audit.py")
+    assert str(project) in workspace_audit.compose_bind_paths(compose)
+
+    if image:
+        try:
+            actual = subprocess.run(
+                [*prefix, "run", "--rm", "--no-deps", "--pull", "never",
+                 "--entrypoint", "cat", "orcan", str(project / "sentinel")],
+                capture_output=True, text=True, timeout=60, check=True,
+            )
+            assert actual.stdout == "from the original folder"
+        finally:
+            subprocess.run(
+                [*prefix, "down"], capture_output=True, check=True, timeout=30,
+            )

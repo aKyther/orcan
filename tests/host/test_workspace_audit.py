@@ -65,6 +65,23 @@ class WorkspaceAuditTests(unittest.TestCase):
         self.assertTrue(blocked)
         self.assertIn("real directory", blocked[0].detail)
 
+    def test_reads_quoted_and_legacy_parity_binds(self) -> None:
+        compose = self.home / "compose.yml"
+        compose.write_text(
+            'services:\n  orcan:\n    volumes:\n'
+            '      - "/ws metadata:/home/developer/workspaces"\n'
+            '      - "/my project #🚀:/my project #🚀"\n'
+            '      - /old project:/old project # legacy entry\n'
+            '      - /somewhere #truncated:/somewhere #truncated\n'
+            '      - type: bind\n'
+            '        source: "/storage"\n'
+            '        target: "/storage"\n',
+            encoding="utf-8",
+        )
+        self.assertEqual(
+            workspace_audit.compose_bind_paths(compose), {"/my project #🚀", "/old project"}
+        )
+
     def test_warn_when_compose_bind_missing(self) -> None:
         (self.meta / "app").symlink_to(self.repo, target_is_directory=True)
         self._write_runtime()
