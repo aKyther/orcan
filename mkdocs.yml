@@ -17,7 +17,7 @@ copyright: >
   <a href="https://github.com/aKyther/orcan/blob/main/LICENSE">MIT</a>
 
 extra:
-  orcan_version: "5.0.33"
+  orcan_version: "5.0.34"
   version:
     provider: mike
     default: latest
@@ -152,43 +152,41 @@ nav:
       - Installation: getting-started/installation.md
       - First session: getting-started/quickstart.md
       - Daily use: guides/daily-use.md
-      - Get help: guides/troubleshooting.md
-      - Config guide: getting-started/configuration.md
+      - Troubleshooting: guides/troubleshooting.md
+      - FAQ: faq.md
+      - Change your configuration: getting-started/configuration.md
   - Understand:
       - Why Orcan?: why-orcan.md
-      - Ideas:
-          - Core Ideas: ideas/core-ideas.md
-          - Mental Model: ideas/mental-model.md
-          - Agent inbox: ideas/agent-inbox.md
-          - Runtime reconcile: ideas/runtime-reconcile.md
-      - Concepts:
-          - Workspaces: concepts/workspaces.md
-          - Path parity: concepts/path-parity.md
-      - Change map: change-map.md
+      - Core Ideas: ideas/core-ideas.md
+      - Workspaces: concepts/workspaces.md
+      - Mental Model: ideas/mental-model.md
+      - Path parity: concepts/path-parity.md
       - Tags: tags.md
   - Guides:
+      - Settings: guides/settings.md
+      - Image profiles: guides/image-profiles.md
       - Advanced workflows: guides/workflows.md
       - User dotfiles: guides/dotfiles.md
-      - Orcan flow: guides/orcan-flow.md
-      - Image profiles: guides/image-profiles.md
-      - Settings TUI and startup plan: guides/settings.md
       - Startup plugins: guides/plugins.md
       - Background executor: guides/background-executor.md
       - Offline actions (experimental): guides/offline-actions.md
-      - Terminal UI: guides/terminal-ui.md
-      - Architecture: architecture.md
-      - FAQ: faq.md
+      - Orcan flow: guides/orcan-flow.md
   - Reference:
       - CLI: reference/cli.md
-      - Makefile (maintainers): reference/makefile.md
-      - Docker: reference/docker.md
       - Config reference: reference/configuration.md
       - Environment variables: reference/environment.md
+      - Docker: reference/docker.md
       - Cursor and Claude: reference/cursor-and-claude.md
       - Security: reference/security.md
       - Host and container interface: interface.md
+      - Terminal UI: guides/terminal-ui.md
+      - Makefile (maintainers): reference/makefile.md
   - Develop:
       - Overview: development/overview.md
+      - Architecture: architecture.md
+      - Change map: change-map.md
+      - Runtime reconcile: ideas/runtime-reconcile.md
+      - Agent inbox: ideas/agent-inbox.md
       - Testing: development/testing.md
       - Release process: development/release.md
       - AI context: ai/project-context.md
