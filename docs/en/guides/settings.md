@@ -1,165 +1,86 @@
 # Settings terminal UI
 
-Run `orcan settings` to edit the existing `orcan.config.json` through a menu.
-The UI keeps a draft until you review and explicitly save it. Credentials remain
-in their host login tools or process environment.
+Run `orcan settings` in your computer's terminal to change how Orcan starts
+or which tools it installs. Your changes stay in a draft until you review and
+save them.
 
 ## Sections
 
-| Section | What it changes |
+| To change | Open |
 | --- | --- |
-| Workspaces and projects | Opens the existing context manager; its changes use that manager's save flow |
-| Optional services | Default activation and package-owned fields, grouped as access, services and interface |
-| Agents and tools | Agent CLIs in `build.agents`, their versions, and optional Go/Rust toolchains |
-| Resources | Docker image, timezone and container CPU/memory/process limits |
-| Terminal layout | tmux windows, history and window prefix |
-| Host paths | Data root, cache, managed projects, workspace metadata, runtime files, dotfiles and plugin data |
-| Edit all settings as JSON | Edit a temporary draft in `VISUAL` or `EDITOR`, then review and save it from Settings |
-| Artifact storage | Existing host path (including SSHFS), optional expected mountpoint, and mount checks |
-| Review and save | Changed settings and the commands needed to apply them |
-| Reload configuration | Discard the draft and read the current JSON |
+| Connected project folders | **Workspaces and projects** |
+| Installed assistants and programming tools | **Agents and tools** |
+| Browser access and other integrations | **Optional services** |
+| Memory, CPU and time zone | **Resources** |
+| Terminal windows and history | **Terminal layout** |
+| Where Orcan saves its files | **Host paths** or **Artifact storage** |
+| Options without a dedicated form | **Edit all settings as JSON** |
 
-To open the workspace manager, first save or discard any settings draft. On
-return, settings reloads the configuration so workspace edits are preserved.
-A concurrent edit from another terminal prevents saving over it; reload before
-continuing.
-
-Disabled services show their enable switch first. Enable a service to edit its fields.
-Open **Setup help and examples** for the full package guide and JSON examples.
-The agents page also keeps tool descriptions and build guidance in a separate help view.
-Escape returns from help to the settings you were editing; opening help never changes the draft.
+For a service, open **Setup help and examples** to see how to configure it.
+Turn the service on to edit its options. For installed tools, use **Tool
+descriptions and build help**. See [Image profiles](image-profiles.md) for what
+gets installed when you choose a tool.
 
 ## Keys
 
-- Up/Down or `j`/`k`: select a row.
-- Space: toggle a plugin, agent or toolchain.
-- Enter: open a section or edit a field. On an enabled agent, edit its version.
-  In review, activate the selected Save, Back or Discard action.
-- Escape: go back and restore the previous selection. **Back to editing** in review returns to the field you were editing.
-- `r`: review the draft.
-- `s`: open review; press `s` again there or choose **Save reviewed settings** and press Enter, then confirm.
-- `q`: exit; a changed draft asks whether to discard it.
+| Key | Action |
+| --- | --- |
+| **Up** / **Down** or **j** / **k** | Move between choices |
+| **Enter** | Open a section or edit a value |
+| **Space** | Turn a service or tool on and off |
+| **Escape** | Return to the previous screen |
+| **r** | Review the draft |
+| **s** | Open review, then press again to save and confirm |
+| **q** | Exit and choose whether to discard an unsaved draft |
 
-Version/source entries already in JSON are preserved when selecting other agents.
-Changing a version validates it with the same rules as `orcan build --plan`.
-Space toggles a toolchain; Enter edits its version (or source image for Go/Rust).
-Select one or several project Python versions and use Enter to choose the default. Required agent runtimes are described in the build help and supplied by the base
-image. Plugin rows show dependency/conflict rules; enabling a plugin also selects
-its required plugins.
-Agents here are CLI tools installed in the image. Their models and provider
-settings remain in the tools themselves.
+Use `orcan settings --cli` to answer sequential prompts for terminal layout
+and optional services.
 
-The review screen keeps Save, Back and Discard visible above the change list.
-The apply plan compares effective values, including defaults. Making an implicit
-default explicit or migrating legacy plugin fields still prescribes `orcan sync`
-to refresh prepared files after saving, but no build or startup work when the
-effective configuration is unchanged. Review shows which defaults were made
-explicit; saving can persist that representation.
+## Review and apply changes
 
-It distinguishes the desired configuration from the running container, whose
-state has not been inspected. A tmux-only draft does not prescribe container
-recreation; existing sessions are not restarted or reconfigured by saving.
-Startup changes (plugins, resources, image or workspace configuration) show a
-startup preview/apply step; image-content changes additionally show a build step.
+Choose **Review and save**. Check the changes and select **Save reviewed
+settings**, **Back to editing**, or **Discard changes and close**. If settings
+changed in another terminal, reload the file before saving again.
 
-Saving changes only the JSON file. It does not build an image, acquire tokens,
-start agents or recreate the container. The UI prints only the next steps relevant to this draft; for image/startup changes:
-
-```bash
-orcan sync         # keep your --no-chown / --chown-exclude policy
-orcan build        # when image contents changed
-orcan up --plan
-orcan up
-```
-
-Finish active executor jobs before recreating their container. Existing startup
-flags still override one launch. See [Startup plugins](plugins.md).
-
-The sequential wizard remains available as `orcan settings --cli`. It retains
-its tmux and plugin prompts for terminals where the full-screen UI is unsuitable.
+After saving, follow the commands shown by Settings. A change to installed
+tools needs a new image. A startup change may need you to finish active work
+and restart Orcan. Setting a value already in effect may only need
+`orcan sync`. Terminal layout changes apply to new sessions.
 
 ## Preview startup
 
-```bash
-orcan up --plan
-orcan up --plan --json
-orcan up --plan --without github
-```
+Run `orcan up --plan` to see which image, services, ports and paths Orcan would
+use. The preview reads saved settings without starting Docker or asking for
+logins. It also shows whether you need to run `orcan sync` first.
 
-The preview shows the configured image/agents, selected plugins, plugin ports,
-managed/project/plugin mounts, external network and authentication that startup
-will require. It also reports missing or stale generated configuration.
-
-The plan performs no Docker operations, credential lookup or file generation. It
-works before the configuration directory exists. Requested image contents come
-from JSON; the installed image and current runtime are not inspected. Startup
-still checks actual credentials, sockets, networks and Docker availability.
-Persistent client/cache mounts follow `data_root` and are noted separately from
-the listed managed/project/plugin mounts.
-
-`--resume --plan` previews the saved plugin selection. It can report a required
-terminal password without asking for it or revealing an argument supplied to
-the preview. The normal resume command still requires transient authentication.
-
-Plugin configuration help is maintained in each package's `plugin.json`.
-Every plugin must supply setup guidance and JSON examples. Enter opens the
-plugin detail page, including plugins without editable fields; Space toggles it.
-Long help text wraps to the terminal width and scrolls with the page. Field hints
-include choices/ranges, authentication preparation and the effect of each option.
-The same content is available without Docker through
-`orcan plugins help --plugin ssh` (or `github`, `gitlab`, `redis`, etc.). Startup
-plan JSON includes the enabled plugins' help/examples; the text plan links to
-these commands. Opening help never fetches tokens, reads keys or executes the
-suggested setup commands.
-
-`up` is start-only: it fails on missing/stale generated configuration or an
-unavailable local image and names the explicit sync/build command to run.
-It never performs ownership repair, automatic sync/build or an image pull.
-Saved ownership exclusions continue to apply to explicit `sync` operations.
+Use `orcan up --plan --json` for script output. The same [startup flags](plugins.md#one-start-overrides)
+work in a preview, including `--resume` to inspect the last startup choices.
+For service setup details without opening Settings, use, for example,
+`orcan plugins help --plugin ssh`.
 
 ## Workspace editor
 
-All text entry in `orcan init` and `orcan settings` opens a centered dialog:
-workspace and project names, branches, paths, filters and settings values.
-The title and border use a quiet cyan accent; destructive confirmations stay red.
-Edit with Left/Right, Home/End, Backspace and Delete. Long values scroll within
-the field. Enter or **Confirm** accepts the value; Escape or **Cancel** returns
-without applying it. Tab moves between the field and buttons, which also accept
-mouse clicks. Resizing keeps the text; very small terminals ask for more room.
+Save or discard your Settings draft before opening **Workspaces and projects**.
+It has its own draft and save step. A **workspace** is a named group of project
+folders.
 
+1. Choose **Create workspace** and give it a name, or open an existing workspace.
+2. Choose **Add projects**. Press **Enter** or **Right** to open a folder,
+   **Left** to go up, and **Space** to mark a folder as a project.
+3. Choose **Add selected projects** to return to the draft. You can mark folders
+   in several places before returning.
+4. Open a selected project to edit its name or how Orcan uses it. Git projects
+   start with **Worktree**, a separate working copy. Choose **Mount as-is**
+   to use the original folder. For a worktree, check the suggested branch name.
+5. Choose **Save changes**. Orcan validates the draft and creates the requested
+   worktrees. Run `orcan sync` from your terminal to apply the saved changes.
 
-Open **Workspaces and projects** to edit workspace drafts. Choose **Create workspace**,
-enter a name, then choose **Add projects**. Open directories with Enter or Right, and return with Left or the visible
-**.. Return to parent folder** row. Space marks or unmarks a directory as a
-project; it does not open it. The **Selected projects** section lists choices
-from every folder. Choose **Add selected projects** to return them to the draft.
-Folder changes preserve selections and show a short action message. Use **Choose another folder**
-to browse elsewhere without losing your selection.
+Press **Escape** to return to the workspace list with the draft open. Choose
+**Close / discard draft** to leave without saving. A failed save can leave
+working copies already created on disk. Check the error before closing the draft.
 
-Each project starts as **mount as-is**: work directly in its existing directory.
-Select a project to edit its name or choose **worktree**, then enter a branch for
-that project. Modes and branches are independent: one workspace can mix mounts
-and several worktrees on different branches. Existing checkouts stay in place;
-to create a different worktree, add its source repository as a new project.
-
-The editor shows workspace name, projects, summary and actions from top to bottom,
-with light section dividers and spacing. Dividers never receive keyboard focus.
-Use Up/Down and Enter throughout; letter shortcuts and the help screen are not
-needed. Escape returns to the workspace list and keeps the draft in memory.
-**Close / discard draft** asks before discarding unsaved changes.
-
-**Save changes** applies all workspace drafts together. It validates names, paths,
-branches and configuration revision before creating worktrees and saving JSON.
-An empty workspace can also be saved. Changes to other configuration sections are
-preserved. Save does not run sync; run `orcan sync` separately afterwards.
-
-Removing a workspace removes all its project entries. Existing mount directories
-remain on disk. Managed worktree directory removal is a separate explicit choice,
-performed only on save; local changes block removal. If worktree creation fails
-partway through save, created directories remain and are reused on retry. Review
-the error before discarding the draft: discarding cannot undo already executed
-filesystem operations from an attempted save.
-
+Removing a workspace removes its project entries. Removing a managed worktree
+from disk is a separate choice, and local changes block removal.
 
 ## Artifact storage and temporary files
 
