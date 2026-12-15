@@ -14,7 +14,7 @@ existing folder, edits there also affect the files on your computer.
 ## Where to type commands
 
 Run steps 1–4 in the same kind of terminal you used to install Orcan. On
-Windows, open **Ubuntu** from the Start menu. Copy one command at a time,
+Windows, open **Ubuntu** from the Start menu. Copy one code block at a time,
 press Enter, and wait for it to finish. Step 5 starts inside Orcan.
 
 ## 1. Choose your project
@@ -48,10 +48,8 @@ orcan init --cli
 orcan sync
 ```
 
-Continue when you see `sync complete`. If a later `orcan up` says
-`orcan.config.json changed since last orcan sync`, run `orcan sync` again,
-then retry `orcan up`. On first setup, Orcan can add a default setting after
-preparing the files it needs to start.
+Continue when you see `sync complete`. Step 4 shows what to run if Orcan asks
+you to sync again before starting.
 
 ## 3. Prepare your agent
 
@@ -92,8 +90,15 @@ Other clients and tool choices are covered in [Image profiles](../guides/image-p
 orcan up
 ```
 
-Wait for `orcan up` to finish. On a fresh setup, look for `container ready`.
-Then open Orcan.
+On a fresh setup, look for `container ready`. If Orcan says the configuration
+changed since the last sync, paste the following block to sync and retry.
+The start runs only if sync succeeds.
+
+```bash
+orcan sync && orcan up
+```
+
+Once Orcan is ready, paste this block to open it.
 
 ```bash
 orcan enter
@@ -119,13 +124,25 @@ cd my-app
 
 If you already see your project files, stay in that folder.
 
-Type the command for the assistant you prepared and press Enter.
+In the Orcan terminal, paste the block for the assistant you installed.
 
-| Assistant | Command |
-| --- | --- |
-| Codex | `codex` |
-| Claude Code | `claude` |
-| Cursor CLI | `agent` |
+=== "Codex"
+
+    ```bash
+    codex
+    ```
+
+=== "Claude Code"
+
+    ```bash
+    claude
+    ```
+
+=== "Cursor CLI"
+
+    ```bash
+    agent
+    ```
 
 If Codex asks you to sign in, follow [Sign in to Codex](../guides/troubleshooting.md#sign-in-to-codex).
 For other assistants, follow the sign-in options they show.
@@ -133,7 +150,9 @@ For other assistants, follow the sign-in options they show.
 When the assistant is ready for a message, paste this request into its input
 area and press Enter.
 
-> Explain what this project does and how to run it. Do not change files yet.
+```text
+Explain what this project does and how to run it. Do not change files yet.
+```
 
 **Expected result:** your agent responds about the selected project.
 
@@ -144,13 +163,33 @@ terminal, return later or stop Orcan.
 
 ## Start without a project
 
-On a fresh installation, use this command in place of step 1. Then follow
-steps 2–4 and choose the **Codex** build. Orcan will open an empty practice
-folder for you.
+On a fresh installation, paste the blocks below in order. Start in your
+computer's terminal (**Ubuntu** on Windows). This route requires no project
+path or answers to the setup questions.
 
-```bash
-orcan init --scratch
-```
+1. Prepare the practice folder configuration. The second sync refreshes the
+   startup files if the first one added the default ownership setting.
+
+    ```bash
+    orcan init --scratch && orcan sync && orcan sync
+    ```
+
+2. Prepare Codex. Wait for `built` or `configured image is already built`.
+
+    ```bash
+    orcan build --agent codex
+    ```
+
+3. Start Orcan and open the practice folder. The folder opens only if startup
+   succeeds.
+
+    ```bash
+    orcan up && orcan enter --scratch
+    ```
+
+Continue at [Send your first message](#send-your-first-message).
+
+### Open the practice folder on an existing installation
 
 If Orcan is already configured, keep that configuration. If Codex is missing,
 follow [Agent missing](../guides/troubleshooting.md#agent-or-claude-missing)
@@ -165,11 +204,21 @@ computer's terminal.
 orcan enter --scratch
 ```
 
-When Orcan opens the practice terminal, type `codex` and press Enter. Follow
-[Sign in to Codex](../guides/troubleshooting.md#sign-in-to-codex) if prompted.
-Then paste the following sentence into Codex and press Enter.
+### Send your first message
 
-> Give me one example of something you can help me with. Please leave my files untouched.
+Paste this block into the practice terminal that Orcan opened.
+
+```bash
+codex
+```
+
+Follow [Sign in to Codex](../guides/troubleshooting.md#sign-in-to-codex) if
+prompted. When Codex is ready for a message, paste the text below into its
+message field and press Enter.
+
+```text
+Give me one example of something you can help me with. Please leave my files untouched.
+```
 
 When you see a reply, you have finished your first session. You can
 [connect a project](configuration.md#change-settings-without-editing-files) later.

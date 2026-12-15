@@ -33,20 +33,21 @@ system below. Copy each command into the indicated terminal and press Enter.
     Press **Command+Space**, type **Terminal**, and press Enter. Install and
     open [Docker Desktop](https://docs.docker.com/desktop/setup/install/mac-install/).
     Check `bash --version` in Terminal. If it shows Bash 3.2, install
-    [Homebrew](https://brew.sh/), complete its **Next steps**, then run
-    `brew install bash`. Open a new Terminal window and check `bash --version`
-    again. Continue once it lists the newer Bash, such as version 5.x.
+    [Homebrew](https://brew.sh/) and complete its **Next steps**. Then paste
+    this command into Terminal.
+
+    ```bash
+    brew install bash
+    ```
+
+    Open a new Terminal window and check `bash --version` again. Continue once it lists the newer Bash, such as version 5.x.
     See the [Homebrew Bash package](https://formulae.brew.sh/formula/bash).
 
-In that terminal, run these checks one line at a time.
+In that terminal, paste this block and press Enter to check Docker and Compose.
+The second check runs only if the first succeeds.
 
 ```bash
-docker version
-docker compose version
-git --version
-python3 --version
-bash --version
-curl --version
+docker version && docker compose version
 ```
 
 - `docker version` should show both **Client** and **Server**. If it shows
@@ -57,9 +58,14 @@ curl --version
   On macOS or Windows, open Docker Desktop and install any available update.
   Then repeat `docker compose version`. This check also applies if Orcan says
   `docker compose (v2) is required`.
-- The remaining commands should each print a version. If one says
-  `command not found`, install the named tool for your operating system and
-  repeat the check before continuing.
+When both checks pass, paste this block to check the other tools.
+
+```bash
+git --version && python3 --version && bash --version && curl --version
+```
+
+You should see four versions. If the block stops at `command not found`,
+install the named tool for your operating system and paste the block again.
 
 ## 2. Install Orcan
 
