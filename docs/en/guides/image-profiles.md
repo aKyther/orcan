@@ -1,9 +1,38 @@
 # Image profiles and agent context
 
-Choose image contents in the Agents and image section of `orcan settings`, or edit
-`build.agents`, `build.tools` and `build.python` in the existing JSON configuration. No second YAML file or
-host YAML dependency is needed. A build profile is explicit configuration, just
-like the existing `--agent` flags:
+An **image** is the package of tools Orcan uses to start your working
+environment. For one assistant, follow [First session](../getting-started/quickstart.md#3-prepare-your-agent).
+To add or switch tools, open `orcan settings` and choose **Agents and tools**.
+
+## Choose an assistant
+
+| Assistant | Build name | Command inside Orcan |
+| --- | --- | --- |
+| Codex | `codex` | `codex` |
+| Claude Code | `claude` | `claude` |
+| Cursor CLI | `cursor` | `agent` |
+| Gemini CLI | `gemini` | `gemini` |
+| GitHub Copilot CLI | `copilot` | `copilot` |
+
+Choose one or more assistants and then follow **Review and save**. You can also
+choose assistants for one build from your terminal. For example, run
+`orcan build --agent codex --agent claude`.
+
+## Build once, start when ready
+
+Follow the commands shown after saving [Settings](settings.md#review-and-apply-changes).
+When you change which tools are installed, run `orcan build` after applying
+the saved settings. Use `orcan status` to check the installed assistants.
+Restart Orcan when you are ready to use the new image.
+
+An explicit build can reuse a finished image if the selection and other build
+inputs match. `orcan build --force` runs the build again with Docker cache.
+`--no-cache` also refreshes installation steps.
+
+## Configure a build in JSON
+
+Use `build.agents`, `build.tools` and `build.python` in your existing
+configuration file. This example selects two assistants and additional tools.
 
 ```json
 {
@@ -39,27 +68,9 @@ CLI `--agent NAME` / `--all-agents` override which agents are selected, retainin
 version/source settings for matching configured names. Unknown names, malformed
 sources, ambiguous versions and conflicting duplicates fail before Docker runs.
 
-## Build once, start when ready
-
-After changing settings, run `orcan sync` with your ownership policy, prepare the
-image with `orcan build` when needed, preview with `orcan up --plan`, then start
-with `orcan up`. Startup never runs sync, build or pull.
-Explicit builds use the image fingerprint and completion receipt. An unchanged
-image is reused. `orcan build --force` runs the build again with Docker cache;
-`--no-cache` also refreshes installation steps. Compatibility agent flags remain
-available for one build and do not rewrite the selection saved in settings.
-
-`orcan build --plan` includes a computed `requirements` report. The startup plan
-shows the same agent requirements plus those of enabled plugins. This report is
-not a JSON configuration section to copy back into `build`.
-
-The standard image supplies required runtimes: for example, npm-based agent CLIs
-need Node and npm even when optional Go and Rust toolchains are disabled. Python
-packages for cockpit and executor use their committed uv lockfiles. Selecting a
-plugin enables its services/access; it does not install a second copy of its
-base-image components. Arbitrary apt/pip package lists are not supported settings; project libraries remain managed by project manifests and lockfiles.
-In the settings image page, Space toggles Go/Rust and Enter edits the enabled
-source image. Review shows the selected image reference before saving.
+`orcan build --plan` includes the tools required by the selected assistants.
+The [startup preview](settings.md#preview-startup) also shows requirements
+from optional services. Keep project dependencies in the project's own files.
 
 ## Core, project tools and Python
 
@@ -159,13 +170,8 @@ use `--no-cache` when deliberately refreshing floating inputs. Agent-managed
 updaters can also change their own runtime versions. This is selection and
 installation pinning, not a promise that every future runtime is immutable.
 
-An omitted tool's files are never copied into a runtime layer and deleted later.
-BuildKit can still fetch referenced source stages; downloads and savings depend
-on the cache and image versions. This first optional-tool set is **Go and Rust**.
-Node/npm, Python/uv and other existing base tools remain required. User-mounted
-caches/manual installations are preserved. Selection changes need a new image
-and recreated container; `sync` cannot remove installed software. No model/provider
-routing is involved. See [Orcan flow](orcan-flow.md) for runtime plugins and memory.
+BuildKit can still fetch referenced source stages for tools left out of the
+finished image. Download size depends on the local cache and source images.
 
 ## Files follow the installed agents
 
@@ -212,14 +218,3 @@ URL, any checksum-pinned source, another agent or a different HTTP status does n
 activate this fallback. If the official downloads host also fails, the build stops.
 An error in `install_agent.py claude` precedes the Dockerfile's npm-cache cleanup;
 the cleanup command shown in the failed RUN block is not the failing download.
-
-The [settings TUI](settings.md) preserves pinned versions and custom sources while
-selecting other agents. Saving selection requires an explicit `orcan sync` and `orcan build` before
-starting the changed image with `orcan up`. Saving does not install or start a client. `orcan up --plan` previews requested image contents
-and startup integrations without inspecting or modifying the installed image.
-
-The recipe check and context export do not prove that a complete new runtime has
-built or passed service readiness. Full runtime builds need enough free space for
-the selected payloads and builder intermediates. Existing images used by active
-containers cannot be reclaimed by changing the Dockerfile; they remain until an
-explicit maintenance operation is possible.

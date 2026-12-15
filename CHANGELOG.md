@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Clarify in build help when changes to installed tools need a new image.
 - Show a single set of next steps after `orcan init`, including how to open the local terminal.
 - Preview the latest handoff and its next step in the Cockpit workspace picker.
 - Suggest relevant project notes when Claude receives a prompt in a workspace with an identifiable project. Memory lookups open existing stores read-only.

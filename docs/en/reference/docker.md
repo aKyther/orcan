@@ -21,16 +21,9 @@ Use this page for image tags, Compose overlays, and `$ORCAN_DATA` binds. For **w
 | `orcan:latest` | Standard Orcan image used by Compose |
 | `orcan:<VERSION>` | Versioned tag of that same image |
 
-Agent choice:
-
-| Flag | Effect |
-| --- | --- |
-| `--agent NAME` | Add one explicit client (`cursor`, `claude`, `codex`, `gemini`, `copilot`) |
-| `--all-agents` | Install every supported client |
-
-`/etc/orcan/agents.json` records the installed clients. `orcan status` and
-`orcan doctor` display it. Gemini and Copilot data persist under
-`ORCAN_DATA/gemini` and `ORCAN_DATA/copilot`.
+For available clients and build options, see [Choose an assistant](../guides/image-profiles.md#choose-an-assistant).
+`/etc/orcan/agents.json` records the installed clients, shown by `orcan status`
+and `orcan doctor`.
 
 Build-args: `INSTALL_CURSOR` / `INSTALL_CLAUDE` / `INSTALL_CODEX` /
 `INSTALL_GEMINI` / `INSTALL_COPILOT`.
@@ -57,18 +50,13 @@ binds.
 
 ## Process layout (supervisord) { #process-layout-supervisord }
 
-`orcan up` no longer uses bare `sleep infinity` / `cursor-ttyd` as the
-Compose command. Both overlays run **`orcan-supervisord`**, which picks
-programs from `/etc/orcan/supervisor.d/` into `/tmp/orcan-supervisor.d/`
-and execs `supervisord -n`:
+Both startup modes use `orcan-supervisord`. It selects the applicable programs
+and runs `supervisord -n`.
 
 | `ORCAN_SUPERVISOR_MODE` | Foreground program | Typical access |
 | --- | --- | --- |
 | `keepalive` (default) | `sleep infinity` | `orcan enter` |
-| `ttyd` | `cursor-ttyd` | browser |
-
-| Program | Command |
-| --- | --- |
+| `ttyd` | `cursor-ttyd` | Browser terminal |
 
 **Logs** (durable on the history bind — survive recreate):
 
@@ -83,17 +71,19 @@ and execs `supervisord -n`:
 
 ## `$ORCAN_DATA` binds
 
-Default host root: `~/.config/orcan`.
+The default data folder is `~/.orcan` on new installations. See
+[Configuration and data directories](../getting-started/configuration.md#configuration-and-data-directories)
+for the default location of settings, logins and caches.
 
-| Host | Container |
+| Host path | Container path |
 | --- | --- |
-| `cursor/` | `~/.cursor` |
-| `cursor-app/` | `~/.config/cursor` |
-| `claude/` | `~/.claude` (`CLAUDE_CONFIG_DIR` — OAuth + settings survive restarts) |
-| `codex/` | `~/.codex` |
-| `cache/` | `~/.cache` (npm / pnpm / cargo / go / uv / … nest here via env) |
-| `history/` | `~/.local/share/orcan/history` (`HISTFILE`; per-workspace files under `history/workspaces/<name>/` in tmux) |
-| `dotfiles/` | `~/.config/orcan/dotfiles` |
+| Data folder's `cursor/` | `~/.cursor` |
+| Data folder's `cursor-app/` | `~/.config/cursor` |
+| Data folder's `claude/` | `~/.claude` |
+| Data folder's `codex/` | `~/.codex` |
+| Configured cache folder | `~/.cache` |
+| Data folder's `history/` | `~/.local/share/orcan/history` |
+| Configured dotfiles folder | `~/.config/orcan/dotfiles` |
 
 At startup, Orcan mounts the agent directories for the clients installed in the
 selected image. Older images without an agent manifest keep the full set of

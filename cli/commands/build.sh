@@ -65,11 +65,11 @@ usage: orcan build [--check-space | --plan] [--agent NAME ... | --all-agents] [-
   --check-space: report source/Docker storage and builder cache without building.
   Actual builds check storage first; confirmed Docker free space below 2 GiB warns and continues.
   Unknown remote/container free space is reported without using the source disk as a substitute.
-  Select contents in orcan settings, then run orcan build (or just orcan up).
+  Change installed tools in orcan settings, then run orcan build before orcan up.
   Unchanged inputs reuse a completed image; --force rebuilds with Docker cache.
   --plan: print JSON selection and dependencies without building or requiring Docker.
-  No --agent flag: use build.agents from orcan.config.json. build.tools can
-  list Go/Rust source images; [] omits both. CLI flags override agent selection.
+  Without --agent, build uses the assistants saved in orcan settings.
+  --agent overrides that choice for this build.
   --config FILE: read the build section from a specific JSON file.
 
   NAME: cursor | claude | codex | gemini | copilot
