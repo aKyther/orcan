@@ -1,57 +1,48 @@
 ---
-description: Agent inbox — a filesystem task queue that hands a small, structured manifest from a discussion agent to an execution agent, instead of a full transcript.
+description: Send a task with its goal, decisions and acceptance checks to another assistant.
 ---
 
 # Agent inbox
 
-The **agent inbox** is a filesystem queue under `<workspace_root>/.orcan/tasks/` that
-hands a small, structured **task manifest** from a discussion/planning agent to an
-execution agent. It never hands over the discussion agent's own transcript.
+Use the **agent inbox** when one assistant plans work and another will carry it
+out. A task records the goal, relevant files, decisions and what to check when
+the work is done. Orcan saves tasks under `.orcan/tasks/` in the workspace.
 
-## The problem it solves
+## Propose and approve a task
 
-A planning conversation in one agent session often ends with "now go implement
-this." The easiest way to hand that off is pasting the whole transcript into
-another session — but that burns context on back-and-forth that was never a
-decision, and it gives the execution agent no way to tell "we settled this" from
-"we were still arguing about this."
+Run these commands from a terminal in the workspace.
 
-## How it works
+```bash
+orcan-inbox propose --title "Update the welcome page" \
+  --goal "Explain how to get started in two short steps" \
+  --file docs/welcome.md --acceptance "The links work and the page builds"
+orcan-inbox list proposals
+```
+
+Review the task. If you want it to go ahead, run `orcan-inbox approve TASK_ID`
+with the ID Orcan printed. The second assistant can use `orcan-inbox list inbox`
+and `orcan-inbox claim TASK_ID` to take the approved task.
+
+## What happens to a task
 
 ```mermaid
 flowchart LR
-  propose[propose] -->|policy=draft| proposals[proposals/]
-  propose -->|policy=approve, default| proposals
-  proposals -->|human approve| inbox[inbox/]
-  propose -->|policy=auto| inbox
-  inbox -->|claim, atomic| processing[processing/]
-  processing --> done[done/]
-  processing --> review[review/]
-  processing --> failed[failed/]
+  proposal[Proposed] -->|Approve| inbox[Ready]
+  inbox -->|Claim| processing[In progress]
+  processing --> done[Done]
+  processing --> review[Needs review]
+  processing --> failed[Failed]
 ```
 
-- **`draft`** — stays in `proposals/` only; nothing ever picks it up.
-- **`approve`** (default) — sits in `proposals/` until a human runs `approve`.
-- **`auto`** — written straight to `inbox/`, claimable immediately.
+A claim moves the task so only one assistant can take it. The assistant uses
+`orcan-inbox complete TASK_ID --outcome done` to record the result. It can also
+choose `review` or `failed`.
 
-`orcan-inbox` (in-container CLI) covers the whole lifecycle:
+By default a proposal waits for approval. Use `--policy draft` for notes that
+cannot be approved, or `--policy auto` to make a task ready immediately. `orcan-inbox watch` starts a
+separate process that claims and runs ready tasks. See
+[Task inbox safety](../reference/security.md#agent-inbox-task-execution)
+for the approval boundary and unattended execution.
 
-```bash
-orcan-inbox propose --title "Add retry to fetch()" \
-  --goal "Network calls should retry once on timeout" \
-  --file src/fetch.ts --acceptance "Existing tests still pass"
-orcan-inbox approve task-abc123
-orcan-inbox watch --executor claude   # claim + run one task at a time
-```
-
-`claim` is an atomic rename (`inbox/<id>.json` → `processing/<id>.json`), so two
-workers racing for the same task never both get it — the loser just gets an
-`OSError` and moves on. An **executor** then turns the manifest into a prompt
-(`build_prompt()` renders only the known fields: goal, context, decisions,
-constraints, files, acceptance, risks — an arbitrary `transcript` field on the
-task is silently dropped, not leaked into the prompt) and runs it — `claude -p`,
-`codex exec`, or a plain shell command, depending on `execution.executor`.
-
-## Trade-offs
-
-## Next
+For carrying context forward in the same workspace, see
+[What Orcan keeps between sessions](../guides/orcan-flow.md#what-orcan-keeps-between-sessions).

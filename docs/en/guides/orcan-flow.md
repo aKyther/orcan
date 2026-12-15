@@ -35,18 +35,18 @@ See [Startup plugins](plugins.md) for configuration, temporary startup choices
 and diagnostics. The Cockpit diagnostic reports availability, memory and disk
 space. To check a specific terminal session, open it in Cockpit.
 
-## Selective memory instead of permanent chat context
+## What Orcan keeps between sessions
 
-There are two levels:
+| What | Where to find it |
+| --- | --- |
+| The current goal, decisions and next step | The workspace's `.orcan/session-brief.md`. Press **F5** in Cockpit to preview it. |
+| Facts you want to reuse across sessions | Project notes saved with `orcan memory`. Notes are shared across worktrees of the same Git repository. |
 
-- The workspace `.orcan/session-brief.md` holds the current goal, decisions,
-  verification status, blockers and next action. A handoff recap updates this same
-  brief and archives the previous version. It is not another competing transcript.
-- Explicit knowledge notes hold stable facts with tags, sources, timestamps and
-  revision hashes. Project notes in Git repositories live in the Git common
-  directory, so they are shared across branches/worktrees and survive removal of
-  an agent's task checkout. Workspace notes remain in workspace metadata; removing
-  that workspace also removes its metadata under the existing workspace policy.
+An assistant can update the brief before handing off work. Orcan archives
+the previous version. The next assistant can read the brief and look up
+specific project notes when needed.
+
+### Find a project note
 
 ```sh
 orcan memory --project /canonical/repo remember build-tests \
@@ -57,54 +57,21 @@ orcan memory --project /canonical/repo show build-tests
 orcan memory --project /canonical/repo status
 ```
 
-Inside Orcan, the equivalent command is `orcan-memory`. Global scope options go
-before the subcommand. An explicit non-Git project directory uses its own metadata.
-Search uses local SQLite FTS5 lexical ranking with title/tag boosts; it is not
-semantic inference or a confidence score. Sources and timestamps help an agent
-check relevance and freshness. Only supplied notes are indexed: no automatic
-repository crawl, chat import, archive scan, embedding service or AI call runs.
+Inside Orcan, use `orcan-memory`. Put `--project` before the subcommand.
+Search checks saved text and uses tags and titles to rank matches. Sources and
+timestamps help you decide whether a note is still accurate. Updating or
+forgetting a note requires its current hash so an older version cannot replace
+a more recent edit.
 
-Claude workspace defaults look up existing project notes when a prompt arrives.
-The lookup uses the current project or the sole configured project at the
-workspace root and skips ambiguous project selection. Prompt text is used locally
-for lookup and Orcan does not save it. Other agents can look up notes as directed
-by workspace instructions.
-
-Search defaults to three bounded excerpts and 3000 UTF-8 output bytes. Read one
-full note only when its excerpt is relevant. Stores are limited to 200 notes,
-8000 UTF-8 text bytes each, and bounded tags/sources. Updating or forgetting a note
-requires its current `--expected-sha256`, preventing silent overwrites by another
-agent. Keep verified facts, not full logs, guesses, repeated instructions or secrets.
-Memory does not override repository instructions or source files.
-
-After material work, the generated workspace instructions ask the active agent
-to save a short recap before its final reply. A new agent reads the brief when
-it starts or resumes work. The managed Claude workspace defaults also load a
-bounded brief through the SessionStart hook. Standard output from that hook
-goes to Claude as context. The Cockpit workspace picker previews the latest
-handoff using the brief’s `Project:` and `Next:` lines.
-
-For manual handoff and troubleshooting, you can still write a recap file:
-
-```sh
-orcan compact --workspace /workspace --check
-orcan memory --workspace /workspace recap --file recap.txt --expected-sha256 HASH
-```
-
-A first recap can omit the expected hash when there is no existing brief. Later
-updates require it. Recaps have the existing 800-word/8000-byte budget and may be
-longer than the prior recap while staying within that budget. `orcan compact`
-retains its stricter requirement that compaction makes an existing brief smaller.
-The agent can pass a recap on standard input with `recap --file -`. History
-remains available on demand. Saving a recap uses the active agent's current turn
-and the existing local archive.
+The managed Claude setup can look up existing notes from the current project
+during a conversation. Orcan uses the prompt locally for that lookup. A session
+can also load a short brief at startup. See [Brief compaction](../reference/cli.md#brief-compaction)
+for archiving and updating the handoff.
 
 ## Bounded work under pressure
 
-Tmux history is separately bounded by `tmux.history_limit` (default 20000 lines,
-range 1000..200000). The previous image default was 100000. Configure it in JSON,
-sync and recreate the container for the environment-backed setting; already
-running panes are not forcibly cleared or compacted by this change.
+Use [Terminal layout settings](daily-use.md#adjust-tmux) to choose the scrollback
+limit. By default, tmux keeps up to 20,000 history lines per pane.
 
 The cockpit uses time and byte budgets per PTY callback, with a bounded chunk size,
 then returns to the event loop. Linux's readable-fd notification schedules the next
