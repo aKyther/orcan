@@ -19,10 +19,24 @@ if [[ "${1:-}" == --coverage ]]; then
 fi
 targets=()
 has_target=0
+cockpit_target=0
 for argument in "$@"; do
-    if [[ "${argument}" == *.py || "${argument}" == *.py::* || -d "${argument}" ]]; then has_target=1; fi
+    target="${argument%%::*}"
+    if [[ "${target}" == *.py || -d "${target}" ]]; then
+        has_target=1
+        target="${target%/}"
+        case "${target#./}" in
+            .|"${ROOT_DIR}"|plugins|"${ROOT_DIR}/plugins"|\
+            plugins/cockpit|plugins/cockpit/*|"${ROOT_DIR}/plugins/cockpit"|"${ROOT_DIR}/plugins/cockpit/"*)
+                cockpit_target=1
+                ;;
+        esac
+    fi
 done
-if (( ! has_target )); then targets=(tests/host plugins/cockpit/tests); fi
+if (( ! has_target )); then
+    targets=(tests/host plugins/cockpit/tests)
+    cockpit_target=1
+fi
 selection=()
 case "${ORCAN_TEST_MODE:-all}" in
     all) ;;
@@ -30,7 +44,11 @@ case "${ORCAN_TEST_MODE:-all}" in
     integration) selection=(-m integration) ;;
     *) printf 'Unknown ORCAN_TEST_MODE: use all, fast or integration\n' >&2; exit 2 ;;
 esac
-uv_python=(uv run --no-project --with-requirements requirements-test.txt python -m)
+uv_python=(uv run --no-project --with-requirements requirements-test.txt)
+if (( cockpit_target )); then
+    uv_python+=(--with "${ROOT_DIR}/plugins/cockpit")
+fi
+uv_python+=(python -m)
 printf '==> host tests (%s, pytest via uv)\n' "${ORCAN_TEST_MODE:-all}"
 if (( coverage )); then
     export COVERAGE_FILE="${ROOT_DIR}/.coverage"

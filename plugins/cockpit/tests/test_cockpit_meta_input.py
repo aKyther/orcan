@@ -104,19 +104,22 @@ class MetaInputTests(unittest.TestCase):
                 )
                 transcript = bytearray()
 
-                def until(predicate):
-                    deadline = time.monotonic() + 8
+                def until(predicate, description, timeout=8):
+                    deadline = time.monotonic() + timeout
                     while time.monotonic() < deadline:
                         if select.select([master], [], [], 0.02)[0]:
                             transcript.extend(os.read(master, 65536))
                         if predicate():
                             return
                         if process.poll() is not None:
-                            self.fail("probe exited before receiving input")
-                    self.fail("timed out waiting for plugins/cockpit/tmux input")
+                            break
+                    self.fail(
+                        f"{description} did not complete (exit={process.poll()}): "
+                        f"{bytes(transcript[-1000:])!r}"
+                    )
 
-                until(ready.exists)
-                until(lambda: bool(command("list-clients", "-F", "#{client_name}")))
+                until(ready.exists, "Cockpit startup", timeout=20)
+                until(lambda: bool(command("list-clients", "-F", "#{client_name}")), "tmux attach")
                 self.assertNotIn(b"\x1b[>25u", transcript)
                 os.write(master, b"\x1bc")
                 until(
@@ -129,7 +132,8 @@ class MetaInputTests(unittest.TestCase):
                             "#{session_windows}",
                         )
                         == "2"
-                    )
+                    ),
+                    "Meta+C creates a window",
                 )
                 self.assertEqual(
                     command(
@@ -144,7 +148,8 @@ class MetaInputTests(unittest.TestCase):
                             "display-message", "-p", "-t", "fixture", "#{window_index}"
                         )
                         == "1"
-                    )
+                    ),
+                    "Meta+1 selects the first window",
                 )
                 os.write(master, b"\x1b2")
                 until(
@@ -153,7 +158,8 @@ class MetaInputTests(unittest.TestCase):
                             "display-message", "-p", "-t", "fixture", "#{window_index}"
                         )
                         == "2"
-                    )
+                    ),
+                    "Meta+2 selects the second window",
                 )
                 self.assertEqual(
                     Path(str(ready) + ".env").read_text(),

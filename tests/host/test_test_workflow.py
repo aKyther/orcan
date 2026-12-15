@@ -106,12 +106,32 @@ def test_runner_forwards_module_filters_and_selection(runner_environment, mode):
         "name",
     )
     assert "tests/host/test_config_io.py\n-k\nname" in result.stdout
+    assert "--with\n" not in result.stdout
     if mode == "fast":
         assert "-m\nnot integration" in result.stdout
     elif mode == "integration":
         assert "-m\nintegration" in result.stdout
     else:
         assert "-m\npytest\n-q\ntests/host" in result.stdout
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        (),
+        ("plugins/cockpit/tests",),
+        (
+            str(ROOT / "plugins/cockpit/tests/test_cockpit_status.py")
+            + "::test_clock_returns_hours_and_minutes",
+        ),
+    ],
+    ids=["default", "directory", "test-node"],
+)
+def test_runner_installs_cockpit_dependencies_for_cockpit_targets(
+    runner_environment, target
+):
+    result = run_runner(runner_environment, *target)
+    assert f"--with\n{ROOT / 'plugins/cockpit'}\npython\n-m\npytest" in result.stdout
 
 
 @pytest.mark.parametrize(
@@ -122,7 +142,9 @@ def test_runner_forwards_module_filters_and_selection(runner_environment, mode):
     ],
     ids=["process", "subprocesses"],
 )
-def test_coverage_runs_pytest_once_then_reports(runner_environment, subprocess_coverage, message):
+def test_coverage_runs_pytest_once_then_reports(
+    runner_environment, subprocess_coverage, message
+):
     result = run_runner(
         {**runner_environment, "ORCAN_SUBPROCESS_COVERAGE": subprocess_coverage},
         "--coverage",

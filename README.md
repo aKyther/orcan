@@ -29,7 +29,7 @@ select a project, prepare your agent and start working.
 
 ## Status
 
-Version **5.0.56**. Orcan is distributed as a CLI (`orcan`) with a terminal interface.
+Version **5.0.57**. Orcan is distributed as a CLI (`orcan`) with a terminal interface.
 [Orcan Studio](https://github.com/aKyther/orcan-studio) is a separate desktop
 application in development, with its own repository and documentation.
 

@@ -6,6 +6,8 @@ Install `uv` before running host tests. `make test-host` automatically loads
 `requirements-test.txt` into a uv-managed environment, then runs Pytest and the
 release checks. It does not need global Python packages and does not modify the
 checkout's `.venv` or create a project lockfile.
+Runs that include Cockpit tests also load the Cockpit package and its runtime
+dependencies so PTY tests run in the same suite.
 
 The root `pyproject.toml` contains tool settings only. Use `uv run --no-project`
 for ad hoc commands from the repository root. A root `uv.lock` produced by a
