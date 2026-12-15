@@ -50,57 +50,41 @@ def test_updates_require_current_revision_and_refresh_index(tmp_path):
     assert memory.search(tmp_path, "runner")["matches"][0]["id"] == "tests"
 
 
-def test_recap_updates_existing_brief_and_preserves_archive(tmp_path):
+def test_recap_from_file_then_stdin_archives_only_successful_updates(tmp_path, monkeypatch, capsys):
     (tmp_path / ".manifest.json").write_text("{}")
+    command = ["--workspace", str(tmp_path), "recap", "--file"]
     candidate = tmp_path / "candidate"
-    candidate.write_text("Current goal and next action")
-    assert (
-        memory.main(["--workspace", str(tmp_path), "recap", "--file", str(candidate)])
-        == 0
-    )
-    current = compact.check(tmp_path)
-    candidate.write_text(
-        "Current goal, evidence, decisions and next action; this can be longer"
-    )
-    assert (
-        memory.main(["--workspace", str(tmp_path), "recap", "--file", str(candidate)])
-        == 2
-    )
-    assert (
-        memory.main(
-            [
-                "--workspace",
-                str(tmp_path),
-                "recap",
-                "--file",
-                str(candidate),
-                "--expected-sha256",
-                current["sha256"],
-            ]
-        )
-        == 0
-    )
-    assert "this can be longer" in compact.brief_path(tmp_path).read_text()
-    assert any(
-        "Current goal and next action" in p.read_text()
-        for p in (tmp_path / ".orcan/brief-history").glob("*.md")
-    )
-
-
-def test_recap_from_stdin_preserves_current_brief_on_conflict_or_oversize(tmp_path, monkeypatch):
-    (tmp_path / ".manifest.json").write_text("{}")
-    command = ["--workspace", str(tmp_path), "recap", "--file", "-"]
+    original = "First handoff"
+    candidate.write_text(original)
+    assert memory.main([*command, str(candidate)]) == 0
+    capsys.readouterr()
+    brief = compact.brief_path(tmp_path)
+    assert brief.read_text() == original
+    expected = compact.check(tmp_path)["sha256"]
 
     def recap(data, *flags):
         monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(data)))
-        return memory.main([*command, *flags])
+        status = memory.main([*command, "-", *flags])
+        return status, json.loads(capsys.readouterr().out)
 
-    assert recap(b"First handoff") == 0
-    expected = compact.check(tmp_path)["sha256"]
-    assert recap(b"x" * 8001, "--expected-sha256", expected) == 2
-    assert recap(b"Next handoff", "--expected-sha256", expected) == 0
-    assert recap(b"Stale handoff", "--expected-sha256", expected) == 2
-    assert compact.brief_path(tmp_path).read_text() == "Next handoff"
+    def rejected(data, message, *flags):
+        status, response = recap(data, *flags)
+        assert status == 2
+        assert message in response["message"]
+
+    digest = ("--expected-sha256", expected)
+    rejected(b"Unreviewed handoff", "pass --expected-sha256")
+    rejected(b"x" * (compact.MAX_BYTES + 1), "Candidate must be non-empty", *digest)
+    assert brief.read_text() == original
+
+    updated = "Current goal, evidence, decisions and next action"
+    status, response = recap(updated.encode(), *digest)
+    assert status == 0, response
+    assert Path(response["archive"]).read_text() == original
+
+    rejected(b"Stale handoff", "Brief changed", *digest)
+    assert brief.read_text() == updated
+    assert sorted(p.read_text() for p in (brief.parent / "brief-history").glob("*.md")) == ["", original]
 
 
 def test_limits_and_symlink_guard(tmp_path):

@@ -55,9 +55,12 @@ def test_apply_preserves_exact_original_and_candidate(workspace):
     assert Path(result["archive"]).read_bytes() == original
     assert not result["needs_compact"]
     # A second pass preserves the first archive, too.
+    first_summary = candidate.read_bytes()
     candidate.write_text("# Goal\nRun tests\n")
-    compact.apply(workspace, candidate, result["sha256"])
-    assert len(list((workspace / ".orcan/brief-history").glob("*.md"))) == 2
+    second = compact.apply(workspace, candidate, result["sha256"])
+    assert Path(result["archive"]).read_bytes() == original
+    assert Path(second["archive"]).read_bytes() == first_summary
+    assert brief.read_bytes() == candidate.read_bytes()
 
 
 def test_stale_hash_cannot_replace_newer_work(workspace):
@@ -206,15 +209,16 @@ def test_large_legacy_brief_is_streamed_and_candidate_is_bounded(
     brief = seed(workspace, "legacy goal " * 100000)
     candidate = workspace / "candidate.md"
     candidate.write_text("New goal")
-    monkeypatch.setattr(
-        Path,
-        "read_bytes",
-        lambda *a: (_ for _ in ()).throw(AssertionError("unbounded read")),
-    )
+    def forbidden_read(path):
+        pytest.fail(f"Unbounded read of {path}")
+
+    monkeypatch.setattr(Path, "read_bytes", forbidden_read)
     checked = compact.check(workspace)
     assert checked["words"] == 200000
     result = compact.apply(workspace, candidate, checked["sha256"])
+    assert Path(result["archive"]).stat().st_size == checked["bytes"]
     assert result["bytes"] == len("New goal")
     candidate.write_text("x" * (compact.MAX_BYTES + 10000))
     with pytest.raises(ValueError, match="non-empty"):
         compact.apply(workspace, candidate, result["sha256"])
+    assert brief.read_text() == "New goal"

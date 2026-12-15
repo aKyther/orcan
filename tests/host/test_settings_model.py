@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 
 import pytest
+
 from ._scripts_loader import load_script
 
 # Imported through the UI module to exercise its standalone host import boundary.
@@ -140,9 +141,10 @@ def test_tmux_only_draft_does_not_prescribe_container_recreation(tmp_path):
 
 def test_resource_change_plans_startup_but_not_an_image_build(tmp_path):
     model = make_model(tmp_path)
-    model.set_resource('memory', '8g')
+    model.set_resource('cpus', 4)
     assert 'orcan up --plan' in model.next_actions()
     assert 'orcan build' not in model.next_actions()
+    assert any('resources.cpus: 2 -> 4' in line for line in model.review())
 
 
 def test_review_has_visible_save_back_and_discard_actions(tmp_path):
@@ -165,13 +167,6 @@ def test_explicit_resource_default_has_no_runtime_apply_actions(tmp_path, field,
     assert 'plugins section' not in review
     assert model.save() == ['orcan sync']
     assert json.loads(model.path.read_text())['resources'][field] == value
-
-
-def test_real_resource_change_still_requires_startup_plan(tmp_path):
-    model = make_model(tmp_path)
-    model.set_resource('cpus',4)
-    assert 'orcan up --plan' in model.next_actions()
-    assert any('resources.cpus: 2 -> 4' in line for line in model.review())
 
 
 def test_plugin_layout_migration_does_not_prescribe_runtime_work(tmp_path):
