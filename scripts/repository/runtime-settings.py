@@ -119,7 +119,12 @@ def main() -> None:
                 valid = isinstance(workspaces, list) and all(isinstance(ws, dict) for ws in workspaces)
             except (OSError, ValueError):
                 valid = False
-        print(shell_exports(host_environment(cfg, home) | {"ORCAN_SETUP_RUNTIME_VALID": int(valid)}))
+        profile = cfg.get("build", {})
+        default_agent = isinstance(profile, dict) and profile.get("agents", []) == []
+        print(shell_exports(host_environment(cfg, home) | {
+            "ORCAN_SETUP_RUNTIME_VALID": int(valid),
+            "ORCAN_SETUP_DEFAULT_AGENT": "codex" if default_agent else "",
+        }))
         return
     runtime = json.loads(runtime_path.read_text()) if runtime_path.exists() else {}
     values = host_environment(cfg, home, runtime)

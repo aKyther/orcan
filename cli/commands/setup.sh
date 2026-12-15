@@ -125,6 +125,9 @@ orcan_cmd_setup() {
     elif [[ "${image_state}" == missing ]]; then
         state="Runtime prepared; image missing"
         next="${configured_command} build"
+        if [[ -n "${ORCAN_SETUP_DEFAULT_AGENT}" ]]; then
+            next+=" --agent ${ORCAN_SETUP_DEFAULT_AGENT}"
+        fi
     elif [[ -n "${missing_agents}" ]]; then
         state="Runtime prepared; image missing configured agents"
         next="${configured_command} build"

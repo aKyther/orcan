@@ -20,8 +20,9 @@ orcan setup
 
 Look for **Next step**. After saving configuration with `init`, it points you
 to `sync`. After `sync`, it tells you whether you need to prepare an image.
-After preparing the image, it points you to `up`. For the available agent
-choices, see [Prepare your agent](#3-prepare-your-agent).
+With no saved agent selection, its build command prepares Codex. For other
+agent choices, see [Prepare your agent](#3-prepare-your-agent). After preparing
+the image, setup points you to `up`.
 
 ## Where to type commands
 

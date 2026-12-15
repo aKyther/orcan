@@ -95,7 +95,7 @@ def test_fresh_setup_reports_planned_paths_without_creating_them(setup_cli, tmp_
             "Docker Compose unavailable",
             "orcan doctor",
         ),
-        (True, {"TEST_IMAGE": "missing"}, "image missing", "orcan build"),
+        (True, {"TEST_IMAGE": "missing"}, "image missing", "orcan build --agent codex"),
         (True, {}, "Configured; container stopped", "orcan up"),
         (True, {"TEST_CONTAINER": "running"}, "Configured and running", "orcan enter"),
         (
@@ -130,6 +130,19 @@ def test_configured_setup_reports_state_and_next_step(
     assert "orcan settings" in output
     assert "orcan init" in output
     assert mounts.exists() == prepared
+
+
+def test_missing_image_build_uses_saved_agent_selection(setup_cli):
+    run, home, _ = setup_cli
+    mounts = home / "mounts"
+    mounts.mkdir(parents=True)
+    (home / "orcan.config.json").write_text('{"build":{"agents":["claude"]}}')
+    (mounts / "runtime-config.json").write_text('{"workspaces":[]}')
+    (mounts / "compose-projects.generated.yml").write_text("services: {}\n")
+
+    output = run("setup", TEST_IMAGE="missing")
+    next_step = next(line for line in output.splitlines() if "Next step" in line)
+    assert next_step.endswith("orcan build")
 
 
 @pytest.mark.parametrize(

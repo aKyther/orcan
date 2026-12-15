@@ -182,11 +182,11 @@ orcan_cmd_doctor() {
                 check "image agents" "1" "${agents_manifest}"
             else
                 check "image agents" "0" "agent manifest unavailable" pending
-                image_next="${command} build"
+                image_next="${command} setup"
             fi
         else
-            check "image ${image_local}" "0" "local image missing" pending
-            image_next="${command} build"
+            check "image ${image_local}" "0" "local image missing — run setup for the build command" pending
+            image_next="${command} setup"
         fi
     else
         check "docker daemon" "0" "Docker is stopped or inaccessible" blocked "Start Docker or restore daemon access, then run: ${command} doctor"

@@ -16,7 +16,7 @@ pytestmark = pytest.mark.integration
         ("fresh", "up", "Ready for setup", "orcan init"),
         ("fresh", "down", "Blocked", "Start Docker or restore daemon access"),
         ("init", "up", "Ready for setup", "orcan sync"),
-        ("sync", "up", "Ready for setup", "orcan build"),
+        ("sync", "up", "Ready for setup", "orcan setup"),
         ("build", "up", "Ready for setup", "orcan up"),
         ("running", "up", "Ready to enter", "orcan enter"),
     ],
