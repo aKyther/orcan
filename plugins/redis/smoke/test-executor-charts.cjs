@@ -25,20 +25,25 @@ const row = (bucket, overrides={}) => ({bucket,jobs:1,passed:1,problems:0,cancel
   log_bytes:1024,returned_bytes:100,queue_seconds:2,queue_p95_seconds:3,run_seconds:5,
   log_jobs:1,return_jobs:1,queue_jobs:1,run_jobs:1,...overrides});
 
-test('volume uses bars; cancelled jobs are a separate series and p95 is plotted', () => {
-  const {calls,table} = draw([row(300,{passed:0,cancelled:1})]);
-  assert.equal(calls['tasks-chart'].filter(c=>c[0]==='fillRect').length,3);
-  assert.equal(calls['bytes-chart'].filter(c=>c[0]==='fillRect').length,2);
-  assert.equal(calls['time-chart'].filter(c=>c[0]==='arc').length,3);
-  assert.equal(table[0].children[2].textContent,'1');
-  assert.equal(table[0].children[6].textContent,'3.00');
-});
+test('charts plot completed measurements and show coverage for partial buckets', () => {
+  const { calls, table } = draw([
+    row(300, { passed: 0, cancelled: 1 }),
+    row(600, { jobs: 2 }),
+  ]);
+  const taskBars = calls['tasks-chart'].filter(([operation]) => operation === 'fillRect');
+  const volumeBars = calls['bytes-chart'].filter(([operation]) => operation === 'fillRect');
+  const durationPoints = calls['time-chart'].filter(([operation]) => operation === 'arc');
 
-test('partial measurements leave gaps and disclose coverage in the data table', () => {
-  const {calls,table} = draw([row(300,{jobs:2})]);
-  assert.equal(calls['bytes-chart'].filter(c=>c[0]==='fillRect').length,0);
-  assert.equal(calls['time-chart'].filter(c=>c[0]==='arc').length,0);
-  assert.match(table[0].children[3].textContent,/1\/2/);
+  assert.equal(taskBars.length, 6);
+  assert.equal(taskBars[0][4], 0);
+  assert.ok(taskBars[4][4] > 0, 'cancelled jobs have their own nonzero bar');
+  assert.equal(volumeBars.length, 2);
+  assert.equal(durationPoints.length, 3);
+  assert.equal(table[0].children[2].textContent, '1');
+  assert.equal(table[0].children[6].textContent, '3.00');
+  for (const cell of table[1].children.slice(3)) {
+    assert.match(cell.textContent, /1\/2/);
+  }
 });
 
 test('idle periods break duration lines; measured zero remains a point', () => {
