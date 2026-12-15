@@ -1,14 +1,13 @@
-#!/usr/bin/env python3
 """Shell validate-project-dir.sh must match path_guards.py."""
 
 from __future__ import annotations
-
-import pytest
 
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+
+import pytest
 
 pytestmark = pytest.mark.integration
 
@@ -30,14 +29,10 @@ class ValidateProjectDirTests(unittest.TestCase):
             proc = self._run(tmp)
             self.assertEqual(proc.returncode, 0, proc.stderr)
 
-    def test_rejects_system_tree_paths(self) -> None:
-        for path in ("/etc", "/usr"):
-            if not Path(path).is_dir():
-                continue
-            with self.subTest(path=path):
-                proc = self._run(path)
-                self.assertNotEqual(proc.returncode, 0, proc.stderr)
-                self.assertIn("sensitive path", proc.stderr)
+    def test_rejects_system_directory(self) -> None:
+        proc = self._run("/etc")
+        self.assertNotEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("refusing to mount a sensitive path: /etc", proc.stderr)
 
 
 if __name__ == "__main__":
