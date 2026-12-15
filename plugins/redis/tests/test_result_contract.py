@@ -26,16 +26,28 @@ def procedure(repo, scripts, **policy):
     return result, Path(result["report"]).parent
 
 
-@pytest.mark.parametrize("xml", [None, "<testsuite/>"])
-def test_exit_zero_without_required_test_evidence_is_error(repo, xml):
+@pytest.mark.parametrize(
+    ("xml", "minimum_tests", "error"),
+    [
+        pytest.param(None, 1, "reports missing or unchanged", id="missing"),
+        pytest.param("<testsuite/>", 1, "fewer tests", id="empty"),
+        pytest.param("<testsuite>", 1, "ParseError", id="malformed"),
+        pytest.param("<document/>", 0, "not JUnit XML", id="wrong-format"),
+    ],
+)
+def test_exit_zero_without_required_test_evidence_is_error(repo, xml, minimum_tests, error):
     script = "print('PASSED_NOISE')\n"
-    if xml:
+    if xml is not None:
         script += f"from pathlib import Path\nPath('tests.xml').write_text({xml!r})\n"
-    result, root = procedure(repo, [script], require_junit=True, junit=["tests.xml"])
+    result, root = procedure(
+        repo, [script], require_junit=True, minimum_tests=minimum_tests, junit=["tests.xml"]
+    )
     assert result["status"] == "error"
+    assert error in result["summary"]["error"]
     assert "PASSED_NOISE" not in notifications.message(store.get(result["job_id"]))
     assert "log_tail" not in result["summary"]
     assert (root / "diagnostics.json").is_file()
+    assert (root / "junit/TEST-0.xml").is_file() == (xml is not None)
 
 
 def test_each_required_glob_must_match_even_if_another_report_passes(repo):
@@ -133,6 +145,10 @@ def test_bad():
                     "pytest",
                     "-q",
                     "test_sample.py",
+                    "-o",
+                    "junit_logging=system-out",
+                    "-o",
+                    "junit_log_passing_tests=true",
                     "--junitxml",
                     "{junit}",
                 ]
@@ -148,7 +164,10 @@ def test_bad():
     assert result["status"] == "failed"
     assert result["summary"]["tests"] == 2
     assert result["summary"]["passed"] == result["summary"]["failed"] == 1
-    assert "assert 4 == 5" in result["summary"]["problems"][0]["message"]
+    problem = result["summary"]["problems"][0]
+    assert "assert 4 == 5" in problem["message"]
+    artifact = Path(result["report"]).parent / problem["artifact"]
+    assert "PYTEST_PASSED_OUTPUT" in artifact.read_text()
     assert "PYTEST_PASSED_OUTPUT" not in notifications.message(store.get(result["job_id"]))
 
 
@@ -187,30 +206,3 @@ def test_unchanged_report_in_snapshot_does_not_count_as_evidence(repo):
     )
     assert result["status"] == "error"
     assert result["summary"]["tests"] == 0
-
-
-def test_malformed_required_report_is_error_without_raw_output(repo):
-    result, root = procedure(
-        repo,
-        [
-            "from pathlib import Path\nPath('broken.xml').write_text('<testsuite>')\nprint('PASSED_NOISE')"
-        ],
-        require_junit=True,
-        junit=["broken.xml"],
-    )
-    assert result["status"] == "error"
-    assert "ParseError" in result["summary"]["error"]
-    assert "PASSED_NOISE" not in notifications.message(store.get(result["job_id"]))
-    assert (root / "junit/TEST-0.xml").is_file()
-
-
-def test_non_junit_xml_cannot_satisfy_report_contract(repo):
-    result, _ = procedure(
-        repo,
-        ["from pathlib import Path\nPath('wrong.xml').write_text('<document/>')"],
-        require_junit=True,
-        minimum_tests=0,
-        junit=["wrong.xml"],
-    )
-    assert result["status"] == "error"
-    assert "not JUnit XML" in result["summary"]["error"]

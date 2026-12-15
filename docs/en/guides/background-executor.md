@@ -36,6 +36,24 @@ addresses, `orcan executor url` prints a localhost URL. Use the host's address
 when connecting from another device. Browser terminal authentication also
 protects the dashboard. Redis stays inside the Orcan environment.
 
+## First verification after startup
+
+Inside Orcan, move to your project folder. Use a project with a saved Git commit
+and a reviewed procedure.
+
+1. Run `orcan-executor profiles --repo .` to see the procedures. If you have none,
+   follow [Define project procedures](#define-project-procedures).
+2. Run `orcan-executor submit --repo . --sha HEAD --profile PROFILE` with the
+   name of a small procedure. Keep the job ID and commit identifier it prints.
+3. Open **Jobs** in Cockpit or the dashboard to see when the job finishes.
+4. Run `orcan-executor result JOB_ID` and check that it reports the commit you
+   submitted. After reading the result, run `orcan-executor ack JOB_ID` to record
+   that you read it.
+
+This checks that Orcan can accept a job, run it against the saved commit and
+return its result. For a job that cannot start, see
+[Service readiness and admission status](#service-readiness-and-admission-status).
+
 ## Caller contract: keep useful evidence, leave successful output on disk
 
 Generated workspace `AGENTS.md`/`CLAUDE.md` instruct callers to use committed
@@ -655,26 +673,12 @@ The dashboard offers full JSON and log downloads. It has no submit, merge or dep
 controls. Successful stdout never enters a completion event. A passed result means
 no detected error in that procedure; skipped integration tests did not run.
 
-## First verification after startup
-
-Run `orcan-executor doctor` inside Orcan. All readiness fields should be true.
-List reviewed procedures with `orcan-executor profiles --repo .`, then submit
-one small check from a committed revision. Save the returned job ID and SHA.
-
-Open the dashboard to follow the job. After completion, read
-`orcan-executor result JOB` and confirm that the result SHA matches the submitted
-commit. Run `orcan-executor ack JOB` after reading the result. An acknowledgement
-records consumption; it does not turn a failed check into a passed check.
-
-A healthy worker alone does not verify this full path. The first completed job
-checks submission, isolated worktree execution and result retrieval together.
-
 ## Heavy tasks beyond tests
 
 When the executor is ready, agents should prefer it for approved heavy or verbose
 work: compilation, builds, static analysis, code generation, reports and docs, as
-well as tests. Keep quick reads and small interactive edits direct. Use a reviewed,
-reviewed project profile; the executor is not permission to deploy or change
+well as tests. Keep quick reads and small interactive edits direct. Use a reviewed
+project profile; the executor is not permission to deploy or change
 external systems. A missing profile must be prepared and committed first.
 
 For example, a Java `build` profile can contain:
