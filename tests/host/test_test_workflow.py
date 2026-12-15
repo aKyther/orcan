@@ -84,7 +84,11 @@ def run_runner(environment, *arguments, check=True):
             "--noprofile",
             "--norc",
             "-c",
-            'uv() { printf "%s\\n" "$@"; }; source "$1" "${@:2}"',
+            (
+                'uv() { printf "%s\\n" "$@"; }; '
+                'mktemp() { if [[ ${FAIL_MKTEMP:-0} == 1 ]]; then return 73; fi; command mktemp "$@"; }; '
+                'source "$1" "${@:2}"'
+            ),
             "test-runner",
             str(ROOT / "tests/host/run.sh"),
             *arguments,
@@ -107,12 +111,31 @@ def test_runner_forwards_module_filters_and_selection(runner_environment, mode):
     )
     assert "tests/host/test_config_io.py\n-k\nname" in result.stdout
     assert "--with\n" not in result.stdout
+    arguments = result.stdout.split("\npytest\n", 1)[1].splitlines()
+    temporary_base = Path(arguments[arguments.index("--basetemp") + 1])
+    assert temporary_base.is_relative_to("/tmp")
+    assert not temporary_base.parent.exists()
     if mode == "fast":
         assert "-m\nnot integration" in result.stdout
     elif mode == "integration":
         assert "-m\nintegration" in result.stdout
     else:
-        assert "-m\npytest\n-q\ntests/host" in result.stdout
+        assert "-m" not in arguments
+
+
+@pytest.mark.parametrize("option", [("--basetemp", "/custom"), ("--basetemp=/custom",)])
+def test_runner_skips_temp_allocation_for_explicit_basetemp(runner_environment, option):
+    result = run_runner(
+        {**runner_environment, "FAIL_MKTEMP": "1"},
+        "tests/host/test_config_io.py",
+        *option,
+    )
+    arguments = result.stdout.split("\npytest\n", 1)[1]
+    assert arguments.split("\n==> release.sh check", 1)[0].splitlines() == [
+        "-q",
+        "tests/host/test_config_io.py",
+        *option,
+    ]
 
 
 @pytest.mark.parametrize(

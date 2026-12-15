@@ -49,9 +49,11 @@ determine selection. These modes are developer shortcuts, not replacements
 for full CI. `TEST_ARGS` also accepts pytest paths, node IDs and `-k` filters;
 it applies to `test-host`, `test-fast`, `test-integration` and `test-coverage`.
 
-When testing configuration paths from inside Orcan, pass a unique
-`--basetemp` path outside protected system trees. Pytest uses that location for
-`tmp_path` fixtures, including project folders and startup settings.
+The host test runner gives pytest a private directory under `/tmp` and removes
+it when the runner exits. This lets `tmp_path` fixtures represent project
+folders and startup settings when Orcan's tool environment places `TMPDIR`
+under `/var`. To keep fixture files for diagnosis, pass your own unique
+`--basetemp` in `TEST_ARGS`.
 
 ```bash
 orcan_test_base=$(mktemp -d /tmp/orcan-host-tests.XXXXXX)

@@ -49,6 +49,20 @@ if (( cockpit_target )); then
     uv_python+=(--with "${ROOT_DIR}/plugins/cockpit")
 fi
 uv_python+=(python -m)
+pytest_args=("${selection[@]}" "${targets[@]}" "$@")
+has_basetemp=0
+for argument in "$@"; do
+    case "${argument}" in
+        --basetemp|--basetemp=*) has_basetemp=1; break ;;
+        --) break ;;
+    esac
+done
+if (( ! has_basetemp )); then
+    # Orcan's uv sets TMPDIR under /var, where config validation rejects project fixtures.
+    pytest_scratch="$(mktemp -d /tmp/orcan-host-tests.XXXXXX)"
+    trap 'rm -rf -- "${pytest_scratch}"' EXIT
+    pytest_args=(--basetemp "${pytest_scratch}/pytest" "${pytest_args[@]}")
+fi
 printf '==> host tests (%s, pytest via uv)\n' "${ORCAN_TEST_MODE:-all}"
 if (( coverage )); then
     export COVERAGE_FILE="${ROOT_DIR}/.coverage"
@@ -63,12 +77,12 @@ if (( coverage )); then
         unset COVERAGE_PROCESS_START ORCAN_COVERAGE_ROOT
     fi
     "${uv_python[@]}" coverage run \
-        -m pytest -q "${selection[@]}" "${targets[@]}" "$@"
+        -m pytest -q "${pytest_args[@]}"
     unset COVERAGE_PROCESS_START ORCAN_COVERAGE_ROOT
     "${uv_python[@]}" coverage combine
     "${uv_python[@]}" coverage report --show-missing --skip-empty
 else
-    "${uv_python[@]}" pytest -q "${selection[@]}" "${targets[@]}" "$@"
+    "${uv_python[@]}" pytest -q "${pytest_args[@]}"
 fi
 
 printf '==> release.sh check\n'

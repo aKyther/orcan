@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Run host tests inside Orcan without a manual pytest temporary directory override.
 - Keep assistant prompts as short as the task permits while preserving requirements and observable acceptance criteria.
 - Add an `assistant` tmux tab role for technical conversation, code analysis, and prompt design.
 - Load tab roles with `codex --yolo` and support `claude --dangerous` as a shorthand for `--dangerously-skip-permissions` in fresh interactive tmux sessions.
