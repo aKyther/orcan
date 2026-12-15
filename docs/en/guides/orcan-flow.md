@@ -16,53 +16,24 @@ flowchart LR
   executor --> result[Compact result; full artifacts on demand]
 ```
 
+Your saved choices set up the image, the running environment and the files
+an assistant can read in each workspace.
+
 ## One operation at a time
 
-1. Choose installed agents and optional tools using the [JSON build profile](image-profiles.md).
-   `orcan build --config image.json --plan` previews it; repeat without `--plan` to build.
-2. `orcan sync` applies workspace and runtime configuration. It does not rebuild software.
-3. `orcan up` starts the container. Access and services are explicit capabilities:
-   `--with-ssh`, `--with-docker`, `--with-redis`, `--with-ttyd` or `--with-ttyd-auth USER:PASS`.
-4. `orcan enter` creates or resumes a workspace tmux session. Use
-   `orcan attach WORKSPACE` to select a workspace by name, or
-   `orcan enter --launcher` to open Cockpit.
-5. Generated workspace instructions describe installed agents, the current executor
-   capability, small results, selective memory and handoff. Existing conversations
-   should reread instructions after an image/configuration change.
+See [First session](../getting-started/quickstart.md) for the full setup.
+After changing an existing workspace, run `orcan sync`. A change to installed
+tools also needs `orcan build`. Start the prepared environment with `orcan up`
+and open a terminal with `orcan enter`.
 
-Use `--with-ssh` for host SSH keys/agent access. Git itself is already installed.
-`--ssh` and `--with-git` remain compatibility aliases. Existing saved start flags
-remain readable. `orcan up --resume` restores the last requested capability set;
-credentials used for ttyd authentication still need to be supplied again.
+Generated instructions describe the installed assistants and available tools.
+An open assistant session should reread them after changes.
 
 ## Built-in plugins
 
-The `plugins/` directory contains declarative descriptors for the current built-in
-capabilities. They identify a role, supported flags and a fixed verifier, without
-executing arbitrary descriptor-provided commands.
-
-| Plugin | Responsibility | Verification |
-| --- | --- | --- |
-| ssh | Host SSH mount/agent access | Capability marker and mount/socket presence; no remote login |
-| docker | Host Docker socket access | Socket presence/access, without executing project containers |
-| ttyd | Browser terminal | Local listener; authentication is a mode of this plugin |
-| redis | Background queue, worker and result flow | Broker and worker readiness via executor doctor |
-| cockpit | UI over workspace/tmux | UI/tmux availability and container resource diagnostics |
-
-```sh
-orcan plugins list
-orcan plugins validate
-orcan plugins doctor
-orcan plugins doctor --plugin redis
-```
-
-`validate` checks that declared flags have CLI handlers. `doctor` is a finite,
-read-only runtime check, not a polling listener. A disabled capability is reported
-as disabled rather than as an error. Cockpit availability does not claim that every
-UI session is responsive. Its resource report shows cgroup memory usage/limit/events
-and free disk space, not model memory, GPU usage or a diagnosis of a past freeze.
-The registry organizes existing built-ins; it is not an external plugin marketplace
-or a promise that every base dependency can already be removed from the image.
+See [Startup plugins](plugins.md) for configuration, temporary startup choices
+and diagnostics. The Cockpit diagnostic reports availability, memory and disk
+space. To check a specific terminal session, open it in Cockpit.
 
 ## Selective memory instead of permanent chat context
 

@@ -26,7 +26,7 @@ Those constraints force a split between **host orchestration** and **container r
 flowchart TB
   subgraph host [Host]
     cfg["orcan.config.json"]
-    make["Makefile + scripts"]
+    sync["orcan sync"]
     gen["runtime JSON + mounts/ generated files"]
     enter["orcan enter"]
   end
@@ -35,10 +35,10 @@ flowchart TB
     session["tmux → zsh"]
     ttyd["ttyd (--web-terminal)"]
     pack["workspace context pack"]
-    clis["agent / claude"]
+    clis["Installed assistants"]
   end
-  cfg --> make
-  make --> gen
+  cfg --> sync
+  sync --> gen
   gen --> entry
   enter --> session
   entry --> session
@@ -61,18 +61,14 @@ Cursor CLI, Claude Code, language toolchains, and shell defaults are large and s
 
 ## Path parity and workspace links
 
-Two mechanisms, one reason:
-
-| Mechanism | Why |
-| --- | --- |
-| Bind mount `host_abs:host_abs` | Host Docker daemon needs real host paths |
-| Symlinks under `/home/developer/workspaces/<name>/` | Short names for navigation and agent instructions |
-
-See [Mental Model](ideas/mental-model.md) and [Path parity](concepts/path-parity.md).
+Each project folder appears at its original path and has a short name in its
+workspace. See [Path parity](concepts/path-parity.md) for why Docker needs that
+original path to stay available.
 
 ## Entry path
 
-Default: start with plain `orcan up`, then `orcan enter` on the host — no published ttyd port. Optional remote/phone path: `orcan up --web-terminal`, then open `orcan url`.
+See [Daily use](guides/daily-use.md) to open the local terminal and
+[Browser access](guides/workflows.md#browser-access) to open it from a browser.
 
 ```mermaid
 flowchart LR
@@ -82,12 +78,10 @@ flowchart LR
   ttyd --> launcher
   launcher --> tmux[tmux session per workspace]
   tmux --> zsh[zsh]
-  zsh --> agent[agent or claude]
+  zsh --> agent[Installed assistant]
 ```
 
 **Caption:** Local and browser clients share the same tmux server. tmux keeps one session per workspace.
-
-Why tmux? Multiple panes/windows are how people juggle projects inside one context; Orcan standardises that instead of inventing a new multiplexer. Why optional ttyd? Remote and phone access without SSH tunneling — opt-in because it publishes a port.
 
 ## Context pack vs project seeds
 
@@ -97,29 +91,10 @@ Mounted **git checkouts** are not rewritten on every start. Seeding files into e
 
 ## Product boundary
 
-| Orcan owns | Orcan does not own |
-| --- | --- |
-| Workspaces, mounts, path parity | Which model a CLI uses |
-| Context pack | Prompt engineering for a model |
-| Entry path (`orcan enter` → tmux → zsh, with Cockpit available on demand) | Auto-routing between CLIs |
-| Docker isolation and optional host socket | Shared RAG outside workspace files |
-
-## Non-goals (by design)
-
-- UI or flags to pick / pin models  
-- An `AgentProvider` abstraction over `agent` / `claude`  
-- Auto-routing prompts between CLIs  
-- A task queue (brief → CLI → result bus)
-
-## Where code lives
-
-| Concern | Location |
-| --- | --- |
-| Host orchestration | `Makefile`, `scripts/repository/`, Compose files |
-| Container filesystem | `docker/rootfs/` |
-| Image build | `Dockerfile` |
-| Global Cursor defaults (seeded missing-only) | `docker/rootfs/opt/cursor-defaults/` |
-| This repo’s Cursor rules | `.cursor/rules/` |
+Orcan prepares the working environment. Your assistant controls model choice,
+account access and its conversation. The optional [background executor](guides/background-executor.md)
+runs project checks in the environment. The [change map](change-map.md) points
+to the source for each part of Orcan.
 
 ## Next
 

@@ -1,18 +1,9 @@
 # Startup plugins
 
-Choose integrations once in `orcan settings`. Orcan groups them by purpose and
-stores their activation and settings in the `plugins` section of
-`orcan.config.json`. Then use:
-
-```bash
-orcan sync
-orcan up
-```
-
-`up` uses the saved selection. After changing a running configuration, finish
-active background work before recreating the container.
-
-See [Settings TUI](settings.md) for keys, agent/image selection and the startup preview.
+A **startup plugin** adds a capability such as a browser terminal or
+background jobs. To turn one on whenever Orcan starts, run `orcan settings`,
+open **Optional services**, and choose the service. Review and save your
+changes, then follow the commands shown by [Settings](settings.md#review-and-apply-changes).
 
 ## Plugin list in settings
 
@@ -26,34 +17,20 @@ The Git identity plugin starts enabled to preserve existing behavior. Other
 startup plugins are disabled by default. Cockpit is listed as an installed
 interface; it does not add a startup capability.
 
-Settings lets you enable or disable each plugin and optionally edit its fields.
-The final save is explicit. Workspaces have a separate manager entry; save or discard
-your draft before opening it. Tokens and passwords
-are not settings fields.
+Open **Setup help and examples** for instructions on the service you chose.
+You can also run `orcan plugins help --plugin NAME` in your terminal.
 
 ## One configuration file
 
-```json
-{
-  "workspaces": [],
-  "plugins": {
-    "git": { "enabled": true },
-    "ssh": { "enabled": false },
-    "github": { "enabled": true, "hostname": "github.com" },
-    "redis": { "enabled": true, "workers": 5, "max_running": 5 },
-    "ttyd": { "enabled": false, "host_port": 17681 }
-  }
-}
-```
+Settings saves plugin choices under `plugins` in `orcan.config.json`. For
+example, browser terminal options are under `plugins.ttyd`, and background
+job options are under `plugins.redis`. Follow
+[Browser access](workflows.md#browser-access) or
+[Background executor](background-executor.md#enable-the-plugin) for setup.
 
-`redis` includes the local broker, Celery executor and dashboard. `executor` is
-accepted as a compatibility name. The `network` plugin requires an existing
-network `name` and conflicts with the `docker` socket plugin.
-
-For browser basic authentication, choose `plugins.ttyd.authentication: "basic"`
-and supply `TTYD_CREDENTIAL` through the calling process, or use the existing
-terminal auth flag. Orcan refuses startup before stopping the current container
-if required credentials are unavailable.
+The `network` plugin needs the name of an existing network and cannot be used
+with the `docker` socket plugin. For browser authentication options, see
+[Security](../reference/security.md#browser-terminal).
 
 ## One-start overrides
 
@@ -120,19 +97,7 @@ They configure values without enabling a plugin. Explicit `plugins` fields win.
 A reviewed plugin save in `orcan settings` moves those values into the package
 sections and removes the old sections. A normal `up` does not edit configuration.
 
-Package descriptors also declare `image_requires` (components supplied by the
-standard image) and `host_requires` (sockets, networks or authentication checked
-at startup). `up --plan` explains them without acquiring credentials. Package
-validation rejects unknown image requirements and cycles in plugin dependencies.
-Required plugins run before their dependents. Settings enables transitive plugin
-requirements together, refuses disabling a plugin still required by another,
-and asks you to disable a conflicting selection explicitly. It never silently
-removes access or services to resolve a conflict. CLI overrides validate the final
-selection and report missing dependencies rather than persisting extra settings.
-
-Each descriptor must include non-empty `help` and `examples` lists. `help` is
-setup text; each `examples` entry is a JSON object encoded as text, normally a
-configuration fragment. Field-level `help` is optional and explains that field.
-Catalog validation rejects missing guidance or malformed examples. Settings,
-`orcan plugins help --plugin NAME`, and startup plan JSON read this metadata
-rather than maintaining separate setup instructions.
+The [startup preview](settings.md#preview-startup) shows service requirements.
+Settings selects required plugins when you enable a service and asks before
+changing a conflicting selection. One-start flags validate the choices for
+that launch.
