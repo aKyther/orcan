@@ -144,24 +144,11 @@ def test_instance_selector_refuses_symlinked_config(tmp_path: Path) -> None:
     assert "symlink" in result.stderr
 
 
-def test_real_worktrees_and_registries_are_instance_owned(tmp_path: Path) -> None:
+def test_real_worktrees_and_registries_are_instance_owned(
+    tmp_path: Path, committed_git_repo_factory
+) -> None:
     env = environment(tmp_path)
-    repo = Path(env["ORCAN_PROJECTS_ROOT"]) / "api"
-    repo.mkdir(parents=True)
-    for args in (
-        ["init", "-b", "main"],
-        [
-            "-c",
-            "user.name=Test",
-            "-c",
-            "user.email=test@example.invalid",
-            "commit",
-            "--allow-empty",
-            "-m",
-            "initial",
-        ],
-    ):
-        subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
+    repo = committed_git_repo_factory(Path(env["ORCAN_PROJECTS_ROOT"]) / "api")
 
     def cli(instance: str | None, *args: str, check: bool = True):
         command = [str(ROOT / "bin/orcan")]
@@ -173,6 +160,11 @@ def test_real_worktrees_and_registries_are_instance_owned(tmp_path: Path) -> Non
 
     roots = {}
     for instance in (None, "developer", "tester"):
+        if instance == "tester":
+            untouched = json.loads(cli(instance, "studio", "probe", "--json").stdout)
+            untouched_root = Path(untouched["paths"]["managed_worktrees_root"])
+            assert untouched["context"]["update_targets"] == []
+            assert not untouched_root.exists()
         name = instance or "default"
         cli(
             instance,
@@ -256,33 +248,3 @@ def test_real_worktrees_and_registries_are_instance_owned(tmp_path: Path) -> Non
     assert not json.loads((roots["developer"] / "registry.json").read_text())[
         "worktrees"
     ]
-
-
-def test_probe_does_not_read_another_instance_registry(tmp_path: Path) -> None:
-    env = environment(tmp_path)
-    root = Path(env["ORCAN_PROJECTS_ROOT"]) / ".worktrees"
-    root.mkdir(parents=True)
-    (root / "registry.json").write_text(
-        json.dumps(
-            {
-                "worktrees": [
-                    {
-                        "repo": str(ROOT),
-                        "workspace": "legacy",
-                        "project": "orcan",
-                        "path": str(ROOT),
-                    }
-                ]
-            }
-        )
-    )
-    result = subprocess.run(
-        [str(ROOT / "bin/orcan"), "--instance", "tester", "studio", "probe", "--json"],
-        env=env,
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    report = json.loads(result.stdout)
-    assert report["context"]["update_targets"] == []
-    assert not (root / "instances" / "tester").exists()

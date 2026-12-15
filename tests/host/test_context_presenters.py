@@ -1,172 +1,81 @@
-"""Pure context presentation contracts; no Git subprocess fixtures."""
+"""Pure context presentation contracts."""
 
-import tempfile
-import unittest
-from unittest.mock import patch
 from pathlib import Path
 
-import context_presenters as _mod
-import context_selection as _selection
+import context_presenters as presenters
+import context_selection as selection
+import pytest
 
 
-class EllipsizeTests(unittest.TestCase):
-    def test_short_text_unchanged(self) -> None:
-        self.assertEqual(_mod._ellipsize("hello", 10), "hello")
-
-    def test_exact_width_unchanged(self) -> None:
-        self.assertEqual(_mod._ellipsize("hello", 5), "hello")
-
-    def test_long_text_truncated_with_ellipsis(self) -> None:
-        result = _mod._ellipsize("a very long path name", 10)
-        self.assertEqual(result, "a very lo…")
-        self.assertEqual(len(result), 10)
-
-    def test_width_zero_is_empty(self) -> None:
-        self.assertEqual(_mod._ellipsize("hello", 0), "")
-
-    def test_width_one_is_just_ellipsis(self) -> None:
-        self.assertEqual(_mod._ellipsize("hello", 1), "…")
+@pytest.mark.parametrize(
+    "text, width, expected",
+    [
+        ("hello", 10, "hello"),
+        ("hello", 5, "hello"),
+        ("a very long path name", 10, "a very lo…"),
+        ("hello", 0, ""),
+        ("hello", 1, "…"),
+    ],
+)
+def test_ellipsize_handles_terminal_width(text, width, expected):
+    assert presenters._ellipsize(text, width) == expected
 
 
-class SelectionOutsideScanTests(unittest.TestCase):
-    def test_lists_picks_not_in_current_scan_preserving_order(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            a = root / "a"
-            b = root / "b"
-            c = root / "c"
-            a.mkdir()
-            b.mkdir()
-            c.mkdir()
-            selected = [b, a]
-            repos = [(c, False)]
-            outside = _mod.selection_outside_scan(selected, repos)
-            self.assertEqual([p.name for p in outside], ["b", "a"])
-
-    def test_empty_when_all_visible(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            a = root / "a"
-            a.mkdir()
-            self.assertEqual(_mod.selection_outside_scan([a], [(a, True)]), [])
+def test_selection_keeps_only_outside_paths_in_pick_order():
+    api, web, docs = map(Path, ("/api", "/web", "/docs"))
+    selected = [web, docs, api]
+    assert presenters.selection_outside_scan(selected, [(docs, False)]) == [web, api]
+    assert presenters.selection_outside_scan(selected, [(path, False) for path in selected]) == []
 
 
-class FormatWillAddLinesTests(unittest.TestCase):
-    def setUp(self):
-        # Formatting can ask about picks outside the scanned directory.
-        # The pure contract supplies that Git boundary instead of executing it.
-        boundary = patch.object(_selection, "is_git_repo", return_value=False)
-        boundary.start()
-        self.addCleanup(boundary.stop)
-
-    def test_empty_shows_hint(self) -> None:
-        lines = _selection.format_will_add_lines([], [], width=40, max_lines=5)
-        self.assertEqual(lines, ["(empty — Space to pick)"])
-
-    def test_pick_order_and_elsewhere_tag(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            api = root / "api"
-            web = root / "web"
-            api.mkdir()
-            web.mkdir()
-            selected = [web, api]
-            repos = [(api, True)]
-            lines = _selection.format_will_add_lines(
-                selected, repos, width=40, max_lines=5
-            )
-            self.assertEqual(lines[0], "+ web  (mount · elsewhere)")
-            self.assertEqual(lines[1], "+ api")
-
-    def test_omits_overflow_with_more_line(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            paths = []
-            for name in ("a", "b", "c", "d"):
-                p = root / name
-                p.mkdir()
-                paths.append(p)
-            lines = _selection.format_will_add_lines(
-                paths, [(paths[0], False)], width=40, max_lines=3
-            )
-            self.assertEqual(len(lines), 3)
-            self.assertTrue(lines[-1].startswith("… +"))
-            self.assertIn("2 more", lines[-1])
-
-    def test_in_ws_and_other_ws_tags(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            api = root / "api"
-            web = root / "web"
-            api.mkdir()
-            web.mkdir()
-            lines = _selection.format_will_add_lines(
-                [api, web],
-                [(api, True), (web, True)],
-                width=60,
-                max_lines=5,
-                names_in_ws={"api"},
-                paths_in_ws={str(api.resolve())},
-                path_ws={str(web.resolve()): "other"},
-                workspace="acme",
-            )
-            self.assertEqual(lines[0], "+ api  (in ws)")
-            self.assertEqual(lines[1], "+ web  (other ws)")
+def test_will_add_panel_keeps_pick_order_and_reports_hidden_rows(tmp_path, monkeypatch):
+    monkeypatch.setattr(selection, "is_git_repo", lambda path: False)
+    api, web, notes, docs, assets = [tmp_path / name for name in ("api", "web", "notes", "docs", "assets")]
+    selected = [notes, api, web, docs, assets]
+    repos = [(api, True), (web, True), (docs, True)]
+    assert selection.format_will_add_lines([], repos, width=40, max_lines=4) == [
+        "(empty — Space to pick)"
+    ]
+    assert selection.format_will_add_lines(
+        selected, repos, width=40, max_lines=4,
+        names_in_ws={"api"}, paths_in_ws={str(api)}, path_ws={str(web): "other"},
+        workspace="acme",
+    ) == ["+ notes  (mount · elsewhere)", "+ api  (in ws)", "+ web  (other ws)", "… +2 more"]
 
 
-class StackApplySummaryTests(unittest.TestCase):
-    def test_counts_new_vs_already(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            a = root / "a"
-            b = root / "b"
-            a.mkdir()
-            b.mkdir()
-            new_n, already = _mod.stack_apply_summary(
-                [a, b], paths_in_ws={str(a.resolve())}
-            )
-            self.assertEqual((new_n, already), (1, 1))
+def test_apply_summary_counts_new_and_already_connected_paths(tmp_path):
+    api, web = tmp_path / "api", tmp_path / "web"
+    assert presenters.stack_apply_summary([api, web], paths_in_ws={str(api.resolve())}) == (1, 1)
 
 
-class ReviewOutcomeTests(unittest.TestCase):
-    def test_explains_effect_in_plain_language(self) -> None:
-        self.assertEqual(_mod.review_outcome([]), "new project")
-        self.assertEqual(
-            _mod.review_outcome(["in ws", "other ws"]),
-            "already connected — no change · also used in another workspace",
-        )
+def test_review_explains_the_effect_of_existing_connections():
+    assert presenters.review_outcome([]) == "new project"
+    assert presenters.review_outcome(["in ws", "other ws"]) == (
+        "already connected — no change · also used in another workspace"
+    )
 
 
-class CollapsedManageRowsTests(unittest.TestCase):
-    def test_hides_only_projects_of_collapsed_workspace(self) -> None:
-        workspaces = [
-            {"name": "one", "projects": [{"name": "api"}]},
-            {"name": "two", "projects": [{"name": "web"}]},
-        ]
-        self.assertEqual(
-            _mod.manage_rows(workspaces, {0}),
-            [("ws", 0, None), ("ws", 1, None), ("proj", 1, 0)],
-        )
+def test_manage_rows_hide_only_projects_of_collapsed_workspace():
+    workspaces = [
+        {"name": "one", "projects": [{"name": "api"}]},
+        {"name": "two", "projects": [{"name": "web"}]},
+    ]
+    assert presenters.manage_rows(workspaces, {0}) == [("ws", 0, None), ("ws", 1, None), ("proj", 1, 0)]
 
 
-class HumanizeTests(unittest.TestCase):
-    def test_seconds_minutes_hours_days(self) -> None:
-        self.assertEqual(_mod._humanize(30), "30s")
-        self.assertEqual(_mod._humanize(90), "1m")
-        self.assertEqual(_mod._humanize(3600), "1h")
-        self.assertEqual(_mod._humanize(2 * 86400), "2d")
-
-    def test_negative_clamps_to_zero(self) -> None:
-        self.assertEqual(_mod._humanize(-5), "0s")
+@pytest.mark.parametrize(
+    "seconds, expected", [(-5, "0s"), (30, "30s"), (90, "1m"), (3600, "1h"), (172800, "2d")]
+)
+def test_humanize_uses_the_largest_completed_time_unit(seconds, expected):
+    assert presenters._humanize(seconds) == expected
 
 
-class UpdatePickHistoryTests(unittest.TestCase):
-    def test_last_path_becomes_newest(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            a = root / "a"
-            b = root / "b"
-            a.mkdir()
-            b.mkdir()
-            hist = _selection.update_pick_history([], [a, b], now=100.0)
-            self.assertEqual([h["path"] for h in hist], [str(b), str(a)])
+def test_pick_history_moves_reselected_path_to_front(tmp_path):
+    api, web = tmp_path / "api", tmp_path / "web"
+    api.mkdir()
+    web.mkdir()
+    history = selection.update_pick_history([], [api, web], now=100.0)
+    assert [row["path"] for row in history] == [str(web), str(api)]
+    assert selection.update_pick_history(history, [api], now=200.0) == [
+        {"path": str(api), "ts": 200.0}, {"path": str(web), "ts": 100.0},
+    ]
