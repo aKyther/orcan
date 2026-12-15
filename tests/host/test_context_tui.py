@@ -353,60 +353,41 @@ class ManageRowsTests(unittest.TestCase):
         )
 
 
-class ManageRenameTests(unittest.TestCase):
-    def test_rename_workspace_success(self) -> None:
-        workspaces = [{"name": "acme", "projects": []}]
-        err = _mod.manage_rename_workspace(workspaces, 0, "acme2")
-        self.assertIsNone(err)
-        self.assertEqual(workspaces[0]["name"], "acme2")
+def test_workspace_rename_rejects_bad_names_before_updating_membership():
+    workspaces = [
+        {"name": "acme", "projects": [{"name": "api"}]},
+        {"name": "other", "projects": []},
+    ]
+    assert _mod.manage_rename_workspace(workspaces, 1, "bad name!") == "invalid workspace name"
+    assert _mod.manage_rename_workspace(workspaces, 1, "acme") == "workspace 'acme' already exists"
+    assert [workspace["name"] for workspace in workspaces] == ["acme", "other"]
 
-    def test_rename_workspace_rejects_duplicate(self) -> None:
-        workspaces = [
-            {"name": "acme", "projects": []},
-            {"name": "other", "projects": []},
-        ]
-        err = _mod.manage_rename_workspace(workspaces, 1, "acme")
-        self.assertEqual(err, "workspace 'acme' already exists")
-        self.assertEqual(workspaces[1]["name"], "other")
-
-    def test_rename_workspace_rejects_invalid_name(self) -> None:
-        workspaces = [{"name": "acme", "projects": []}]
-        err = _mod.manage_rename_workspace(workspaces, 0, "bad name!")
-        self.assertEqual(err, "invalid workspace name")
-
-    def test_rename_project_rejects_duplicate_within_workspace(self) -> None:
-        ws = {
-            "name": "acme",
-            "projects": [{"name": "api", "path": "/x"}, {"name": "web", "path": "/y"}],
-        }
-        err = _mod.manage_rename_project(ws, 1, "api")
-        self.assertEqual(err, "project 'api' already in this workspace")
-
-    def test_rename_project_success(self) -> None:
-        ws = {"name": "acme", "projects": [{"name": "api", "path": "/x"}]}
-        err = _mod.manage_rename_project(ws, 0, "api2")
-        self.assertIsNone(err)
-        self.assertEqual(ws["projects"][0]["name"], "api2")
+    assert _mod.manage_rename_workspace(workspaces, 0, "renamed") is None
+    assert workspaces[0] == {"name": "renamed", "projects": [{"name": "api"}]}
 
 
-class ManageChangePathTests(unittest.TestCase):
-    def test_accepts_existing_directory(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            ws = {"name": "acme", "projects": [{"name": "api", "path": "/old"}]}
-            err = _mod.manage_change_project_path(ws, 0, tmp)
-            self.assertIsNone(err)
-            self.assertEqual(ws["projects"][0]["path"], str(Path(tmp).resolve()))
+def test_project_rename_preserves_paths_and_rejects_duplicate_name():
+    workspace = {"name": "acme", "projects": [{"name": "api", "path": "/x"}, {"name": "web", "path": "/y"}]}
+    assert _mod.manage_rename_project(workspace, 1, "api") == "project 'api' already in this workspace"
+    assert workspace["projects"][1] == {"name": "web", "path": "/y"}
 
-    def test_rejects_nonexistent_path(self) -> None:
-        ws = {"name": "acme", "projects": [{"name": "api", "path": "/old"}]}
-        err = _mod.manage_change_project_path(ws, 0, "/no/such/directory")
-        self.assertIsNotNone(err)
-        self.assertEqual(ws["projects"][0]["path"], "/old")
+    assert _mod.manage_rename_project(workspace, 0, "renamed") is None
+    assert workspace["projects"] == [{"name": "renamed", "path": "/x"}, {"name": "web", "path": "/y"}]
 
-    def test_rejects_relative_path(self) -> None:
-        ws = {"name": "acme", "projects": [{"name": "api", "path": "/old"}]}
-        err = _mod.manage_change_project_path(ws, 0, "relative/dir")
-        self.assertIsNotNone(err)
+
+def test_change_project_path_validates_before_replacing_and_resolves_links(tmp_path):
+    original = {"name": "api", "path": "/old"}
+    workspace = {"name": "acme", "projects": [original.copy()]}
+    assert "must be absolute" in _mod.manage_change_project_path(workspace, 0, "relative/dir")
+    assert "not a directory" in _mod.manage_change_project_path(workspace, 0, str(tmp_path / "missing"))
+    assert workspace["projects"] == [original]
+
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    alias = tmp_path / "alias"
+    alias.symlink_to(checkout, target_is_directory=True)
+    assert _mod.manage_change_project_path(workspace, 0, str(alias)) is None
+    assert workspace["projects"] == [{"name": "api", "path": str(checkout)}]
 
 
 class ManageDeleteTests(unittest.TestCase):
