@@ -13,6 +13,8 @@ from ci_scope import scope
         ("Dockerfile", True, False),
         ("docker/rootfs/usr/local/bin/ssh", True, False),
         ("docs/en/development/testing.md", False, True),
+        ("mkdocs.yml", False, True),
+        ("requirements-docs.txt", False, True),
         ("AGENTS.md", False, True),
         (".cursor/rules/agents.mdc", False, True),
         ("tests/host/test_studio_probe.py", False, False),
@@ -27,4 +29,10 @@ def test_changed_paths_select_required_jobs(path, image, docs):
 def test_manual_and_scheduled_runs_are_full_even_without_changes():
     assert all(scope([], full=True).values())
     assert not any(scope([]).values())
-    assert scope(["docs/en/index.md", "cli/commands/studio.sh"])["image"] is False
+
+
+def test_docs_and_cli_edits_still_select_docs_without_an_image_build():
+    assert scope(["docs/en/index.md", "cli/commands/studio.sh"]) == {
+        "image": False,
+        "docs": True,
+    }

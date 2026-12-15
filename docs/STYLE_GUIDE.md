@@ -131,7 +131,7 @@ Do not use **Workspace**, **Context**, **Project**, **path parity**, **context p
 - [ ] `nav` if new page
 - [ ] Terms defined or linked before use
 - [ ] Diagrams have captions
-- [ ] No dead relative links
+- [ ] Local pages and section links resolve in the strict build
 - [ ] `make docs-check`
 - [ ] User-visible change noted in `CHANGELOG.md` when appropriate
 
