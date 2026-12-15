@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Host tests for session_glance formatting (stdlib + mocked tmux)."""
 
 from __future__ import annotations
@@ -27,34 +26,19 @@ _spec.loader.exec_module(glance)
 
 
 class PaneCommandsTests(unittest.TestCase):
-    def test_parses_unique_commands(self) -> None:
+    def test_queries_exact_session_and_preserves_first_three_unique_pane_commands(self) -> None:
         with mock.patch.object(
             glance.subprocess,
             "check_output",
-            return_value="zsh\nclaude\nzsh\nagent\n",
+            return_value="zsh\nclaude\nzsh\n\nagent\npython\n",
         ) as check_output:
             self.assertEqual(glance.pane_commands("ws"), ["zsh", "claude", "agent"])
-        check_output.assert_called_once()
-        args = check_output.call_args
-        self.assertEqual(
-            args.args[0],
-            [
-                "tmux",
-                "list-panes",
-                "-t",
-                "=ws:",
-                "-F",
-                "#{pane_current_command}",
-            ],
+        check_output.assert_called_once_with(
+            ["tmux", "list-panes", "-t", "=ws:", "-F", "#{pane_current_command}"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+            timeout=glance._TMUX_TIMEOUT_S,
         )
-
-    def test_limits_output_to_three_unique_commands(self) -> None:
-        with mock.patch.object(
-            glance.subprocess,
-            "check_output",
-            return_value="one\ntwo\nthree\nfour\n",
-        ):
-            self.assertEqual(glance.pane_commands("ws"), ["one", "two", "three"])
 
     def test_tmux_failure_is_empty(self) -> None:
         with mock.patch.object(
