@@ -1,182 +1,100 @@
-#!/usr/bin/env python3
-"""Unit tests for the agent task handoff/inbox lifecycle (orcan.agent_inbox)."""
+"""Filesystem state transitions and exclusive claims for agent handoffs."""
 
 from __future__ import annotations
 
-import sys
-import tempfile
-import threading
-import unittest
-from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _orcan_lib_loader import load_orcan_module  # noqa: E402
+import pytest
+
+from ._orcan_lib_loader import load_orcan_module
 
 agent_inbox = load_orcan_module("agent_inbox")
 
 
-class ProposeTests(unittest.TestCase):
-    def setUp(self) -> None:
-        self._tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self._tmp.cleanup)
-        self.root = Path(self._tmp.name)
+def test_default_proposal_requires_approval_to_enter_inbox(tmp_path):
+    proposed = agent_inbox.propose(tmp_path, {"title": "Check workspace"})
+    assert proposed.is_file()
+    assert agent_inbox.list_tasks(tmp_path, "inbox") == []
+    task, = agent_inbox.list_tasks(tmp_path, "proposals")
+    assert task["execution"]["policy"] == "approve"
+    assert task["status"] == "proposed"
 
-    def test_default_policy_is_approve_and_lands_in_proposals(self) -> None:
-        path = agent_inbox.propose(self.root, {"title": "do X"})
-        self.assertTrue(path.is_file())
-        self.assertIn("proposals", path.parts)
-        self.assertEqual(agent_inbox.list_tasks(self.root, "inbox"), [])
-        proposed = agent_inbox.list_tasks(self.root, "proposals")
-        self.assertEqual(len(proposed), 1)
-        self.assertEqual(proposed[0]["execution"]["policy"], "approve")
-        self.assertEqual(proposed[0]["status"], "proposed")
+    approved = agent_inbox.approve(tmp_path, proposed.stem)
 
-    def test_draft_policy_lands_in_proposals_too(self) -> None:
-        agent_inbox.propose(
-            self.root, {"title": "sketch", "execution": {"policy": "draft"}}
-        )
-        self.assertEqual(len(agent_inbox.list_tasks(self.root, "proposals")), 1)
-        self.assertEqual(agent_inbox.list_tasks(self.root, "inbox"), [])
-
-    def test_auto_policy_goes_straight_to_inbox(self) -> None:
-        agent_inbox.propose(
-            self.root, {"title": "auto task", "execution": {"policy": "auto"}}
-        )
-        self.assertEqual(agent_inbox.list_tasks(self.root, "proposals"), [])
-        inbox = agent_inbox.list_tasks(self.root, "inbox")
-        self.assertEqual(len(inbox), 1)
-        self.assertEqual(inbox[0]["status"], "approved")
-
-    def test_unknown_policy_rejected(self) -> None:
-        with self.assertRaises(ValueError):
-            agent_inbox.propose(self.root, {"execution": {"policy": "yolo"}})
+    assert not proposed.exists()
+    assert approved.is_file()
+    approved_task, = agent_inbox.list_tasks(tmp_path, "inbox")
+    assert approved_task["id"] == task["id"]
+    assert approved_task["status"] == "approved"
 
 
-class ApproveTests(unittest.TestCase):
-    def setUp(self) -> None:
-        self._tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self._tmp.cleanup)
-        self.root = Path(self._tmp.name)
-
-    def test_approve_moves_proposal_to_inbox(self) -> None:
-        path = agent_inbox.propose(self.root, {"title": "do X"})
-        task_id = path.stem
-
-        agent_inbox.approve(self.root, task_id)
-
-        self.assertEqual(agent_inbox.list_tasks(self.root, "proposals"), [])
-        inbox = agent_inbox.list_tasks(self.root, "inbox")
-        self.assertEqual(len(inbox), 1)
-        self.assertEqual(inbox[0]["status"], "approved")
-
-    def test_approve_refuses_draft_policy(self) -> None:
-        path = agent_inbox.propose(self.root, {"execution": {"policy": "draft"}})
-        with self.assertRaises(ValueError):
-            agent_inbox.approve(self.root, path.stem)
-        # Untouched — still sitting in proposals/.
-        self.assertEqual(len(agent_inbox.list_tasks(self.root, "proposals")), 1)
-
-    def test_approve_missing_task_raises(self) -> None:
-        with self.assertRaises(FileNotFoundError):
-            agent_inbox.approve(self.root, "task-doesnotexist")
+def test_draft_remains_in_proposals_after_rejected_approval(tmp_path):
+    proposed = agent_inbox.propose(tmp_path, {"execution": {"policy": "draft"}})
+    with pytest.raises(ValueError, match="policy=draft"):
+        agent_inbox.approve(tmp_path, proposed.stem)
+    assert proposed.is_file()
+    assert agent_inbox.list_tasks(tmp_path, "inbox") == []
 
 
-class ClaimTests(unittest.TestCase):
-    def setUp(self) -> None:
-        self._tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self._tmp.cleanup)
-        self.root = Path(self._tmp.name)
-
-    def test_claim_moves_to_processing_and_stamps_claimant(self) -> None:
-        path = agent_inbox.propose(self.root, {"execution": {"policy": "auto"}})
-        task_id = path.stem
-
-        claimed = agent_inbox.claim(self.root, task_id, "worker-1")
-
-        self.assertIsNotNone(claimed)
-        self.assertEqual(claimed["status"], "processing")
-        self.assertEqual(claimed["claimed_by"], "worker-1")
-        self.assertEqual(agent_inbox.list_tasks(self.root, "inbox"), [])
-        self.assertEqual(len(agent_inbox.list_tasks(self.root, "processing")), 1)
-
-    def test_second_claim_of_same_task_returns_none(self) -> None:
-        path = agent_inbox.propose(self.root, {"execution": {"policy": "auto"}})
-        task_id = path.stem
-
-        first = agent_inbox.claim(self.root, task_id, "worker-1")
-        second = agent_inbox.claim(self.root, task_id, "worker-2")
-
-        self.assertIsNotNone(first)
-        self.assertIsNone(second)
-
-    def test_concurrent_claim_only_one_worker_wins(self) -> None:
-        """The core "no double-claim" guarantee from AGENTS.md §16 — many
-        threads racing claim_next() against one task must yield exactly one
-        winner, proven under real concurrency, not just sequential calls."""
-        agent_inbox.propose(self.root, {"execution": {"policy": "auto"}})
-
-        winners: list[dict] = []
-        lock = threading.Lock()
-
-        def worker(name: str) -> None:
-            claimed = agent_inbox.claim_next(self.root, name)
-            if claimed is not None:
-                with lock:
-                    winners.append(claimed)
-
-        threads = [
-            threading.Thread(target=worker, args=(f"worker-{i}",)) for i in range(16)
-        ]
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join()
-
-        self.assertEqual(len(winners), 1)
-        self.assertEqual(len(agent_inbox.list_tasks(self.root, "processing")), 1)
-
-    def test_claim_next_returns_none_when_inbox_empty(self) -> None:
-        self.assertIsNone(agent_inbox.claim_next(self.root, "worker-1"))
-
-    def test_safe_mtime_does_not_raise_for_a_vanished_file(self) -> None:
-        # claim_next() sorts inbox/*.json by mtime before claiming; a file
-        # another claimant already renamed away between glob() and this stat
-        # call must not crash the sort, just sort last.
-        ghost = self.root / "ghost.json"
-        self.assertEqual(agent_inbox._safe_mtime(ghost), float("inf"))
+def test_unknown_policy_cannot_create_task(tmp_path):
+    with pytest.raises(ValueError, match="unknown execution policy"):
+        agent_inbox.propose(tmp_path, {"execution": {"policy": "invalid"}})
+    assert agent_inbox.list_tasks(tmp_path, "proposals") == []
+    assert agent_inbox.list_tasks(tmp_path, "inbox") == []
 
 
-class CompleteTests(unittest.TestCase):
-    def setUp(self) -> None:
-        self._tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self._tmp.cleanup)
-        self.root = Path(self._tmp.name)
-
-    def test_complete_done_moves_out_of_processing(self) -> None:
-        path = agent_inbox.propose(self.root, {"execution": {"policy": "auto"}})
-        agent_inbox.claim(self.root, path.stem, "worker-1")
-
-        agent_inbox.complete(self.root, path.stem, outcome="done", result={"ok": True})
-
-        self.assertEqual(agent_inbox.list_tasks(self.root, "processing"), [])
-        done = agent_inbox.list_tasks(self.root, "done")
-        self.assertEqual(len(done), 1)
-        self.assertEqual(done[0]["result"], {"ok": True})
-
-    def test_complete_failed_goes_to_failed_state(self) -> None:
-        path = agent_inbox.propose(self.root, {"execution": {"policy": "auto"}})
-        agent_inbox.claim(self.root, path.stem, "worker-1")
-
-        agent_inbox.complete(self.root, path.stem, outcome="failed")
-
-        self.assertEqual(len(agent_inbox.list_tasks(self.root, "failed")), 1)
-
-    def test_complete_unknown_outcome_rejected(self) -> None:
-        path = agent_inbox.propose(self.root, {"execution": {"policy": "auto"}})
-        agent_inbox.claim(self.root, path.stem, "worker-1")
-        with self.assertRaises(ValueError):
-            agent_inbox.complete(self.root, path.stem, outcome="whatever")
+def test_approval_requires_existing_proposal(tmp_path):
+    with pytest.raises(FileNotFoundError, match="no proposed task"):
+        agent_inbox.approve(tmp_path, "task-does-not-exist")
 
 
-if __name__ == "__main__":
-    unittest.main()
+def test_one_concurrent_claim_wins_and_can_complete_auto_task(tmp_path):
+    task = agent_inbox.propose(tmp_path, {"execution": {"policy": "auto"}})
+    pending, = agent_inbox.list_tasks(tmp_path, "inbox")
+    assert pending["status"] == "approved"
+    assert not agent_inbox.list_tasks(tmp_path, "proposals")
+
+    ready = Barrier(8)
+
+    def claim(index):
+        ready.wait(timeout=5)
+        return agent_inbox.claim_next(tmp_path, f"worker-{index}")
+
+    with ThreadPoolExecutor(max_workers=8) as workers:
+        outcomes = list(workers.map(claim, range(8)))
+
+    winner, = [claimed for claimed in outcomes if claimed is not None]
+    assert winner["id"] == task.stem
+    assert winner["status"] == "processing"
+    stored, = agent_inbox.list_tasks(tmp_path, "processing")
+    assert stored["claimed_by"] == winner["claimed_by"]
+    assert stored["claimed_by"] == f"worker-{outcomes.index(winner)}"
+    assert agent_inbox.list_tasks(tmp_path, "inbox") == []
+    assert agent_inbox.claim(tmp_path, task.stem, "late-worker") is None
+    assert agent_inbox.claim_next(tmp_path, "late-worker") is None
+
+    agent_inbox.complete(tmp_path, task.stem, outcome="done", result={"ok": True})
+
+    assert agent_inbox.list_tasks(tmp_path, "processing") == []
+    completed, = agent_inbox.list_tasks(tmp_path, "done")
+    assert completed["result"] == {"ok": True}
+
+
+def test_invalid_completion_keeps_task_claimed_until_failed_completion(tmp_path):
+    task = agent_inbox.propose(tmp_path, {"execution": {"policy": "auto"}})
+    assert agent_inbox.claim(tmp_path, task.stem, "worker")
+    with pytest.raises(ValueError, match="unknown outcome"):
+        agent_inbox.complete(tmp_path, task.stem, outcome="invalid")
+    processing, = agent_inbox.list_tasks(tmp_path, "processing")
+    assert processing["id"] == task.stem
+
+    agent_inbox.complete(tmp_path, task.stem, outcome="failed")
+
+    failed, = agent_inbox.list_tasks(tmp_path, "failed")
+    assert failed["id"] == task.stem
+    assert agent_inbox.list_tasks(tmp_path, "processing") == []
+
+
+def test_vanished_inbox_file_sorts_after_existing_entries(tmp_path):
+    assert agent_inbox._safe_mtime(tmp_path / "vanished.json") == float("inf")
