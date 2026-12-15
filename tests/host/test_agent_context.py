@@ -41,6 +41,16 @@ def test_workspace_matrix(tmp_path, selected):
     assert "## Orcan project environments" in agents
     assert "UV_PROJECT_ENVIRONMENT" in agents
     assert "recap --file -" in agents
+    review = agents.split("## Agent review", 1)[1].split("\n## ", 1)[0]
+    assert (
+        "directs a message, work assignment, or review request to an agent named by role "
+        "or exact tab name, that request authorizes sending it in the same turn"
+    ) in review
+    assert "instructions to coordinate with another agent" in review
+    assert "If there is no unique match, ask which tab to use" in review
+    assert "Check that the selected pane is ready" in review
+    assert "message command below, and report delivery" in review
+    assert "draft or copy-ready prompt in chat" in review
     for name in ["CLAUDE.md", ".claudeignore", ".claude/settings.json"]:
         assert (root / name).is_file() == ("claude" in selected), name
     for name in [

@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Tell workspace agents to deliver explicit requests for named-agent handoffs in the same turn.
 - Cache Python bytecode outside checkouts for host `orcan sync` and managed Python tools.
 - Speed up `orcan sync` by reading image agent labels and avoiding redundant host settings and ownership-policy processes.
 - Let `orcan sync` regenerate runtime JSON after an interrupted write.

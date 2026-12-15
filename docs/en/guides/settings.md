@@ -181,6 +181,13 @@ started directly in Claude Code or Codex follows the client's own settings.
 
 ### Ask an agent in another tmux tab
 
+Ask the current agent to send work to another tab by role or name. For
+example, “Write to coder with a plan and have them work with reviewer”
+authorizes sending the plan and the coordination instructions in the same
+turn. The current agent checks that it has one recipient and that the tab
+is ready, then sends the request and reports delivery. Ask for a draft or
+a copy-ready prompt to keep the message in chat.
+
 Use `message` to ask the agent already running in a named tab to review a
 commit. In an Orcan workspace, send the request and return the findings with
 `orcan-review` in the respective tabs. For agents running in a host tmux
