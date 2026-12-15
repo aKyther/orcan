@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """ESC coalesce in embedded tmux — bare Esc must reach the PTY."""
 
 from __future__ import annotations
@@ -196,19 +195,6 @@ class EscCoalesceFlushTests(unittest.TestCase):
         handle.cancel.assert_called_once()
         loop.add_reader.assert_not_called()
 
-    def test_large_paste_is_staged_in_a_private_file(self) -> None:
-        term = self._terminal()
-        payload = b"x" * pty_terminal._STAGED_PASTE_BYTES
-        with (
-            tempfile.TemporaryDirectory() as tmp,
-            patch.object(pty_terminal.tempfile, "tempdir", tmp),
-        ):
-            path = term._stage_large_paste(payload)
-            self.assertIsNotNone(path)
-            assert path is not None
-            self.assertEqual(Path(path).read_bytes(), payload)
-            self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
-
     def test_staged_paste_cleanup_removes_only_expired_files(self) -> None:
         with (
             tempfile.TemporaryDirectory() as tmp,
@@ -227,18 +213,6 @@ class EscCoalesceFlushTests(unittest.TestCase):
             self.assertFalse(expired.exists())
             self.assertTrue(fresh.exists())
             self.assertTrue(unrelated.exists())
-
-    def test_large_paste_sends_file_instruction_not_the_payload(self) -> None:
-        term = self._terminal()
-        event = MagicMock(text="x" * pty_terminal._STAGED_PASTE_BYTES)
-        with patch.object(
-            term, "_stage_large_paste", return_value="/tmp/orcan-paste-test.md"
-        ):
-            term.on_paste(event)
-        event.stop.assert_called_once()
-        prompt = term._write_pty.call_args.args[0].decode()
-        self.assertIn("/tmp/orcan-paste-test.md", prompt)
-        self.assertNotIn("x" * 100, prompt)
 
     def test_cursor_offset_tracks_pyte_cursor_and_respects_visibility(self) -> None:
         screen = pty_terminal.pyte.Screen(8, 3)
@@ -472,7 +446,29 @@ class TerminalInputAndStyleTests(unittest.TestCase):
         term.on_paste(event)
         term._write_pty.assert_called_with(b"first\nsecond")
 
-    def test_staged_paste_and_staging_failure_keep_bracketing(self):
+    def test_large_paste_stages_private_payload_and_brackets_the_instruction(self):
+        term = self.terminal()
+        term._write_pty = MagicMock()
+        self.feed(term, "\x1b[?2004h")
+        payload = "x" * pty_terminal._STAGED_PASTE_BYTES
+        event = SimpleNamespace(text=payload, stop=MagicMock())
+
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(pty_terminal.tempfile, "tempdir", tmp),
+        ):
+            term.on_paste(event)
+            staged, = Path(tmp).iterdir()
+            self.assertEqual(staged.read_bytes(), payload.encode())
+            self.assertEqual(staged.stat().st_mode & 0o777, 0o600)
+            sent, = term._write_pty.call_args.args
+            self.assertTrue(sent.startswith(b"\x1b[200~"))
+            self.assertTrue(sent.endswith(b"\x1b[201~"))
+            self.assertIn(os.fsencode(staged), sent)
+            self.assertNotIn(payload.encode(), sent)
+        event.stop.assert_called_once()
+
+    def test_failed_staging_brackets_original_paste(self):
         term = self.terminal()
         term._write_pty = MagicMock()
         self.feed(term, "\x1b[?2004h")
@@ -480,17 +476,9 @@ class TerminalInputAndStyleTests(unittest.TestCase):
         event = SimpleNamespace(text=payload, stop=MagicMock())
         with patch.object(term, "_stage_large_paste", return_value=None):
             term.on_paste(event)
-        term._write_pty.assert_called_with(
+        term._write_pty.assert_called_once_with(
             b"\x1b[200~" + payload.encode() + b"\x1b[201~"
         )
-        with patch.object(
-            term, "_stage_large_paste", return_value="/tmp/orcan-test.md"
-        ):
-            term.on_paste(event)
-        sent = term._write_pty.call_args.args[0]
-        self.assertTrue(sent.startswith(b"\x1b[200~"))
-        self.assertTrue(sent.endswith(b"\x1b[201~"))
-        self.assertIn(b"/tmp/orcan-test.md", sent)
 
     def test_mouse_keyboard_and_release_keep_order_after_partial_and_full_write(self):
         term = self.terminal()
