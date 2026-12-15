@@ -41,68 +41,35 @@ class BuildAgentSelectionTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("choose at least one agent", result.stderr)
 
-    def test_build_deduplicates_agents_and_forwards_selection(self) -> None:
-        result = run_shell(
-            """
-            set -Eeuo pipefail
-            export ORCAN_ROOT="$PWD"
-            source cli/lib/common.sh
-            source cli/commands/build.sh
-            orcan_require_docker() { :; }
-            orcan_require_config_for_build() { :; }
-            orcan_load_config() { :; }
-            orcan_runtime_warn_if_config_stale() { :; }
-            orcan_build_storage_check() { :; }
-orcan_image_build_is_current() { return 1; }
-orcan_image_record_build() { :; }
-orcan_image_build_local() { printf '%s|%s\\n' "$1" "$2"; }
-            orcan_cmd_build --agent codex --agent gemini --agent codex --no-cache
-            """
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.strip(), "codex+gemini|1")
-
-    def test_build_prune_is_explicit_and_forwarded(self) -> None:
-        result = run_shell(
-            """
-            set -Eeuo pipefail
-            export ORCAN_ROOT="$PWD"
-            source cli/lib/common.sh
-            source cli/commands/build.sh
-            orcan_require_docker() { :; }
-            orcan_require_config_for_build() { :; }
-            orcan_load_config() { :; }
-            orcan_runtime_warn_if_config_stale() { :; }
-            orcan_build_storage_check() { :; }
-orcan_image_build_is_current() { return 1; }
-orcan_image_record_build() { :; }
-orcan_image_build_local() { printf "%s|%s|%s\\n" "$1" "$2" "$3"; }
-            orcan_cmd_build --agent codex --force --prune
-            """
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.strip(), "codex|0|1")
-
-    def test_all_agents_is_the_complete_manifest_selection(self) -> None:
-        result = run_shell(
-            """
-            set -Eeuo pipefail
-            export ORCAN_ROOT="$PWD"
-            source cli/lib/common.sh
-            source cli/commands/build.sh
-            orcan_require_docker() { :; }
-            orcan_require_config_for_build() { :; }
-            orcan_load_config() { :; }
-            orcan_runtime_warn_if_config_stale() { :; }
-            orcan_build_storage_check() { :; }
-orcan_image_build_is_current() { return 1; }
-orcan_image_record_build() { :; }
-orcan_image_build_local() { printf '%s\\n' "$1"; }
-            orcan_cmd_build --all-agents
-            """
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.strip(), "cursor+claude+codex+gemini+copilot")
+@pytest.mark.parametrize(
+    "arguments, expected",
+    [
+        ("--agent codex --agent gemini --agent codex --no-cache", "codex+gemini|1|0"),
+        ("--agent codex --force --prune", "codex|0|1"),
+        ("--all-agents", "cursor+claude+codex+gemini+copilot|0|0"),
+    ],
+    ids=["deduplicate", "prune", "full-image"],
+)
+def test_build_forwards_agent_selection_and_flags(arguments, expected):
+    result = run_shell(
+        """
+        set -Eeuo pipefail
+        export ORCAN_ROOT="$PWD"
+        source cli/lib/common.sh
+        source cli/commands/build.sh
+        orcan_require_docker() { :; }
+        orcan_require_config_for_build() { :; }
+        orcan_load_config() { :; }
+        orcan_runtime_warn_if_config_stale() { :; }
+        orcan_build_storage_check() { :; }
+        orcan_image_build_is_current() { return 1; }
+        orcan_image_record_build() { :; }
+        orcan_image_build_local() { printf '%s|%s|%s\\n' "$1" "$2" "$3"; }
+        """
+        f"orcan_cmd_build {arguments}"
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == expected
 
 
 class ImageManifestTests(unittest.TestCase):
@@ -135,26 +102,17 @@ class ImageManifestTests(unittest.TestCase):
                 self.assertEqual("REMOVED" in result.stdout, expected, result.stderr)
                 self.assertEqual(result.returncode, 1 if fail else 0, result.stderr)
 
-    def test_complete_manifest_is_publishable(self) -> None:
-        result = run_shell(
-            """
-            set -Eeuo pipefail
-            export ORCAN_ROOT="$PWD"
-            source cli/lib/common.sh
-            docker() { printf '%s\\n' '{"agents":{"cursor":true,"claude":true,"codex":true,"gemini":true,"copilot":true}}'; }
-            orcan_image_has_all_agents orcan:test
-            """
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_partial_manifest_is_not_publishable(self) -> None:
-        result = run_shell(
-            """
-            set -Eeuo pipefail
-            export ORCAN_ROOT="$PWD"
-            source cli/lib/common.sh
-            docker() { printf '%s\\n' '{"agents":{"cursor":false,"claude":false,"codex":true,"gemini":false,"copilot":false}}'; }
-            ! orcan_image_has_all_agents orcan:test
-            """
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
+
+@pytest.mark.parametrize("copilot, expected", [("true", 0), ("false", 1)])
+def test_image_manifest_requires_every_supported_agent(copilot, expected):
+    result = run_shell(
+        """
+        set -Eeuo pipefail
+        export ORCAN_ROOT="$PWD"
+        source cli/lib/common.sh
+        docker() { printf '%s\\n' '{"agents":{"cursor":true,"claude":true,"codex":true,"gemini":true,"copilot":COPILOT}}'; }
+        orcan_image_has_all_agents orcan:test
+        """.replace("COPILOT", copilot)
+    )
+    assert result.returncode == expected, result.stderr
