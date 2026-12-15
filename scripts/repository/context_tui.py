@@ -412,7 +412,7 @@ def _review_selection_screen(
             explanation = (
                 "Worktree: create a separate working directory on branch " + branch
                 if path in worktree_paths
-                else "Mount as-is: work directly in the existing directory"
+                else "Mount as-is: edits change the original folder"
             )
             stdscr.addnstr(3, 0, _ellipsize(" " + explanation, w - 1), w - 1)
         list_top = 5

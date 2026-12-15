@@ -232,7 +232,7 @@ def resolve_project_mount(
         return str(source)
 
     if not is_git_repo(source):
-        success(f"{prefix}will mount folder {source}")
+        success(f"{prefix}will mount folder {source}; edits change the original folder")
         return str(source)
 
     if is_under_managed_root(source):
@@ -249,9 +249,9 @@ def resolve_project_mount(
     choices_opts: list[tuple[str, str]] = [
         (
             "create",
-            f"new worktree at {managed_root(ensure=False)}/{workspace}/{project_name}/",
+            f"new worktree (separate checkout) at {managed_root(ensure=False)}/{workspace}/{project_name}/",
         ),
-        ("mount", "mount as-is"),
+        ("mount", "mount as-is (edits change the original folder)"),
     ]
     if len(existing) > 1:
         info(f"{prefix}Existing worktrees:")

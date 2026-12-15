@@ -6,10 +6,13 @@ tags:
 
 # First session
 
-Complete [Installation](installation.md) and keep Docker running. You can try
-Orcan in a practice folder or connect a folder you already use. A **workspace**
-is the name Orcan gives to one or more connected folders. When you connect an
-existing folder, edits there also affect the files on your computer.
+Complete [Installation](installation.md) and keep Docker running. Choose where
+you want to start.
+
+- [Scratch practice folder](#start-without-a-project) opens a managed folder
+  for trying Codex and requires no project path.
+- [Existing project](#1-choose-your-project) opens a folder you already use.
+  A **workspace** is Orcan's name for one or more connected folders.
 
 Run this from your computer's terminal any time you want to check where you
 left off.
@@ -32,8 +35,7 @@ press Enter, and wait for it to finish. Step 5 starts inside Orcan.
 
 ## 1. Choose your project
 
-If you just want to try Codex, start [without a project](#start-without-a-project).
-If you already have a folder you want Orcan to see, run the setup questions.
+Run the setup questions to connect your existing project.
 
 ```bash
 orcan init --cli
@@ -44,8 +46,10 @@ orcan init --cli
    Use the instructions below to find the location.
 3. At **Project name**, type `my-app` and press Enter. This is the name you
    will look for when you open Orcan.
-4. If you see **Worktree options**, enter the number next to **mount as-is**
-   to use the folder you chose. A worktree creates a separate copy for Git work.
+4. Choose how Orcan opens the folder. **Mount as-is** means edits change files
+   in your original folder. For a Git repository, the default **new worktree**
+   creates a separate checkout on its own branch. A folder without Git is
+   mounted as-is.
 5. Press Enter to accept **No** when asked to add another project or workspace.
    At **Save?**, press Enter to save. Look for `init done`.
 
@@ -117,9 +121,11 @@ Once Orcan is ready, paste this block to open it.
 orcan enter
 ```
 
-Orcan opens a terminal for your workspace. If you see `Workspace number:`,
-enter the number next to `my-workspace`. When the new terminal appears,
-type the commands in step 5 there.
+If you see `Workspace number:`, enter the number next to `my-workspace`.
+A new session for a workspace with one project opens in that project's folder.
+A workspace with several projects opens at its workspace root. When you return
+to an existing session, your terminal keeps its current folder. Run step 5
+inside the Orcan terminal.
 
 ## 5. Open the project and talk to your agent
 

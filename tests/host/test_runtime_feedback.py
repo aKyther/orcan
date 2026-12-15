@@ -223,3 +223,80 @@ source "$SCRIPT"
             assert tmux("has-session", "-t", "=managed", check=False).returncode == 1
         finally:
             tmux("kill-server", check=False)
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux unavailable")
+@pytest.mark.parametrize("project_count", [0, 1, 2])
+def test_new_workspace_tabs_start_in_sole_project_without_moving_existing_panes(
+    tmp_path, project_count
+):
+    import json
+    import shlex
+
+    root = tmp_path / "workspace"
+    root.mkdir()
+    projects = []
+    for index in range(project_count):
+        path = tmp_path / f"project {index};"
+        path.mkdir()
+        projects.append({"name": f"project-{index}", "path": str(path)})
+    expected = projects[0]["path"] if project_count == 1 else str(root)
+    config = tmp_path / "runtime.json"
+    config.write_text(json.dumps({
+        "workspaces": [{"name": "Workspace", "root": str(root), "projects": projects}],
+        "tmux": {"initial_windows": 2},
+    }))
+    tmux_config = tmp_path / "tmux.conf"
+    tmux_config.write_text("set-option -g default-command 'exec sleep 30'\n")
+    history = ROOT / "docker/rootfs/etc/orcan/shell/workspace-history.sh"
+    script = (RUNTIME / "cursor-tmux-workspace-attach").read_text().replace(
+        ". /etc/orcan/shell/workspace-history.sh", f". {shlex.quote(str(history))}"
+    )
+    with tempfile.TemporaryDirectory(prefix="orcan-tmux-", dir="/tmp") as directory:
+        socket = Path(directory) / "tmux.sock"
+        endpoint = [shutil.which("tmux"), "-S", str(socket)]
+        env = os.environ | {
+            "HOME": str(tmp_path),
+            "SOCKET": str(socket),
+            "SHELL": shutil.which("bash"),
+            "TMUX": "",
+            "TMUX_CONF": str(tmux_config),
+            "ORCAN_CONFIG": str(config),
+            "ORCAN_TMUX_ATTACH": "0",
+            "ORCAN_TMUX_SWITCH_CLIENT": "",
+            "PYTHONPATH": str(ROOT / "docker/rootfs/usr/local/lib"),
+        }
+
+        def ensure():
+            result = subprocess.run(
+                ["bash", "-c", 'tmux() { command tmux -S "$SOCKET" "$@"; }\n' + script,
+                 "--", "ws", str(root), "Workspace"],
+                env=env, capture_output=True, text=True, timeout=10, check=False,
+            )
+            assert result.returncode == 0 and socket.exists(), result.stderr
+
+        def tmux(*args, check=True):
+            result = subprocess.run(
+                [*endpoint, *args], env=env, capture_output=True, text=True,
+                timeout=10, check=False,
+            )
+            if check:
+                assert result.returncode == 0, result.stderr
+            return result.stdout.rstrip("\n")
+
+        try:
+            ensure()
+            assert tmux("list-panes", "-s", "-t", "=ws:", "-F", "#{pane_current_path}").splitlines() == [
+                expected, expected,
+            ]
+            assert tmux("show-environment", "-t", "=ws", "ORCAN_WORKSPACE_ROOT") == (
+                f"ORCAN_WORKSPACE_ROOT={root}"
+            )
+            tmux("respawn-pane", "-k", "-t", "ws:1.0", "-c", str(tmp_path), "sleep 30")
+            ensure()
+            assert tmux("display-message", "-p", "-t", "ws:1.0", "#{pane_current_path}") == str(
+                tmp_path
+            )
+        finally:
+            tmux("kill-server", check=False)

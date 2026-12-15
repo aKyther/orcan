@@ -281,7 +281,7 @@ def edit_project(screen, draft, ws, project):
         if pending:
             items += [
                 ('worktree', ('[x]' if mode == 'worktree' else '[ ]') + ' Worktree', 'Create a separate Git working directory on the branch below. Only this project changes.'),
-                ('mount', ('[x]' if mode == 'mount' else '[ ]') + ' Mount as-is', 'Work directly in the existing directory. No copy is created.'),
+                ('mount', ('[x]' if mode == 'mount' else '[ ]') + ' Mount as-is', 'Edits change files in the original folder.'),
             ]
             if mode == 'worktree':
                 items.append(('branch', 'Branch: ' + (project['_branch'] or '(required)'), 'Branch name or GitHub owner:branch (for example alice:fix/login). Forks are resolved and fetched on save.'))

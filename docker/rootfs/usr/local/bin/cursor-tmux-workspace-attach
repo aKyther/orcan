@@ -76,39 +76,56 @@ session_root_ok() {
     [[ "${got}" == "ORCAN_WORKSPACE_ROOT=${WORKSPACE_ROOT}" ]]
 }
 
-read_tab_defaults() {
+read_session_defaults() {
     INITIAL_WINDOWS=1
     WINDOW_PREFIX="tab"
+    INITIAL_DIRECTORY="${WORKSPACE_ROOT}"
     [[ -f "${ORCAN_CONFIG}" ]] || return 0
-    while IFS=$'\t' read -r count prefix; do
-        [[ -n "${count}" ]] && INITIAL_WINDOWS="${count}"
-        [[ -n "${prefix}" ]] && WINDOW_PREFIX="${prefix}"
-    done < <(python3 - "${ORCAN_CONFIG}" <<'PY'
-import json, sys
-with open(sys.argv[1], encoding="utf-8") as fh:
-    cfg = json.load(fh)
+    local defaults=()
+    mapfile -d '' -t defaults < <(python3 - "${ORCAN_CONFIG}" "${WORKSPACE_ROOT}" "${WORKSPACE_LABEL}" <<'PY'
+from pathlib import Path
+import sys
+
+sys.path.insert(0, "/usr/local/lib")
+from orcan.workspaces import iter_workspaces, load_config
+
+cfg = load_config(sys.argv[1])
+root = Path(sys.argv[2])
+label = sys.argv[3]
 tmux = cfg.get("tmux") if isinstance(cfg.get("tmux"), dict) else {}
-count = int(tmux.get("initial_windows", 1))
+count = min(9, max(1, int(tmux.get("initial_windows", 1))))
 prefix = str(tmux.get("window_prefix") or "tab").strip() or "tab"
-if count < 1:
-    count = 1
-if count > 9:
-    count = 9
-print(f"{count}\t{prefix}")
+
+directory = root
+for ws in iter_workspaces(cfg):
+    if ws["name"] != label or not ws["root"] or Path(ws["root"]).resolve() != root:
+        continue
+    projects = ws["projects"]
+    if len(projects) == 1 and isinstance(projects[0], dict):
+        path = Path(projects[0].get("path") or "")
+        if path.is_absolute() and path.is_dir():
+            directory = path
+    break
+
+sys.stdout.buffer.write(b"\0".join(str(value).encode() for value in (count, prefix, directory)) + b"\0")
 PY
 )
+    INITIAL_WINDOWS="${defaults[0]:-${INITIAL_WINDOWS}}"
+    WINDOW_PREFIX="${defaults[1]:-${WINDOW_PREFIX}}"
+    INITIAL_DIRECTORY="${defaults[2]:-${INITIAL_DIRECTORY}}"
 }
 
 bootstrap_session() {
     local i title
 
-    read_tab_defaults
+    read_session_defaults
     clear_global_orcan_env
 
     # -e sets session env *before* the first pane's shell starts (bashrc).
     local label="${WORKSPACE_LABEL/%;/\\;}"
     local root="${WORKSPACE_ROOT/%;/\\;}"
-    tmux_cmd new-session -d -s "${SESSION}" -c "${root}" \
+    local directory="${INITIAL_DIRECTORY/%;/\\;}"
+    tmux_cmd new-session -d -s "${SESSION}" -c "${directory}" \
         -e "ORCAN_WORKSPACE_NAME=${label}" \
         -e "ORCAN_WORKSPACE_ROOT=${root}" \
         -e "ORCAN_PROJECT_NAME=${label}" \
@@ -119,7 +136,7 @@ bootstrap_session() {
 
     for (( i=2; i<=INITIAL_WINDOWS; i++ )); do
         title="${WINDOW_PREFIX}-${i}"
-        tmux_cmd new-window -t "=${SESSION}" -n "${title}" -c "${root}"
+        tmux_cmd new-window -t "=${SESSION}" -n "${title}" -c "${directory}"
     done
 
     tmux_cmd select-window -t "=${SESSION}:1"
