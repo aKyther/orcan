@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Cockpit tmux nav chords — Ctrl/Alt+arrows focus; Ctrl+Shift+arrows split."""
 
 from __future__ import annotations
@@ -24,15 +23,6 @@ _spec.loader.exec_module(nav)
 
 
 class NavActionTests(unittest.TestCase):
-    def test_alt_arrows_focus_pane(self) -> None:
-        for direction, flag in (
-            ("left", "-L"),
-            ("right", "-R"),
-            ("up", "-U"),
-            ("down", "-D"),
-        ):
-            self.assertEqual(nav.nav_action(f"alt+{direction}"), ("select-pane", flag))
-
     def test_ctrl_arrows_focus_pane(self) -> None:
         # Intentional cockpit mix: Alt often arrives as Ctrl, so both focus.
         for direction, flag in (
@@ -75,12 +65,8 @@ class NavActionTests(unittest.TestCase):
                 nav.nav_action(f"alt+{direction.lower()}"),
                 ("select-pane", flag),
             )
-        # Conf still has Ctrl=split for raw --tmux; cockpit must NOT match that.
+        # Raw tmux keeps the split binding while Cockpit handles Ctrl as focus.
         self.assertIn("bind -n C-Left split-window -h -b", conf)
-        self.assertNotEqual(
-            nav.nav_action("ctrl+left"),
-            ("split-window", "-h", "-b"),
-        )
 
 
 class EscFollowUpNavTests(unittest.TestCase):
@@ -145,13 +131,15 @@ class RunNavTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_failed_command_is_reported(self):
         process = SimpleNamespace(wait=mock.AsyncMock(return_value=1))
-        with mock.patch.object(
-            nav.asyncio,
-            "create_subprocess_exec",
-            new=mock.AsyncMock(return_value=process),
+        with (
+            mock.patch.object(
+                nav.asyncio,
+                "create_subprocess_exec",
+                new=mock.AsyncMock(return_value=process),
+            ),
+            self.assertRaises(nav.subprocess.CalledProcessError),
         ):
-            with self.assertRaises(nav.subprocess.CalledProcessError):
-                await nav.run_nav("ws", "alt+left")
+            await nav.run_nav("ws", "alt+left")
 
     def stalled_process(self):
         started = asyncio.Event()
@@ -176,9 +164,9 @@ class RunNavTests(unittest.IsolatedAsyncioTestCase):
                 new=mock.AsyncMock(return_value=process),
             ),
             mock.patch.object(nav, "_NAV_TIMEOUT_S", 0.01),
+            self.assertRaises(TimeoutError),
         ):
-            with self.assertRaises(TimeoutError):
-                await nav.run_nav("ws", "alt+left")
+            await nav.run_nav("ws", "alt+left")
         process.kill.assert_called_once()
         self.assertEqual(process.wait.await_count, 2)
 
@@ -201,42 +189,43 @@ class RunNavTests(unittest.IsolatedAsyncioTestCase):
 @pytest.mark.integration
 class RealRunNavTests(unittest.IsolatedAsyncioTestCase):
     async def test_timeout_and_cancel_reap_real_children(self):
-        # Exercise process ownership without touching any real tmux session.
-        real_spawn = asyncio.create_subprocess_exec
         for cancel in (False, True):
             with self.subTest(cancel=cancel):
-                processes = []
-                spawned = asyncio.Event()
+                await self.exercise_interruption(cancel)
 
-                async def spawn(*args, **kwargs):
-                    process = await real_spawn(*args, **kwargs)
-                    processes.append(process)
-                    spawned.set()
-                    return process
+    async def exercise_interruption(self, cancel):
+        real_spawn = asyncio.create_subprocess_exec
+        started = asyncio.get_running_loop().create_future()
 
-                with (
-                    mock.patch.object(
-                        nav,
-                        "nav_argv",
-                        return_value=[
-                            sys.executable,
-                            "-c",
-                            "import time; time.sleep(60)",
-                        ],
-                    ),
-                    mock.patch.object(nav.asyncio, "create_subprocess_exec", new=spawn),
-                    mock.patch.object(nav, "_NAV_TIMEOUT_S", 2 if cancel else 0.02),
-                ):
-                    task = asyncio.create_task(nav.run_nav("fixture", "alt+left"))
-                    await asyncio.wait_for(spawned.wait(), 2)
-                    if cancel:
-                        task.cancel()
-                    with self.assertRaises(
-                        asyncio.CancelledError if cancel else TimeoutError
-                    ):
-                        await asyncio.wait_for(task, 3)
-                self.assertIsNotNone(processes[0].returncode)
-                self.assertNotEqual(processes[0].returncode, 0)
+        async def cleanup(process):
+            if process.returncode is None:
+                process.kill()
+                await process.wait()
+
+        async def spawn(*args, **kwargs):
+            process = await real_spawn(*args, **kwargs)
+            self.addAsyncCleanup(cleanup, process)
+            started.set_result(process)
+            return process
+
+        # Use a private child to exercise process ownership without touching tmux.
+        with (
+            mock.patch.object(
+                nav,
+                "nav_argv",
+                return_value=[sys.executable, "-c", "import time; time.sleep(60)"],
+            ),
+            mock.patch.object(nav.asyncio, "create_subprocess_exec", new=spawn),
+            mock.patch.object(nav, "_NAV_TIMEOUT_S", 2 if cancel else 0.02),
+        ):
+            task = asyncio.create_task(nav.run_nav("fixture", "alt+left"))
+            process = await asyncio.wait_for(started, 2)
+            if cancel:
+                task.cancel()
+            with self.assertRaises(asyncio.CancelledError if cancel else TimeoutError):
+                await asyncio.wait_for(task, 3)
+        self.assertIsNotNone(process.returncode)
+        self.assertNotEqual(process.returncode, 0)
 
 
 if __name__ == "__main__":
