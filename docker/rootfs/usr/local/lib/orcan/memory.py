@@ -12,6 +12,8 @@ import json
 import re
 import sqlite3
 import subprocess
+import sys
+import tempfile
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -23,18 +25,24 @@ MAX_TEXT = 8000
 
 
 @contextmanager
-def database(root: Path):
+def database(root: Path, *, read_only: bool = False):
     directory = root / ".orcan/memory"
     if (root / ".orcan").is_symlink() or directory.is_symlink():
         raise ValueError("Refusing a symlinked memory directory")
-    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     path = directory / "notes.sqlite"
     if path.is_symlink():
         raise ValueError("Refusing a symlinked memory database")
-    db = sqlite3.connect(path, timeout=3)
+    if read_only:
+        if not path.is_file():
+            raise FileNotFoundError(path)
+        db = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=0.1)
+    else:
+        directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        db = sqlite3.connect(path, timeout=3)
     db.row_factory = sqlite3.Row
     try:
-        db.executescript("""
+        if not read_only:
+            db.executescript("""
         CREATE TABLE IF NOT EXISTS notes(id TEXT PRIMARY KEY,title TEXT NOT NULL,text TEXT NOT NULL,tags TEXT NOT NULL,sources TEXT NOT NULL,updated TEXT NOT NULL,sha256 TEXT NOT NULL);
         CREATE VIRTUAL TABLE IF NOT EXISTS note_search USING fts5(id UNINDEXED,title,tags,text,tokenize='unicode61 remove_diacritics 2');
         """)
@@ -134,12 +142,15 @@ def search(root: Path, query: str, limit: int = 3, budget: int = 3000) -> dict:
     if not tokens:
         return {"matches": [], "truncated": False}
     expression = " OR ".join('"' + token + '"*' for token in tokens)
-    with database(root) as db:
-        rows = db.execute(
-            """SELECT n.id,n.title,n.sources,n.sha256,n.updated,snippet(note_search,3,'','',' … ',48) AS excerpt,bm25(note_search,0,4,3,1) AS rank
-        FROM note_search JOIN notes n ON n.id=note_search.id WHERE note_search MATCH ? ORDER BY rank,n.id LIMIT ?""",
-            (expression, limit + 1),
-        ).fetchall()
+    try:
+        with database(root, read_only=True) as db:
+            rows = db.execute(
+                """SELECT n.id,n.title,n.sources,n.sha256,n.updated,snippet(note_search,3,'','',' … ',48) AS excerpt,bm25(note_search,0,4,3,1) AS rank
+            FROM note_search JOIN notes n ON n.id=note_search.id WHERE note_search MATCH ? ORDER BY rank,n.id LIMIT ?""",
+                (expression, limit + 1),
+            ).fetchall()
+    except FileNotFoundError:
+        return {"matches": [], "truncated": False}
     result = {"matches": [], "truncated": len(rows) > limit}
     for row in rows[:limit]:
         value = dict(row)
@@ -222,7 +233,7 @@ def main(argv=None):
     recap = commands.add_parser(
         "recap", help="Install agent-written handoff using the existing brief/archive"
     )
-    recap.add_argument("--file", type=Path, required=True)
+    recap.add_argument("--file", type=Path, required=True, help="Recap file, or - for stdin")
     recap.add_argument("--expected-sha256")
     remove = commands.add_parser(
         "forget", help="Remove one explicitly identified note and its search entry"
@@ -284,7 +295,13 @@ def main(argv=None):
                 )
             compact.brief_path(root).parent.mkdir(exist_ok=True, mode=0o700)
             expected = args.expected_sha256 or hashlib.sha256(b"").hexdigest()
-            result = compact.apply(root, args.file, expected, require_smaller=False)
+            if args.file == Path("-"):
+                with tempfile.NamedTemporaryFile() as candidate:
+                    candidate.write(sys.stdin.buffer.read(compact.MAX_BYTES + 1))
+                    candidate.flush()
+                    result = compact.apply(root, Path(candidate.name), expected, require_smaller=False)
+            else:
+                result = compact.apply(root, args.file, expected, require_smaller=False)
     except (ValueError, OSError, sqlite3.Error) as error:
         print(json.dumps({"error": type(error).__name__, "message": str(error)[:300]}))
         return 2

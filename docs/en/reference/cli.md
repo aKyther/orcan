@@ -104,8 +104,7 @@ parent with `.manifest.json`. Checks do not change files.
 orcan compact --check --workspace /absolute/path/to/workspace
 ```
 
-Generated workspace instructions ask the active agent to check at task start
-and milestone handoff. If `needs_compact` is true, the agent writes
+For manual compaction, if `needs_compact` is true, write
 `.orcan/session-brief.next.md`, preserving the current goal, constraints,
 decisions, verified state, open issues, and next steps. Completed history can
 move out of the active brief. The agent then applies the candidate with the

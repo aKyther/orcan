@@ -7,20 +7,26 @@ import curses
 import json
 import os
 import shlex
-import tempfile
 import subprocess
 import sys
+import tempfile
 import textwrap
 from pathlib import Path
 
 from config_io import load_config
+from context_tui import (
+    _COLOR_DANGER,
+    _COLOR_INFO,
+    _COLOR_WARN,
+    _init_curses_session,
+    _prompt_line,
+)
+from defaults import PROCESS_DEFAULTS, RESOURCE_DEFAULTS, TMUX_DEFAULTS
 from host_config import host_paths
-from settings_model import SettingsModel
-from orcan.storage_config import resolve as resolve_storage
-from context_tui import _init_curses_session, _prompt_line
-from defaults import RESOURCE_DEFAULTS, TMUX_DEFAULTS, PROCESS_DEFAULTS
-from orcan.image_profile import AGENTS, IMAGES, TOOLS, PYTHONS, TOOL_HELP
+from orcan.image_profile import AGENTS, IMAGES, PYTHONS, TOOL_HELP, TOOLS
 from orcan.plugin_registry import catalog
+from orcan.storage_config import resolve as resolve_storage
+from settings_model import SettingsModel
 
 
 def safe_text(text):
@@ -148,30 +154,130 @@ def confirm(screen,label):
     return answer is not None and answer.lower() in ('y','yes')
 
 
-def draw(screen,model,page,selected,message):
+def section_title(page, titles):
+    if page.startswith('help:'):
+        return section_title(parent_page(page), titles) + ' / Help'
+    if page.startswith('plugin:'):
+        name = page.removeprefix('plugin:')
+        entry = next(entry for entry in catalog() if entry['id'] == name)
+        return titles['plugins'] + ' / ' + entry['title']
+    return titles.get(page, page)
+
+
+def row_group(page, key, label):
+    if page == 'home':
+        return {
+            'workspaces': 'Environment', 'tmux': 'Host and terminal',
+            'json': 'Configuration draft',
+        }.get(key)
+    if page == 'agents' and key and not key.startswith('help:'):
+        return {'agent': 'Clients', 'tool': 'Toolchains', 'python': 'Python runtimes'}[key.split(':')[0]]
+    if page == 'plugins':
+        return label.partition(' / ')[0]
+    return None
+
+
+def draw(screen, model, page, selected, message, top):
     screen.erase()
-    height,width=screen.getmaxyx()
-    def text(row,value,attr=0):
-        if 0<=row<height and width>1:
-            try: screen.addnstr(row,0,safe_text(value),width-1,attr)
-            except curses.error: pass
-    text(0,'Orcan settings  /  '+page.replace('plugin:','Plugin: ')+('  * unsaved' if model.dirty else ''),curses.A_BOLD)
-    text(1,str(model.path))
-    if page=='agents': text(2,'Image contents only. Saving does not install or start agents; use orcan sync, orcan build, then orcan up.')
-    elif page=='review': text(2,'Enter: selected action  s: save  Esc: back  | Next: '+(' -> '.join(model.next_actions()) or 'no runtime action'))
-    elif page.startswith('help:'):text(2,'Up/Down: scroll  Esc: back to settings')
-    elif page=='home':text(2,'Enter: open  q: exit  r: review  s: review/save')
-    else:text(2,'Space: toggle  Enter: edit/open  Esc: back  r: review  s: review/save')
-    items=rows(model,page,width)
-    selected=max(0,min(selected,max(0,len(items)-1)))
-    visible=max(1,height-6)
-    start=max(0,selected-visible+1)
-    for index,(_,label,value) in enumerate(items[start:start+visible],start):
-        text(4+index-start,f'{label}'+('  '+value if value else ''),curses.A_REVERSE if index==selected else 0)
-    text(height-2,message)
-    text(height-1,'Nothing runs on save. JSON is the only settings file; credentials stay outside it.')
+    height, width = screen.getmaxyx()
+    columns = max(1, width - 1)
+    color = curses.color_pair if curses.has_colors() else lambda _: 0
+    accent = color(_COLOR_INFO)
+    warning = color(_COLOR_WARN)
+    danger = color(_COLOR_DANGER)
+
+    def text(row, column, value, attr=0):
+        if 0 <= row < height and column < columns:
+            try:
+                screen.addnstr(row, column, safe_text(value), columns - column, attr)
+            except curses.error:
+                pass
+
+    titles = {key: label for key, label, _ in rows(model, 'home')}
+    titles['home'] = 'Overview'
+    title = 'Orcan settings / ' + section_title(page, titles)
+    status = 'unsaved' if model.dirty else 'Saved'
+    status_column = max(0, columns - len(status))
+    text(0, 0, title[:max(0, status_column - 2)], curses.A_BOLD | accent)
+    text(0, status_column, status, curses.A_BOLD | warning if model.dirty else curses.A_DIM)
+
+    subtitle = str(model.path)
+    keys = 'Enter Open   r Review   s Review/save   q Exit'
+    if page == 'agents':
+        subtitle = 'Image contents only. Save, sync, then build to apply image changes.'
+    if page == 'review':
+        subtitle = 'Next: ' + (' → '.join(model.next_actions()) or 'no runtime action')
+        keys = 'Enter Select   s Save   Esc Back   q Exit'
+    elif page.startswith('help:'):
+        keys = '↑/↓ Scroll   Esc Back   q Exit'
+    elif page in ('agents', 'plugins') or page.startswith('plugin:'):
+        keys = 'Enter Open/edit   Space Toggle   Esc Back   r Review   s Review/save'
+    elif page != 'home':
+        keys = 'Enter Open/edit   Esc Back   r Review   s Review/save'
+    text(1, 0, subtitle, curses.A_DIM)
+    text(2, 0, '─' * columns, accent)
+
+    items = rows(model, page, max(12, columns - 2))
+    selected = max(0, min(selected, len(items) - 1))
+    lines = []
+    selected_start = selected_end = 0
+    previous_group = None
+    indent = min(3, columns - 1)
+    value_column = min(46, max(28, columns // 2))
+    for index, (key, label, value) in enumerate(items):
+        group = row_group(page, key, label)
+        if group and group != previous_group:
+            if lines:
+                lines.append((False, [(0, '', 0)]))
+            lines.append((False, [(0, group, curses.A_BOLD | accent)]))
+        if group:
+            previous_group = group
+        if page == 'plugins':
+            state, _, name = label.partition(' / ')[2].partition('] ')
+            label = name
+            status = 'On' if state == '[x' else 'Off'
+            value = f'{status} · {value}'
+
+        active = index == selected and (key is not None or not page.startswith('help:'))
+        marker = '›' if active else ' '
+        label = safe_text(label)
+        value = safe_text(value)
+        label_style = curses.A_BOLD if key is not None else 0
+        value_style = 0 if active else curses.A_DIM
+        start = len(lines)
+        if value and columns >= 76 and indent + len(label) < value_column - 1:
+            wrapped = textwrap.wrap(value, columns - value_column)
+            lines.append((active, [(0, marker, 0), (indent, label, label_style),
+                                   (value_column, wrapped[0] if wrapped else '', value_style)]))
+            lines.extend((active, [(value_column, part, value_style)]) for part in wrapped[1:])
+        else:
+            label_lines = textwrap.wrap(label, max(1, columns - indent)) or ['']
+            lines.append((active, [(0, marker, 0), (indent, label_lines[0], label_style)]))
+            lines.extend((active, [(indent, part, label_style)]) for part in label_lines[1:])
+            inset = min(indent + 2, columns - 1)
+            lines.extend((active, [(inset, part, value_style)])
+                         for part in textwrap.wrap(value, max(1, columns - inset)))
+        if index == selected:
+            selected_start, selected_end = start, len(lines)
+
+    visible = max(1, height - 6)
+    top = max(0, min(top, len(lines) - visible, selected_start))
+    if selected_end > top + visible:
+        top = min(selected_start, selected_end - visible)
+    for row, (active, segments) in enumerate(lines[top:top + visible], start=3):
+        focus = curses.A_REVERSE | accent if active else 0
+        if active:
+            text(row, 0, ' ' * columns, focus)
+        for column, value, style in segments:
+            text(row, column, value, style | focus)
+    text(height - 3, 0, '─' * columns, accent)
+    status_line = message
+    if not status_line and len(lines) > visible:
+        status_line = f'Rows {top + 1}–{min(top + visible, len(lines))} of {len(lines)}'
+    text(height - 2, 0, status_line, (curses.A_BOLD | danger) if message else curses.A_DIM)
+    text(height - 1, 0, keys, curses.A_BOLD)
     screen.refresh()
-    return selected,items
+    return selected, items, top
 
 
 def edit_json_draft(screen, model):
@@ -197,8 +303,12 @@ def run_screen(screen,model):
     except curses.error:pass
     screen.keypad(True)
     page='home'; selected=0; message=''
+    positions = {}
+    scroll = {}
+    review_from = 'home'
     while True:
-        selected,items=draw(screen,model,page,selected,message)
+        selected, items, scroll[page] = draw(screen, model, page, selected, message, scroll.get(page, 0))
+        positions[page] = selected
         try:key=screen.get_wch()
         except curses.error:continue
         if key==curses.KEY_RESIZE:continue
@@ -208,14 +318,20 @@ def run_screen(screen,model):
             if not model.dirty or confirm(screen,'Discard unsaved changes?'):return 'cancel',[]
             continue
         if key in ('\x1b',curses.KEY_LEFT):
-            page=parent_page(page);selected=0;message='';continue
-        if key=='r':page='review';selected=0;continue
+            page = review_from if page == 'review' else parent_page(page)
+            selected = positions.get(page, 0)
+            message = ''
+            continue
+        if key == 'r' or (key == 's' and page != 'review'):
+            if page != 'review':
+                review_from = page
+            page, selected, message = 'review', 0, ''
+            continue
         save_selected = (
             page == 'review' and key in ('\n','\r',curses.KEY_ENTER,' ')
             and items and items[selected][0] == 'save'
         )
         if key=='s' or save_selected:
-            if page!='review':page='review';selected=0;continue
             if not model.dirty:message='No changes to save.';continue
             try:
                 model.validate()
@@ -228,7 +344,9 @@ def run_screen(screen,model):
         if item is None:continue
         try:
             if page == 'review':
-                if item == 'back': page='home';selected=0;message='';continue
+                if item == 'back':
+                    page, selected, message = review_from, positions.get(review_from, 0), ''
+                    continue
                 if item == 'discard':
                     if not model.dirty or confirm(screen,'Discard unsaved changes?'): return 'cancel',[]
                     continue
@@ -241,7 +359,10 @@ def run_screen(screen,model):
                 if item=='reload':
                     if not model.dirty or confirm(screen,'Discard this draft and reload?'): return 'reload',[]
                     continue
-                page=item;selected=0;message='';continue
+                if item == 'review':
+                    review_from = page
+                page, selected, message = item, 0, ''
+                continue
             if page=='plugins':
                 if key==' ':model.toggle_plugin(item)
                 else:page='plugin:'+item;selected=0

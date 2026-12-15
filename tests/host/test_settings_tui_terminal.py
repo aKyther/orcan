@@ -39,7 +39,8 @@ def test_settings_terminal_selection_review_save_and_cancel(tmp_path,save,save_k
     path.write_text('{"workspaces":[],"build":{"agents":["codex"],"tools":[]}}')
     before=path.read_bytes()
     master,slave=pty.openpty()
-    fcntl.ioctl(slave,termios.TIOCSWINSZ,struct.pack('HHHH',28,120,0,0))
+    height, width = (24, 80) if section in ('agents', 'paths') else (28, 120)
+    fcntl.ioctl(slave,termios.TIOCSWINSZ,struct.pack('HHHH',height,width,0,0))
     env={**os.environ,'TERM':'xterm-256color','ORCAN_HOME':str(tmp_path),'ORCAN_CONFIG_FILE':str(path),'ORCAN_RUNTIME_DIR':str(tmp_path/'mounts'),'CONFIG':''}
     original_data_root = str(tmp_path / 'old-data')
     new_data_root = str(tmp_path / 'new-data')
@@ -93,6 +94,10 @@ def test_settings_terminal_selection_review_save_and_cancel(tmp_path,save,save_k
             until(b'Data root')
             os.write(master, b'\n')
             until(b'Confirm')
+            os.write(master, b'\x1b')
+            os.write(master, b'r')
+            until(b'Back to editing')
+            os.write(master, b'j\n\n')
             os.write(master, b'\x7f' * len(original_data_root) + new_data_root.encode() + b'\n')
         else:
             os.write(master, b'jjjjjjj\n')
@@ -136,7 +141,7 @@ def test_settings_terminal_selection_review_save_and_cancel(tmp_path,save,save_k
         os.close(master)
 
 
-def test_opening_ssh_setup_in_real_terminal_does_not_toggle_or_write(tmp_path):
+def test_ssh_help_returns_to_the_same_plugin_without_writing(tmp_path):
     path=tmp_path/'orcan.config.json'
     path.write_text('{"workspaces":[]}')
     before=path.read_bytes()
@@ -164,7 +169,13 @@ def test_opening_ssh_setup_in_real_terminal_does_not_toggle_or_write(tmp_path):
         until(b'Setup help and examples')
         os.write(master,b'j\n')
         until(b'SSH_AUTH_SOCK')
+        os.write(master,b'\x1b\x1b ')
+        until(b'unsaved')
+        os.write(master,b'r')
+        until(b'plugins.ssh.enabled')
         os.write(master,b'q')
+        until(b'Discard unsaved changes?')
+        os.write(master,b'y\n')
         assert proc.wait(timeout=8)==0
         assert path.read_bytes()==before
         assert not (tmp_path/'mounts').exists()

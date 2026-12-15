@@ -1,5 +1,6 @@
 """Selective explicit memory, provenance, concurrency guards and bounded output."""
 
+import io
 import json
 import sys
 from pathlib import Path
@@ -33,6 +34,11 @@ def test_retrieval_returns_relevant_notes_with_sources_and_budget(tmp_path):
     assert result["matches"][0]["sources"] == ["README.md:20"]
     assert len(json.dumps(result, ensure_ascii=False).encode()) <= 1000
     assert memory.search(tmp_path, "unrelatedword")["matches"] == []
+
+
+def test_search_on_missing_store_does_not_create_it(tmp_path):
+    assert memory.search(tmp_path, "settings")["matches"] == []
+    assert not (tmp_path / ".orcan").exists()
 
 
 def test_updates_require_current_revision_and_refresh_index(tmp_path):
@@ -79,6 +85,22 @@ def test_recap_updates_existing_brief_and_preserves_archive(tmp_path):
         "Current goal and next action" in p.read_text()
         for p in (tmp_path / ".orcan/brief-history").glob("*.md")
     )
+
+
+def test_recap_from_stdin_preserves_current_brief_on_conflict_or_oversize(tmp_path, monkeypatch):
+    (tmp_path / ".manifest.json").write_text("{}")
+    command = ["--workspace", str(tmp_path), "recap", "--file", "-"]
+
+    def recap(data, *flags):
+        monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(data)))
+        return memory.main([*command, *flags])
+
+    assert recap(b"First handoff") == 0
+    expected = compact.check(tmp_path)["sha256"]
+    assert recap(b"x" * 8001, "--expected-sha256", expected) == 2
+    assert recap(b"Next handoff", "--expected-sha256", expected) == 0
+    assert recap(b"Stale handoff", "--expected-sha256", expected) == 2
+    assert compact.brief_path(tmp_path).read_text() == "Next handoff"
 
 
 def test_limits_and_symlink_guard(tmp_path):

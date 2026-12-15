@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Preview the latest handoff and its next step in the Cockpit workspace picker.
+- Suggest relevant project notes when Claude receives a prompt in a workspace with an identifiable project. Memory lookups open existing stores read-only.
+- Ask workspace agents to save a bounded handoff after material work and resume from it. Claude workspace defaults also load the current brief through a session-start hook.
+- Improve Settings readability with grouped rows, aligned values and a highlighted selection. Restore the selected row when returning from a form or draft review.
 - Remove unused tmux status scripts and start new workspace sessions with one window by default.
 - Export VS Code workspaces on demand and bind only agent data used by the selected image.
 

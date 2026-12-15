@@ -42,7 +42,8 @@ def enabled_agents() -> set[str]:
 
 
 def sync_files(
-    root: Path, sources: dict[str, tuple[str, Path]], agents: set[str]
+    root: Path, sources: dict[str, tuple[str, Path]], agents: set[str], *,
+    refresh: frozenset[str] = frozenset(),
 ) -> None:
     """Prune only unchanged Orcan-owned defaults; never delete custom files."""
     record = root / ".orcan/agent-context.json"
@@ -66,10 +67,13 @@ def sync_files(
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(default)
                 managed[relative] = digest
-            elif target.is_file() and hashlib.sha256(
-                target.read_bytes()
-            ).hexdigest() in {digest, previous.get(relative)}:
-                managed[relative] = hashlib.sha256(target.read_bytes()).hexdigest()
+            elif target.is_file():
+                current = hashlib.sha256(target.read_bytes()).hexdigest()
+                if current == previous.get(relative) and relative in refresh and current != digest:
+                    target.write_bytes(default)
+                    current = digest
+                if current in {digest, previous.get(relative)}:
+                    managed[relative] = current
         elif target.is_file() and hashlib.sha256(target.read_bytes()).hexdigest() in {
             digest,
             previous.get(relative),

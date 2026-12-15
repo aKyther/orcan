@@ -120,6 +120,33 @@ def brief_activity_line(workspace_root: Path, *, now: float | None = None) -> st
     return f"brief {age}" if age else ""
 
 
+def handoff_line(workspace_root: Path, *, now: float | None = None) -> str:
+    """Preview one explicitly marked next step without loading the full brief."""
+    brief = workspace_root / ".orcan" / "session-brief.md"
+    if brief.parent.is_symlink() or brief.is_symlink() or not brief.is_file():
+        return ""
+    try:
+        with brief.open("rb") as stream:
+            updated = brief.stat().st_mtime
+            data = stream.read(8001)
+        if len(data) > 8000:
+            return ""
+        lines = data.decode("utf-8").splitlines()
+    except (OSError, UnicodeError):
+        return ""
+    fields = {}
+    for line in lines:
+        label, sep, value = line.partition(":")
+        if sep and label in {"Project", "Next"}:
+            fields.setdefault(label, "".join(ch for ch in value if ch.isprintable()).strip())
+    if not fields.get("Next"):
+        return ""
+    project = f" · {fields['Project'][:24]}" if fields.get("Project") else ""
+    step = fields["Next"]
+    preview = step if len(step) <= 72 else step[:71] + "…"
+    return f"Handoff {format_age(updated, now=now)}{project} · {preview}"
+
+
 def _visibility_line(
     session: str | None,
     root: Path | None,
@@ -159,14 +186,19 @@ def glance_lines(
 ) -> list[str]:
     """Up to three glance lines for a workspace row.
 
-    Order: worktrees/idle-or-brief → panes when *live*.
+    Order: worktrees/activity, latest handoff, live panes.
     """
     lines: list[str] = []
     root = Path(workspace_root) if workspace_root else None
 
-    visibility = _visibility_line(session, root, live=live, projects=projects, now=now)
+    handoff = handoff_line(root, now=now) if root is not None else ""
+    visibility = _visibility_line(
+        session, None if handoff else root, live=live, projects=projects, now=now
+    )
     if visibility:
         lines.append(visibility)
+    if handoff:
+        lines.append(handoff)
 
     if live and session:
         cmds = pane_commands(session)

@@ -1,6 +1,8 @@
 """Selected clients own only their own generated context and global settings."""
 
+import hashlib
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -8,7 +10,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "docker/rootfs/usr/local/lib"))
-from orcan import agent_context
+from orcan import agent_context, memory
 from orcan.reconcile import apply_workspaces
 from orcan.workspaces import format_status, project_needs_init
 
@@ -38,6 +40,7 @@ def test_workspace_matrix(tmp_path, selected):
     agents = (root / "AGENTS.md").read_text()
     assert "## Orcan project environments" in agents
     assert "UV_PROJECT_ENVIRONMENT" in agents
+    assert "recap --file -" in agents
     for name in ["CLAUDE.md", ".claudeignore", ".claude/settings.json"]:
         assert (root / name).is_file() == ("claude" in selected), name
     for name in [
@@ -48,6 +51,76 @@ def test_workspace_matrix(tmp_path, selected):
         assert (root / name).is_file() == ("cursor" in selected), name
     if "claude" in selected:
         assert (root / "CLAUDE.md").read_text() == (root / "AGENTS.md").read_text()
+
+
+@pytest.mark.integration
+def test_claude_hook_resumes_from_brief_and_preserves_custom_settings(tmp_path, monkeypatch):
+    root = apply(tmp_path, ["claude", "codex"])
+    settings = root / ".claude/settings.json"
+    previous = json.loads(settings.read_text())
+    previous.pop("hooks")
+    settings.write_text(json.dumps(previous))
+    record = root / ".orcan/agent-context.json"
+    state = json.loads(record.read_text())
+    state[".claude/settings.json"] = hashlib.sha256(settings.read_bytes()).hexdigest()
+    record.write_text(json.dumps(state))
+    apply(tmp_path, ["claude", "codex"])
+    command = json.loads(settings.read_text())["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+    hook = ROOT / "docker/rootfs/usr/local/bin" / Path(command).name
+    monkeypatch.setenv("ORCAN_WORKSPACE_ROOT", str(root))
+
+    def resume():
+        return subprocess.run(
+            [sys.executable, str(hook)], input='{"hook_event_name":"SessionStart","source":"resume"}',
+            text=True, capture_output=True, check=True,
+        ).stdout
+
+    assert not resume()
+    brief = root / ".orcan/session-brief.md"
+    brief.write_text("Goal: verify the current handoff.")
+    assert brief.read_text() in json.loads(resume())["hookSpecificOutput"]["additionalContext"]
+    brief.write_text("x" * 8001)
+    assert "exceeds its budget" in json.loads(resume())["hookSpecificOutput"]["additionalContext"]
+    settings.write_text('{"custom":true}')
+    apply(tmp_path, ["claude", "codex"])
+    assert settings.read_text() == '{"custom":true}'
+
+
+@pytest.mark.integration
+def test_prompt_hook_uses_only_the_identified_project(tmp_path, monkeypatch):
+    root = apply(tmp_path, ["claude"])
+    first, second = tmp_path / "first", tmp_path / "second"
+    first.mkdir()
+    second.mkdir()
+    manifest = root / ".manifest.json"
+    values = json.loads(manifest.read_text())
+    values["projects"] = [{"path": str(first)}, {"path": str(second)}]
+    manifest.write_text(json.dumps(values))
+    monkeypatch.setenv("ORCAN_WORKSPACE_ROOT", str(root))
+    for project in (first, second):
+        subprocess.run(["git", "init", "-q", str(project)], check=True)
+    memory.remember(memory.project_store(first), "pty", "PTY setup", "Use an isolated terminal for PTY tests.", [], ["README.md"])
+    settings = json.loads((root / ".claude/settings.json").read_text())
+    command = settings["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"]
+    hook = ROOT / "docker/rootfs/usr/local/bin" / Path(command).name
+
+    def submit(cwd, prompt):
+        return subprocess.run(
+            [sys.executable, str(hook)],
+            input=json.dumps({"hook_event_name": "UserPromptSubmit", "cwd": str(cwd), "prompt": prompt}),
+            text=True, capture_output=True, check=True,
+        ).stdout
+
+    assert not submit(root, "Run PTY tests")
+    assert not submit(second, "Run PTY tests")
+    assert not (memory.project_store(second) / ".orcan").exists()
+    assert not submit(first, "checksum")
+    result = submit(first, "Run PTY tests")
+    assert "README.md" in result and "isolated terminal" in result
+    assert "Run PTY tests" not in result
+    values["projects"].pop()
+    manifest.write_text(json.dumps(values))
+    assert "isolated terminal" in submit(root, "Run PTY tests")
 
 
 def test_switch_removes_owned_defaults_but_preserves_custom_rules(tmp_path):

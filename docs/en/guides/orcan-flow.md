@@ -93,6 +93,12 @@ semantic inference or a confidence score. Sources and timestamps help an agent
 check relevance and freshness. Only supplied notes are indexed: no automatic
 repository crawl, chat import, archive scan, embedding service or AI call runs.
 
+Claude workspace defaults look up existing project notes when a prompt arrives.
+The lookup uses the current project or the sole configured project at the
+workspace root and skips ambiguous project selection. Prompt text is used locally
+for lookup and Orcan does not save it. Other agents can look up notes as directed
+by workspace instructions.
+
 Search defaults to three bounded excerpts and 3000 UTF-8 output bytes. Read one
 full note only when its excerpt is relevant. Stores are limited to 200 notes,
 8000 UTF-8 text bytes each, and bounded tags/sources. Updating or forgetting a note
@@ -100,7 +106,14 @@ requires its current `--expected-sha256`, preventing silent overwrites by anothe
 agent. Keep verified facts, not full logs, guesses, repeated instructions or secrets.
 Memory does not override repository instructions or source files.
 
-For handoff, the agent writes a recap into a separate file:
+After material work, the generated workspace instructions ask the active agent
+to save a short recap before its final reply. A new agent reads the brief when
+it starts or resumes work. The managed Claude workspace defaults also load a
+bounded brief through the SessionStart hook. Standard output from that hook
+goes to Claude as context. The Cockpit workspace picker previews the latest
+handoff using the brief’s `Project:` and `Next:` lines.
+
+For manual handoff and troubleshooting, you can still write a recap file:
 
 ```sh
 orcan compact --workspace /workspace --check
@@ -111,8 +124,9 @@ A first recap can omit the expected hash when there is no existing brief. Later
 updates require it. Recaps have the existing 800-word/8000-byte budget and may be
 longer than the prior recap while staying within that budget. `orcan compact`
 retains its stricter requirement that compaction makes an existing brief smaller.
-History remains on demand. The active agent writes summaries; Orcan does not invoke
-an agent automatically or copy whole sessions into permanent memory.
+The agent can pass a recap on standard input with `recap --file -`. History
+remains available on demand. Saving a recap uses the active agent's current turn
+and the existing local archive.
 
 ## Bounded work under pressure
 

@@ -3,10 +3,7 @@
 
 from __future__ import annotations
 
-import pytest
-
 import importlib.util
-import json
 import os
 import subprocess
 import sys
@@ -15,6 +12,8 @@ import time
 import unittest
 from pathlib import Path
 from unittest import mock
+
+import pytest
 
 pytestmark = pytest.mark.integration
 
@@ -173,6 +172,20 @@ class GlanceLinesTests(unittest.TestCase):
         panes.assert_not_called()
         activity.assert_not_called()
         self.assertTrue(any("brief 1h" in line for line in lines))
+
+    def test_live_workspace_shows_project_and_next_handoff(self) -> None:
+        brief = self.root / ".orcan" / "session-brief.md"
+        brief.parent.mkdir()
+        brief.write_text("Project: orcan\nNext: Verify [PTY] layout\n", encoding="utf-8")
+        os.utime(brief, (self.now - 3600, self.now - 3600))
+        with (
+            mock.patch.object(glance, "pane_commands", return_value=["zsh"]),
+            mock.patch.object(glance, "session_activity_line", return_value="active"),
+        ):
+            lines = glance.glance_lines("ws", self.root, live=True, now=self.now)
+        self.assertEqual(lines, ["active", "Handoff 1h · orcan · Verify [PTY] layout", "panes: zsh"])
+        brief.write_text("Next: " + "x" * 8000, encoding="utf-8")
+        self.assertEqual(glance.handoff_line(self.root), "")
 
     def test_empty_or_non_live_workspace_has_no_pane_line(self) -> None:
         with mock.patch.object(glance, "pane_commands") as panes:

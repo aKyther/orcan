@@ -35,7 +35,7 @@ Escape returns from help to the settings you were editing; opening help never ch
 - Space: toggle a plugin, agent or toolchain.
 - Enter: open a section or edit a field. On an enabled agent, edit its version.
   In review, activate the selected Save, Back or Discard action.
-- Escape: go back.
+- Escape: go back and restore the previous selection. **Back to editing** in review returns to the field you were editing.
 - `r`: review the draft.
 - `s`: open review; press `s` again there or choose **Save reviewed settings** and press Enter, then confirm.
 - `q`: exit; a changed draft asks whether to discard it.

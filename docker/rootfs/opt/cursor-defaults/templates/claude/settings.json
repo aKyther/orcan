@@ -14,5 +14,29 @@
       "Edit(**/*.pem)",
       "Edit(**/*.key)"
     ]
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/local/bin/orcan-brief-hook",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/local/bin/orcan-brief-hook",
+            "timeout": 3
+          }
+        ]
+      }
+    ]
   }
 }
