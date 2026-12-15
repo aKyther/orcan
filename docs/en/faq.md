@@ -22,9 +22,8 @@ running Orcan. You can also set up [browser access](guides/plugins.md).
 
 ## Why does the browser say “reconnecting”?
 
-If your connection drops, the browser tries to reconnect. Your terminal and
-assistant keep running as long as Orcan is still running on your computer.
-If the browser cannot reopen the terminal, it returns to the workspace picker.
+See [Browser reconnects](guides/troubleshooting.md#frequent-reconnecting-on-phone-mobile-network)
+for what happens to your session and how to get back to it.
 
 ## How do I switch projects?
 

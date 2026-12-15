@@ -83,50 +83,35 @@ inside your project folder. See [Daily use](daily-use.md) for stopping and retur
 
 ## Ask for help
 
-If the sections below do not solve the problem, open an
+If you still need help, open an
 [Orcan issue](https://github.com/aKyther/orcan/issues). Include your operating
 system, the command you ran, what you expected, the relevant error and your
 Orcan version from `orcan status`. Mention whether you are on WSL2 or a remote host.
 Review diagnostic output before sharing it; omit credentials and private paths.
 
-## Additional problems
-
-The following sections cover project selection, optional browser access and
-advanced setups.
-
 ## Browser terminal will not open
 
-Requires `orcan up --web-terminal` (plain `orcan up` is local-only — use `orcan enter` instead).
+For the terminal on your computer, use `orcan enter`. Browser access needs
+the [browser terminal plugin](plugins.md#one-start-overrides).
 
-1. Confirm the container is up: `orcan logs`
-2. Confirm ttyd is on: `orcan doctor` (Runtime section) or `orcan url`
-3. Confirm the URL: `orcan url` (prints `http://localhost:7681` when `TTYD_BIND` is `0.0.0.0`)
-4. If the port is busy, change `ttyd.host_port` in `orcan.config.json`, then `orcan sync` and `orcan down && orcan up --web-terminal`
+1. Run `orcan url` on the computer running Orcan.
+2. Open the address it shows. If it reports that browser access is disabled,
+   start Orcan with the browser terminal enabled.
+3. If Orcan reports that the port is already in use, open `orcan settings`
+   and change the browser terminal port. Save, run `orcan sync`, then
+   [restart Orcan](daily-use.md#stop-orcan) with browser access enabled.
 
 ## Frequent “reconnecting” on phone / mobile network
 
-Cellular handoffs drop the ttyd WebSocket; that is expected. Processes inside tmux survive.
-
-- After reconnect, `agent-launcher` retries the last workspace while the picker is loading. If its embedded terminal does not answer, Cockpit returns to the workspace picker; choose the workspace again.
-- Prefer Tailscale / VPN over exposing the port; still expect brief reconnects on LTE.
-- Optional: `ttyd.ping_interval` / `TTYD_PING_INTERVAL` (default `20`).
+A brief connection drop can disconnect your browser while the assistant keeps
+running on your computer. Reopen the browser terminal. If you land on the
+workspace picker, choose your workspace again.
 
 ## Layout glitches when the on-screen keyboard opens (phone / tablet)
 
-Known upstream ttyd limitation, not an orcan config issue: ttyd's bundled
-xterm.js frontend doesn't sync the terminal container with the browser's
-`visualViewport` when a mobile soft keyboard opens/closes — can show as
-resizing/zooming, a blank strip at the bottom, or scroll not matching the
-visible screen. Tracked upstream: [tsl0922/ttyd#1531](https://github.com/tsl0922/ttyd/pull/1531)
-(open, not merged; no ttyd release has it yet — the pinned `1.7.7` in the
-`Dockerfile` is still the latest release, so there's no version to bump to).
-
-Workarounds until upstream merges:
-
-- Use a physical/Bluetooth keyboard — avoids triggering the soft keyboard.
-- Landscape orientation is usually more stable than portrait.
-- If the layout sticks after closing the keyboard, tap/focus the terminal
-  once, or reload the page.
+Try switching to landscape or using a physical keyboard. If the screen is
+still blank or misaligned after closing the keyboard, tap the terminal or
+reload the page.
 
 ## `orcan sync` / `require-generated` fails
 
@@ -160,19 +145,19 @@ terminal keys; see [Terminal UI](terminal-ui.md#cockpit-nav-mix) for alternative
 
 ## Embedded tmux does not resize with the browser
 
-The cockpit PTY must own a controlling tty so resize delivers SIGWINCH to tmux. Fixed in current cockpit (`TIOCSCTTY` + `on_resize`). If the pane stays at attach size after a browser resize: update the image (`orcan build --agent codex`, then recreate the container) and hard-refresh the tab. Details: [Terminal UI — cockpit](terminal-ui.md#cockpit-browser).
+Reload the page. If the terminal still stays the same size, follow
+[Update Orcan](workflows.md#upgrade-downgrade-orcan) and restart your session.
+See [Terminal UI](terminal-ui.md#cockpit-browser) for details.
 
 ## Long URL wraps and is hard to click
 
-Browser/terminal linkify usually matches **one screen row**. Soft-wrapped `https://…` links break into pieces, so click-to-open fails.
-
-Workaround (image default): **prefix `u`** (`C-Space` then `u`) — joins wrapped lines in the pane, then copies the URL (menu if several). Paste with prefix `]` or the browser paste shortcut.
-
-Apps that emit OSC 8 hyperlinks can stay clickable across wraps when the outer terminal supports them; plain printed URLs still need prefix `u`.
+Press **Ctrl+Space**, then **u**, to copy the full URL. If several links appear,
+choose the one you need. Paste it into your browser's address bar.
 
 ## “Disable tmux” / plain shell only
 
-tmux is started by the launcher (`cursor-ttyd` → `agent-launcher`), not by a block in `50-orcan-shell.zsh`. There is no supported “turn off tmux” switch today. You can still open extra shells inside tmux windows.
+Orcan uses tmux to keep terminals available between visits. You can open
+[additional terminal windows](daily-use.md#adjust-tmux) in your session.
 
 ## Host `~/.gitconfig` became a directory
 
@@ -191,15 +176,7 @@ git var GIT_COMMITTER_IDENT
 
 Conditional includes in the container Git configuration also work. Host `~/.gitconfig` includes are not copied automatically. This change requires an updated runtime image and a recreated container; restarting an old image is not enough. Existing terminal sessions keep their old environment.
 
-For `git push` / `git pull` over SSH:
-
-```bash
-orcan up --ssh
-# combine with DinD:
-orcan up --docker-socket --ssh
-```
-
-That mounts host `~/.ssh` read-only (and the SSH agent when `SSH_AUTH_SOCK` is set). Plain `orcan up` does not.
+For remote Git access, see [Git push and pull](workflows.md#scenario-git-pushpull-from-inside-the-container).
 
 ## Leftover `space/` is `root:root` after upgrading to 2.0
 
