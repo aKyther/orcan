@@ -21,7 +21,7 @@ copyright: >
   <a href="https://github.com/aKyther/orcan/blob/main/LICENSE">MIT</a>
 
 extra:
-  orcan_version: "5.0.106"
+  orcan_version: "5.0.107"
   version:
     provider: mike
     default: latest

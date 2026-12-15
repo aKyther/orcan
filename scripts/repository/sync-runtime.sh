@@ -82,6 +82,7 @@ mkdir -p "${ORCAN_PROJECTS_ROOT}"
 apply_args=(
     --root "${ORCAN_HOME}"
     --project-dir "${REQUESTED_PROJECT_DIR}"
+    --ensure-ownership-default
 )
 if [[ -n "${CONFIG}" ]]; then
     apply_args+=(--config "${CONFIG}")
@@ -134,7 +135,7 @@ fi
 if (( timings )); then orcan_sync_timing "runtime preparation"; fi
 ownership_cmd=("${ORCAN_ROOT}/scripts/repository/python.sh"
     "${ORCAN_ROOT}/scripts/repository/data-ownership.py"
-    --config "${ownership_config}" --ensure-default
+    --config "${ownership_config}"
     --uid "${USER_UID}" --gid "${USER_GID}" --root "${ORCAN_DATA}"
     --managed-projects-root "${ORCAN_PROJECTS_ROOT}" "${ownership_args[@]}")
 if "${ownership_cmd[@]}"; then

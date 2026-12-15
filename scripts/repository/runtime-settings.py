@@ -6,7 +6,7 @@ import argparse
 import json
 import os
 import shlex
-import subprocess
+import sys
 from pathlib import Path
 
 from config_io import load_config
@@ -23,11 +23,37 @@ def shell_exports(values: dict) -> str:
     return "\n".join(f"export {key}={shlex.quote(str(value))}" for key, value in values.items())
 
 
+def setup_image_agents(cfg: dict, labels: object) -> dict[str, str]:
+    from orcan.image_profile import AGENTS, resolve
+
+    flags = {"0": False, "1": True, "false": False, "true": True}
+    if not isinstance(labels, dict):
+        labels = {}
+    declared = {name: labels.get(f"io.orcan.agent.{name}") for name in sorted(AGENTS)}
+    if any(not isinstance(value, str) or value not in flags for value in declared.values()):
+        return {"image_agents": "unknown (agent labels unavailable)", "missing_agents": ""}
+    available = {name for name, value in declared.items() if flags[value]}
+    selected = set()
+    try:
+        selected = {agent["name"] for agent in resolve(cfg)["agents"]}
+    except ValueError:
+        # An absent or invalid build profile cannot establish a comparison.
+        pass
+    missing = ", ".join(sorted(selected - available))
+    summary = ", ".join(sorted(available)) or "none"
+    if missing:
+        summary += f" (missing configured: {missing})"
+    elif selected:
+        summary += " (includes configured agents)"
+    return {"image_agents": summary, "missing_agents": missing}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--home", default=os.environ.get("ORCAN_HOME", "."))
     parser.add_argument("--config", default=os.environ.get("CONFIG") or os.environ.get("ORCAN_CONFIG_FILE", ""))
     parser.add_argument("--setup-report", action="store_true")
+    parser.add_argument("--setup-image-agents", action="store_true")
     parser.add_argument("--state-read", type=Path)
     parser.add_argument("--state-write", type=Path)
     parser.add_argument("values", nargs="*")
@@ -61,6 +87,13 @@ def main() -> None:
     if args.setup_report and config.exists() and not config.is_file():
         raise ValueError(f"selected configuration path must be a regular JSON file: {config}")
     cfg = load_config(config) if config.exists() else {}
+    if args.setup_image_agents:
+        try:
+            labels = json.load(sys.stdin)
+        except ValueError:
+            labels = None
+        print(shell_exports(setup_image_agents(cfg, labels)))
+        return
     runtime_path = Path(host_paths(cfg, home)["ORCAN_RUNTIME_DIR"]) / "runtime-config.json"
     if args.setup_report:
         valid = True
@@ -80,6 +113,7 @@ def main() -> None:
     values["ORCAN_GIT_ENABLED"] = str(int(git_enabled))
     if git_enabled:
         import runpy
+
         from orcan.plugin_registry import catalog_root
         values.update(runpy.run_path(str(catalog_root() / "git/identity.py"))["identity"]())
     else:

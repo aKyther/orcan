@@ -7,8 +7,10 @@ import argparse
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
+from contextlib import nullcontext
 from pathlib import Path
 from urllib.parse import quote
 
@@ -17,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(
     0, str(Path(__file__).resolve().parents[2] / "docker/rootfs/usr/local/lib")
 )
-from config_io import die, discover_config, dump_config
+from config_io import config_write_lock, die, discover_config, dump_config
 from config_io import load_config as load_user_config
 from host_config import host_environment
 from host_config import resolve_settings as _resolved_runtime_settings
@@ -584,6 +586,7 @@ def main() -> None:
     )
     parser.add_argument("--root", default="", help="Repository root")
     parser.add_argument("--project-dir", default="", help="Fallback PROJECT_DIR")
+    parser.add_argument("--ensure-ownership-default", action="store_true")
     parser.add_argument("--export-workspace", metavar="NAME", help="Export one prepared workspace for VS Code")
     parser.add_argument("--container", action="store_true", help="Use container paths in the workspace export")
     args = parser.parse_args()
@@ -618,14 +621,16 @@ def main() -> None:
         config_path = discover_config(root)
 
     if config_path and config_path.is_file():
-        built = build_from_config(load_config(config_path), root)
+        config = load_config(config_path)
+        built = build_from_config(config, root)
         print(f"Applied config: {config_path}")
     else:
+        config = {}
         project_dir = args.project_dir or os.environ.get("PROJECT_DIR") or str(root)
         built = synthesize_from_env(project_dir, root)
         print("No CONFIG file; synthesized single-repo workspace from PROJECT_DIR")
 
-    host = host_environment(load_config(config_path) if config_path else {}, root, built["runtime"])
+    host = host_environment(config, root, built["runtime"])
 
     try:
         profiles = custom_profiles(root / "roles")
@@ -655,18 +660,47 @@ def main() -> None:
     active_names = {
         ws["name"] for ws in built["workspaces"] if ws.get("enabled") is not False
     }
-    prune_stale_workspace_metas(root, active_names)
-    runtime_path.write_text(
-        json.dumps(built["runtime"], indent=2) + "\n", encoding="utf-8"
+    ownership_config = (
+        config_path
+        if args.ensure_ownership_default and config_path and config_path.is_file()
+        else None
     )
-    compose_path.write_text(
-        write_compose_projects(built["workspaces"], root, Path(host["ORCAN_PROJECTS_ROOT"]), host["ORCAN_STORAGE_ROOT"]),
-        encoding="utf-8",
-    )
-    manifest_path.write_text(
-        json.dumps(write_workspace_manifest(built["runtime"]), indent=2) + "\n",
-        encoding="utf-8",
-    )
+    lock = nullcontext()
+    if ownership_config is not None:
+        # Persist only after validation, before publishing files checked against
+        # the authored configuration's mtime by setup and startup preflight.
+        status = subprocess.run(
+            [
+                sys.executable, str(Path(__file__).with_name("data-ownership.py")),
+                "--config", str(ownership_config), "--check-only", "--ensure-default",
+            ],
+            check=False,
+        ).returncode
+        if status:
+            raise SystemExit(status)
+        lock = config_write_lock(ownership_config.resolve())
+    with lock:
+        if ownership_config is not None:
+            current_config = load_config(ownership_config)
+            # Ownership policy has no effect on the generated runtime or mounts.
+            original_inputs = {key: value for key, value in config.items() if key != "ownership"}
+            current_inputs = {key: value for key, value in current_config.items() if key != "ownership"}
+            if original_inputs != current_inputs:
+                die("configuration changed during sync; run orcan sync again")
+        prune_stale_workspace_metas(root, active_names)
+        runtime_path.write_text(
+            json.dumps(built["runtime"], indent=2) + "\n", encoding="utf-8"
+        )
+        compose_path.write_text(
+            write_compose_projects(
+                built["workspaces"], root, Path(host["ORCAN_PROJECTS_ROOT"]), host["ORCAN_STORAGE_ROOT"]
+            ),
+            encoding="utf-8",
+        )
+        manifest_path.write_text(
+            json.dumps(write_workspace_manifest(built["runtime"]), indent=2) + "\n",
+            encoding="utf-8",
+        )
 
     if os.environ.get("ORCAN_PLUGINS_DIR"):
         plugins_parent = Path(host["ORCAN_PLUGINS_DIR"])

@@ -84,9 +84,9 @@ If an existing configuration has no `ownership.excluded_paths` list,
 `orcan sync` saves the default entry `"$ORCAN_PROJECTS_ROOT"`. Without a
 configuration file, sync applies the default for that run. If saving fails
 with an I/O error, sync reports the error and still applies the default. If
-the configuration changes during the write attempt, sync stops after
-preparing runtime files and before repairing ownership or reconciling the
-host and container. Check the saved configuration and rerun `orcan sync`.
+the configuration changes during the write attempt, sync stops before
+publishing runtime JSON and Compose mounts. Check the saved configuration
+and rerun `orcan sync`.
 An existing list, including an empty one, is kept as written. Include
 `"$ORCAN_PROJECTS_ROOT"` to apply the managed projects exclusion. Keep the key and remove
 that entry, or set the list to `[]`, to include managed projects in the check.

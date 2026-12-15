@@ -167,11 +167,10 @@ On a fresh installation, paste the blocks below in order. Start in your
 computer's terminal (**Ubuntu** on Windows). This route requires no project
 path or answers to the setup questions.
 
-1. Prepare the practice folder configuration. The second sync refreshes the
-   startup files if the first one added the default ownership setting.
+1. Prepare the practice folder configuration and its runtime files.
 
     ```bash
-    orcan init --scratch && orcan sync && orcan sync
+    orcan init --scratch && orcan sync
     ```
 
 2. Prepare Codex. Wait for `built` or `configured image is already built`.
@@ -226,6 +225,9 @@ When you see a reply, you have finished your first session. You can
 ## Custom setups
 
 Run `orcan setup` to see which configuration you are using and what comes next.
+Its suggested commands preserve custom configuration paths and named instances
+when copied to another shell. The image agents row describes the selected local
+image using its labels. If the labels are unavailable, the agent list is unknown.
 Use the same [instance and path selectors](../reference/cli.md#select-an-instance)
 throughout. For a fresh setup in a custom directory on the default instance,
 use `ORCAN_HOME`. If you already use `CONFIG` to select an existing JSON file,

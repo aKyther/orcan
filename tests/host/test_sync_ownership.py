@@ -406,6 +406,63 @@ def test_runtime_timing_includes_ownership_phase(tmp_path):
     assert json.loads(config.read_text())["ownership"] == {
         "excluded_names": ["saved*"], "excluded_paths": ["$ORCAN_PROJECTS_ROOT"],
     }
+    for filename in ("runtime-config.json", "compose-projects.generated.yml"):
+        assert (home / "mounts" / filename).stat().st_mtime_ns >= config.stat().st_mtime_ns
+
+
+@pytest.mark.integration
+def test_sync_publishes_runtime_and_workspaces_before_another_config_write(
+    tmp_path, monkeypatch
+):
+    import fcntl
+    import sys
+
+    apply = load_script("apply-config.py")
+    config = tmp_path / "orcan.config.json"
+    config.write_text('{"workspaces":[],"tmux":{"history_limit":20000}}')
+    monkeypatch.setenv("ORCAN_HOME", str(tmp_path))
+    monkeypatch.setenv("ORCAN_DATA", str(tmp_path / "data"))
+    monkeypatch.setenv("ORCAN_RUNTIME_DIR", str(tmp_path / "mounts"))
+    monkeypatch.setenv("ORCAN_WORKSPACES_DIR", str(tmp_path / "workspaces"))
+    monkeypatch.setenv("CONFIG", str(config))
+    monkeypatch.setattr(
+        sys, "argv",
+        ["apply-config.py", "--root", str(tmp_path), "--config", str(config),
+         "--ensure-ownership-default"],
+    )
+    generated_files = {
+        tmp_path / "mounts/runtime-config.json",
+        tmp_path / "mounts/compose-projects.generated.yml",
+        tmp_path / "workspaces/index.json",
+    }
+    checked = set()
+    write_text = Path.write_text
+
+    def check_concurrent_writer(path, *args, **kwargs):
+        if path in generated_files:
+            descriptor = os.open(config.parent, os.O_RDONLY)
+            try:
+                # An independent writer cannot acquire the config lock after
+                # validation and before any of the generated files is written.
+                with pytest.raises(BlockingIOError):
+                    fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            finally:
+                os.close(descriptor)
+            checked.add(path)
+        return write_text(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "write_text", check_concurrent_writer)
+    apply.main()
+    assert checked == generated_files
+    updated = apply.load_config(config)
+    updated["tmux"]["history_limit"] = 12345
+    apply.dump_config(config, updated)
+    result = subprocess.run(
+        ["bash", str(ROOT / "scripts/repository/require-generated.sh")],
+        capture_output=True, text=True, check=False,
+    )
+    assert result.returncode == 1
+    assert "changed since last orcan sync" in result.stderr
 
 
 def test_double_leading_slash_exclusion_preserves_existing_matching(tmp_path, monkeypatch):
