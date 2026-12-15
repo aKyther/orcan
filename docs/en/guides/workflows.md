@@ -338,35 +338,32 @@ so the host can use its own `target/` independently.
 
 ## Stop, clean, uninstall
 
-```bash
-orcan down                 # stop; keep ~/.config/orcan
-orcan uninstall                         # remove runtime + CLI; keep data/projects/images
-orcan uninstall --purge-data            # also remove config/logins/cache; keep projects
-orcan uninstall --purge-images          # also remove local orcan:* image tags
-```
-
-Full removal: [Uninstall](#uninstall).
+To finish work for now, follow [Stop Orcan](daily-use.md#stop-orcan).
+To remove Orcan from your computer, use the options below.
 
 ## Uninstall { #uninstall }
 
-```bash
-orcan uninstall --purge-data --purge-images
-```
+Choose the option that matches what you want to remove. Run it in your
+computer's terminal. Orcan asks you to type `yes` before proceeding.
 
-The command asks for `yes`, stops Orcan Compose variants, and removes the
-launcher plus a standard installer clone. A development checkout is reported
-and kept. `--purge-data` removes `ORCAN_HOME`/`ORCAN_DATA` contents but protects
-the full `ORCAN_PROJECTS_ROOT` and configured project paths. With the default
-layout this leaves the managed sandbox in place. `--purge-images` targets
-only local tags matching `orcan:*`; an image still used by another container is
-reported and kept.
+| Goal | Command | What it keeps |
+| --- | --- | --- |
+| Remove Orcan and stop its running environment | `orcan uninstall` | Projects, settings, logins, caches and downloaded images |
+| Remove only the Orcan command and its installer files | `orcan uninstall --cli-only` | Running environment, projects, settings, logins, caches and images |
+| Also remove settings, logins and caches | `orcan uninstall --purge-data` | The managed projects folder and project folders listed in your settings |
+| Also remove local Orcan images | `orcan uninstall --purge-images` | Projects, settings, logins and caches. Images in use by another container are kept. |
+
+Both purge options can be used together. Run `orcan uninstall --help` for the
+available options. If you are working from a development checkout, Orcan keeps
+that checkout on disk.
 
 !!! warning
 
-    The protection boundary comes from the current `orcan.config.json` and its resolved
-    managed project paths. Do not keep unregistered repositories elsewhere under
-    `ORCAN_DATA`. A malformed config or unsafe/symlink data root stops purge
-    instead of guessing.
+    Before using `--purge-data`, check any files stored under Orcan's data
+    folder. Orcan protects the managed projects folder and paths it can read
+    from your saved configuration. Move other files you want to keep out of
+    the data folder first. Orcan stops the purge if it detects an unsafe target
+    or invalid JSON.
 
 ## Upgrade / downgrade Orcan
 
