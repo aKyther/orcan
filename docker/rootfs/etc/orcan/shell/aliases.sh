@@ -56,6 +56,12 @@ alias dps='docker ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"'
 # ------------------------------------------------------------------------------
 # Container is the sandbox; these are for interactive ttyd/tmux use.
 
+# Only interactive shell commands enter the tab-role adapter.
+if [[ $- == *i* && -x /usr/local/bin/orcan-role-launch ]]; then
+    alias claude='/usr/local/bin/orcan-role-launch claude'
+    alias codex='/usr/local/bin/orcan-role-launch codex'
+fi
+
 alias cc='claude'
 # Skip permission prompts (Claude Code bypassPermissions).
 alias ccy='claude --dangerously-skip-permissions'

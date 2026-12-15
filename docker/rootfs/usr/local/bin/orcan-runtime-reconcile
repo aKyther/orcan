@@ -22,6 +22,7 @@ import sys
 sys.path.insert(0, "/usr/local/lib")
 from orcan.project_runtime import clean_removed_workspaces
 from orcan.reconcile import DEFAULT_DEFAULTS_ROOT, apply_workspaces
+from orcan.tab_roles import refresh_window_roles
 from orcan.workspaces import DEFAULT_CONFIG, load_config
 
 
@@ -72,6 +73,11 @@ def main() -> int:
         if result.returncode:
             print("Workspace files prepared, but tmux session reconcile failed", file=sys.stderr)
             return result.returncode if result.returncode > 0 else 1
+
+        try:
+            refresh_window_roles(config_path=args.config or None)
+        except (OSError, TypeError, ValueError, subprocess.SubprocessError):
+            print("Orcan could not refresh tmux role labels", file=sys.stderr)
 
         try:
             removed = clean_removed_workspaces(cfg)

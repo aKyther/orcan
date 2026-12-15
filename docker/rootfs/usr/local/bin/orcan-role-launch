@@ -1,0 +1,12 @@
+#!/usr/bin/env python3
+"""Start a local interactive agent with the current Orcan tab role."""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+
+from orcan.role_launch import main
+
+if len(sys.argv) < 2 or sys.argv[1] not in ("claude", "codex"):
+    raise SystemExit("usage: orcan-role-launch {claude|codex} [ARG ...]")
+main(sys.argv[1], sys.argv[2:])

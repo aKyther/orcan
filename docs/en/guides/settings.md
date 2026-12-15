@@ -190,6 +190,49 @@ indentation, and the result also appears in the review terminal.
 TODO: Verify a live Claude Code round, including model selection and budget
 behavior, once Claude credentials are available in a test instance.
 
+### Roles for tmux tabs
+
+Rename an Orcan tmux window with **Prefix**, then **,**. Use a built-in role
+name, `coder` or `reviewer`, optionally followed by a numeric suffix such as
+`reviewer-2`.
+The built-in profiles include guidance for Python, Scala, and Java and follow
+the repository's choice of libraries and toolchain. The window status shows
+the role.
+An exact profile name wins before Orcan tries removing one numeric suffix.
+A name assigned by tmux automatic rename does not assign a role.
+Rename the window to `scratch` to clear the label and the assignment for
+future sessions.
+
+Run `claude` or `codex` from the interactive Bash or Zsh shell in that
+window to start a new local session with the role. The shell reports the
+loaded role. Agents already running keep their original instructions.
+Orcan appends instructions for Claude and combines the role with the
+effective developer instructions for Codex. Both clients continue to load
+their normal repository instructions. Claude reads the role from an
+anonymous file. Codex receives the merged instructions as a configuration
+argument, so role files should not contain secrets.
+
+To override or add a profile, put a UTF-8 Markdown file in
+`roles/<id>.md` under the active host `ORCAN_HOME`, then run `orcan sync`.
+Use ASCII identifiers of at most 64 characters, starting with a lowercase
+letter and containing only lowercase letters, digits and hyphens. Each
+profile can contain up to 16 KiB. The name `scratch` is reserved for clearing
+a role. Profiles must be regular files and the
+roles directory must be a real directory. Invalid profiles are reported
+without printing their contents. Instance configuration controls which
+custom profiles are available to each container.
+
+The adapter applies to recognized fresh interactive launches. Resuming,
+noninteractive commands, explicit Codex configuration profiles or remote
+modes, and switches the adapter does not recognize run through the client
+unchanged. After an Orcan restart, `codex resume` and Claude
+`--resume` or `--continue` use the client's normal saved-session behavior.
+A newly named tab takes effect when you start a fresh session. An explicit
+Claude append-prompt file also takes precedence.
+Use `command claude` or `command codex` to bypass the shell adapter.
+Roles are available in the Orcan image with the updated shell and tmux
+configuration.
+
 ### Project memory from reviews
 
 A controlled review can propose up to three durable notes. After the cycle

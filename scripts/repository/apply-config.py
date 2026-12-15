@@ -24,6 +24,7 @@ from host_config import resolve_settings as _resolved_runtime_settings
 from orcan.identity import validate_identity
 from orcan.review_settings import resolve_review
 from orcan.storage_config import resolve as resolve_storage
+from orcan.tab_roles import custom_profiles
 from path_guards import (
     DEFAULT_DEVELOPER_WORKSPACES,
     PathGuardError,
@@ -625,6 +626,16 @@ def main() -> None:
         print("No CONFIG file; synthesized single-repo workspace from PROJECT_DIR")
 
     host = host_environment(load_config(config_path) if config_path else {}, root, built["runtime"])
+
+    try:
+        profiles = custom_profiles(root / "roles")
+    except (OSError, ValueError) as error:
+        die(f"role profiles: {error}")
+    if profiles:
+        built["runtime"]["tab_roles"] = profiles
+        for identifier, profile in profiles.items():
+            if profile is None:
+                print(f"Warning: invalid Orcan role profile {identifier!r}", file=sys.stderr)
 
     runtime_dir.mkdir(parents=True, exist_ok=True)
     identity_path = runtime_dir / "frozen-identity.json"

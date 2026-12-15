@@ -171,6 +171,10 @@ require_file "tests/host/test_workspace_history.py"
 require_file "docker/rootfs/etc/profile.d/orcan-devtools.sh"
 require_file "docker/rootfs/usr/local/bin/cursor-ttyd"
 require_file "docker/rootfs/usr/local/bin/agent-launcher"
+require_file "docker/rootfs/usr/local/bin/orcan-role-launch"
+require_file "docker/rootfs/usr/local/bin/orcan-tmux-role"
+require_file "docker/rootfs/opt/orcan/roles/reviewer.md"
+require_file "docker/rootfs/opt/orcan/roles/coder.md"
 require_file "docker/rootfs/usr/local/bin/cursor-tmux-workspace-attach"
 require_file "docker/rootfs/usr/local/bin/cursor-tmux-bootstrap-workspaces"
 require_file "docker/rootfs/usr/local/bin/orcan-tmux-reconcile-sessions"
@@ -323,6 +327,10 @@ for script in \
     docker/rootfs/usr/local/bin/orcan-prompt-clean \
     docker/rootfs/usr/local/bin/orcan-runtime-reconcile \
     docker/rootfs/usr/local/bin/orcan-runtime-status \
+    docker/rootfs/usr/local/bin/orcan-role-launch \
+    docker/rootfs/usr/local/bin/orcan-tmux-role \
+    docker/rootfs/usr/local/lib/orcan/tab_roles.py \
+    docker/rootfs/usr/local/lib/orcan/role_launch.py \
     docker/rootfs/usr/local/bin/orcan-inbox \
     docker/rootfs/usr/local/lib/orcan/workspaces.py \
     docker/rootfs/usr/local/lib/orcan/reconcile.py \

@@ -10,7 +10,7 @@ Orcan lets you open one or more project folders in a separate working
 environment on your computer. It uses Docker to run the tools your AI
 coding assistant needs.
 
-<span class="orcan-version">Version **5.0.97**</span>
+<span class="orcan-version">Version **5.0.98**</span>
 
 ## Start here
 
