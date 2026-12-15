@@ -202,7 +202,7 @@ SHORTCUTS: list[Shortcut] = [
         "tmux",
         "windows",
         ("terminal",),
-        ("bind -n M-1 select-window -t 1",),
+        tuple(f"bind -n M-{index} select-window -t {index}" for index in range(1, 10)),
     ),
     Shortcut(
         "prefix 0..9",
@@ -210,7 +210,10 @@ SHORTCUTS: list[Shortcut] = [
         "tmux",
         "windows",
         ("terminal",),
-        ("bind 0 select-window -t :$", "bind 1 select-window -t 1"),
+        (
+            "bind 0 select-window -t :$",
+            *(f"bind {index} select-window -t {index}" for index in range(1, 10)),
+        ),
     ),
     Shortcut(
         "prefix W",

@@ -23,7 +23,7 @@ def test_manifest_entries_have_unique_keys_and_known_contexts():
 
 def test_documented_tmux_tokens_appear_in_active_bindings():
     bindings = [
-        line
+        line.strip()
         for line in KEYBINDINGS.read_text().splitlines()
         if line.strip() and not line.lstrip().startswith("#")
     ]
@@ -32,7 +32,12 @@ def test_documented_tmux_tokens_appear_in_active_bindings():
     for entry in entries:
         assert entry.tmux_tokens, entry
         for token in entry.tmux_tokens:
-            assert any(token in line for line in bindings), (entry.keys, token)
+            assert any(
+                line == token or line.startswith(token + " ") for line in bindings
+            ), (
+                entry.keys,
+                token,
+            )
 
 
 def test_cli_explains_embedded_and_browser_shortcut_limits():

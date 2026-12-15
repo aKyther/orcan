@@ -7,11 +7,20 @@ tags:
 
 # Terminal UI
 
-Orcan’s cockpit uses a quiet **Warm Graphite / Amber** palette. A
-single amber accent marks interaction; colour is otherwise reserved for
-state. Tmux chrome follows the same hierarchy while programs inside panes
-retain their terminal-native palette. This page is the map for humans and
-agents changing that stack.
+Press **F1** in Cockpit to open keyboard help. See
+[Daily use](daily-use.md) to switch projects, leave a session or return later.
+For personal terminal settings, see [User dotfiles](dotfiles.md).
+
+## Copy and paste
+
+In Cockpit, drag over text, then press **Ctrl+C** to copy it. With no selection,
+**Ctrl+C** interrupts the command in the active terminal. Use your terminal's
+paste shortcut for clipboard text, or **Ctrl+Space**, then **]**, to paste from
+the tmux buffer.
+
+When a paste exceeds 1 MiB minus 12 bytes, Cockpit saves the text in a private
+temporary file and sends its path to the active program. Staged files expire
+after 24 hours.
 
 ## Stack
 
@@ -23,11 +32,11 @@ ttyd (xterm.js theme) → tmux 3.6a → zsh
   └── lazygit / delta (git UI)
 ```
 
-Constraints (do not break these):
+The terminal uses fonts that ship with the host or browser.
 
 - **ttyd-safe** — Menlo / Monaco / Courier; **no Nerd Font** requirement
 - Plain Unicode icons in tmux status (not Powerline glyphs)
-- Image defaults under `docker/rootfs/`; personal overlays in `$ORCAN_DATA/dotfiles`
+- Image defaults under `docker/rootfs/`; personal changes use the configured [dotfiles folder](dotfiles.md)
 
 Cockpit's embedded PTY renders a blinking reverse-video block cursor while it
 has keyboard focus. It follows the cursor from zsh, Codex, Claude Code and
@@ -239,22 +248,10 @@ recombines them (`pty_keys.esc_follow_up_bytes` + coalesce window in
 **Mouse:** tmux sends `?1006l` then `?1006h` on attach — parser must take the
 **last** state (not substring `in data`). Forward mouse only after tmux enables `?1000h`.
 
-**Copy:** drag normally to select individual lines in the cockpit; Shift is not
-required. Rendered rows expose text positions to Textual, so a drag selects text
-rather than the whole terminal container. Selection uses contrasting text when the
-theme leaves its foreground transparent, and overrides reverse-video or hidden
-text inside the highlight. Clearing it restores the original terminal styling.
-Selection is Textual (not xterm). `Ctrl+C` with selection → clipboard;
-without selection → SIGINT. Paste is queued to the non-blocking PTY, so a
-confirmed large paste is delivered in full rather than being cut at the PTY
-buffer boundary.
-
-Pastes up to **1 MiB minus 12 bytes** reach the active application unchanged,
-with bracketed-paste delimiters when it requests them. This lets an agent show
-its own collapsed multiline-paste preview, just as with a direct tmux attach.
-Larger pastes are staged instead of being injected into the active agent. Orcan writes a private `0600` file under `/tmp/orcan-paste-*.md`
-and types a short instruction with its path. The agent can read the complete
-request without losing its terminal context. Staged files expire after 24 hours.
+Rendered rows expose text positions to Textual for selection. The highlight
+uses a readable foreground and restores the original styling when cleared.
+Confirmed paste is queued to the PTY and uses bracketed paste when the active
+application requests it.
 
 **Scrollback:** pyte holds the **current** screen; tmux scrolls history (copy-mode)
 and redraws the pane — the wheel must reach tmux as SGR.
@@ -352,62 +349,19 @@ a CLI process.
 
 The **Ctrl+P** command palette uses the same quiet sheet surface; type to
 filter, use arrow keys and **Enter** to apply, or click outside it to dismiss.
-| **Click current workspace** | Open/close the workspace browser without losing the active workspace identity |
-| **F5** | Peek the current workspace session brief |
-| **Ctrl+P** | Command palette (outside the terminal focus) |
-| **i** | Expand/collapse workspace details (list focused) |
-| **prefix ?** | Standalone tmux shortcuts popup (works without cockpit) |
-| **`lg`** (in shell) | lazygit — not a cockpit F-key |
-
-Daily enter flow: [Workflows — local terminal](workflows.md#local-terminal).
-
-Verify after UX edits: `make dev-restart`, then `make dev-smoke` (and `make dev-visual` when chrome/layout screenshots matter); try `Alt+1` / resize the browser; or `./scripts/dev/terminal-ui-preview` for chrome-only.
+Press **F5** for the session brief. Use the shell command `lg` to open lazygit.
 
 ## Preview without disturbing daily Orcan
 
-From a git checkout (not the public CLI):
-
-| Need | Command | Notes |
-| --- | --- | --- |
-| tmux status / keys / layout only | `./scripts/dev/terminal-ui-preview` | Isolated tmux socket; **C-Space r** reloads checkout files |
-| Full browser UX (ttyd + cockpit + image) | `make dev-start` | Own image `orcan:dev-ux`, port/home under `.orcan-dev-ux/` |
-| After UX edits | `make dev-restart` | Refresh cockpit from checkout; recreate; wait until healthy |
-| Automated checks | `make dev-smoke` / `dev-a11y` / `dev-visual` | Textual+PTY; Playwright a11y + screenshots (preview must be up) |
-| Pre-merge list | `make dev-checklist` | Prints automated targets + manual browser flow |
-| Verify isolation | `make dev-doctor` | Docker identity, health, HTTP |
-
-Details, flags, and isolation rules: [Testing — maintainer previews](../development/testing.md).
-
-## Extending the look (checklist for agents)
-
-1. Pick the layer table row; edit the **repo** path.
-2. Keep the palette hex values aligned (or update this doc + all layers together).
-3. Do **not** add TPM / Catppuccin-tmux / Oh My Zsh / Powerlevel10k unless product decision says so.
-4. Iterate with `./scripts/dev/terminal-ui-preview` (tmux) or `make dev-restart` (full UX); verify with `make dev-smoke` / `make dev-visual` as needed.
-5. Update English docs and `CHANGELOG.md` `[Unreleased]`.
-6. `make validate` and `make docs-check`.
-7. For Dockerfile / rootfs that ships in the image: `orcan build && orcan down && orcan up`.
-
-Cursor rule (auto when touching these paths): `.cursor/rules/terminal-ui.mdc`.
-
-## Related
-
-- [User dotfiles](dotfiles.md) — personal overrides without rebuilding
-- [Testing](../development/testing.md) — `make dev-*` / `scripts/dev/`
-- [Docker reference](../reference/docker.md) — image contents including tmux 3.6a
-- [Environment variables](../reference/environment.md) — `TTYD_THEME`, fonts
-- [AI project context](../ai/project-context.md) — agent ritual
+Use the [isolated maintainer preview](../development/testing.md#maintainer-previews-scriptsdev)
+for terminal changes. It provides a private tmux preview for status and keys,
+and browser smoke and accessibility checks for Cockpit and ttyd. The git rule
+`.cursor/rules/terminal-ui.mdc` covers the source paths and project conventions.
 
 ## Background jobs
 
-The utility rail's **Jobs** button and command palette's **Background jobs** open
-an on-demand executor overview. It shows queue readiness, the global job cap and
-recent instance jobs with repository, SHA, profile, lane and step. Press `r` to
-refresh and Escape to return to tmux. No task is acknowledged by displaying it.
-Use `orcan-executor result JOB` for results and `cancel JOB` for obsolete queued
-work. The browser dashboard adds historical charts and measured byte comparisons;
-see [Background executor](background-executor.md).
-
+Open **Jobs** in Cockpit. See [Background executor](background-executor.md#jobs-in-the-cockpit-and-dashboard-measurements)
+for available details and the browser dashboard.
 
 ## Responsiveness under load
 
