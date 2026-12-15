@@ -17,7 +17,9 @@ pytestmark = pytest.mark.integration
         ("fresh", "up", "Ready for setup", "orcan init"),
         ("fresh", "down", "Blocked", "Start Docker or restore daemon access"),
         ("init", "up", "Ready for setup", "orcan sync"),
-        ("corrupt", "up", "Repair needed", "orcan sync"),
+        ("truncated", "up", "Repair needed", "orcan sync"),
+        ("null", "up", "Repair needed", "orcan sync"),
+        ("bad-workspaces", "up", "Repair needed", "orcan sync"),
         ("sync", "up", "Ready for setup", "orcan setup"),
         ("build", "up", "Ready for setup", "orcan up"),
         ("running", "up", "Ready to enter", "orcan enter"),
@@ -26,15 +28,17 @@ pytestmark = pytest.mark.integration
 def test_doctor_readiness(tmp_path, stage, daemon, verdict, next_step):
     home = tmp_path / "config"
     data = tmp_path / "data"
-    config = home / ("alternate config.json" if stage == "corrupt" else "orcan.config.json")
+    invalid_runtime = {"truncated": "{", "null": "null", "bad-workspaces": '{"workspaces":{}}'}
+    repair = stage in invalid_runtime
+    config = home / ("alternate config.json" if repair else "orcan.config.json")
     if stage != "fresh":
         home.mkdir()
         config.write_text('{"workspaces":[]}')
-    if stage in {"sync", "build", "running", "corrupt"}:
+    if repair or stage in {"sync", "build", "running"}:
         mounts = home / "mounts"
         mounts.mkdir()
         runtime = mounts / "runtime-config.json"
-        runtime.write_text("{" if stage == "corrupt" else '{"workspaces":[]}')
+        runtime.write_text(invalid_runtime.get(stage, '{"workspaces":[]}'))
         (mounts / "compose-projects.generated.yml").write_text("services: {}\n")
     fixture = tmp_path / "docker-fixture.sh"
     fixture.write_text(
@@ -67,7 +71,7 @@ def test_doctor_readiness(tmp_path, stage, daemon, verdict, next_step):
         env=base_env | {
             "ORCAN_HOME": str(home),
             "ORCAN_DATA": str(data),
-            "CONFIG": str(config) if stage == "corrupt" else "",
+            "CONFIG": str(config) if repair else "",
         },
         text=True,
         capture_output=True,
@@ -84,7 +88,7 @@ def test_doctor_readiness(tmp_path, stage, daemon, verdict, next_step):
     assert "Workspace mapping" in result.stdout
     if stage == "fresh":
         assert "TODO config file" in result.stdout
-    if stage == "corrupt":
+    if repair:
         replay = subprocess.run(
             ["bash", "-c", suggested],
             cwd="/tmp",

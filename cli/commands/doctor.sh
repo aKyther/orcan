@@ -43,15 +43,19 @@ orcan_cmd_doctor() {
         init_next="Restore the selected configuration or run: env -u CONFIG -u ORCAN_CONFIG_FILE ${launch_command} init"
     fi
     if orcan_have python3; then
-        orcan_load_config || config_status=$?
-        if (( config_status != 0 )) && exports="$(
+        if exports="$(
             orcan_host_python "${ORCAN_SCRIPTS}/runtime-settings.py" --setup-report \
                 --home "${ORCAN_HOME}" --config "${config}" 2>/dev/null
         )"; then
-            eval "${exports}"
-            if [[ "${ORCAN_SETUP_RUNTIME_VALID}" != 1 ]]; then
+            # Read the report in a subshell so launch selectors and runtime
+            # exports from the normal loader stay intact.
+            if ( eval "${exports}"; [[ "${ORCAN_SETUP_RUNTIME_VALID}" != 1 ]] ); then
                 runtime_invalid=1
             fi
+        fi
+        orcan_load_config || config_status=$?
+        if (( config_status != 0 && runtime_invalid )); then
+            eval "${exports}"
         fi
     fi
     printf 'Paths\n'
