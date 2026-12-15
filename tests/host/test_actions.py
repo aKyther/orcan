@@ -57,19 +57,21 @@ def test_real_classifier_beats_exact_matching_on_separate_examples(
 
 
 def test_approved_correction_improves_previously_uncertain_phrase(project, recognizer):
+    phrase = "odpal tsty"
+    assert recognizer.predict(phrase)["action_id"] is None
     catalog = actions.load_actions(project)
     selected = next(a for a in catalog if a.id == "tests.host")
     original_script = selected.script.read_bytes()
-    actions.remember(project, "odpal tsty", selected)
+    actions.remember(project, phrase, selected)
     updated = actions.load_actions(project)
     learned = actions.Recognizer(updated)
-    assert learned.predict("odpal tsty")["action_id"] == "tests.host"
+    assert learned.predict(phrase)["action_id"] == "tests.host"
     definition = json.loads((selected.script.parent / "action.json").read_text())
-    assert definition["examples"][-1] == "odpal tsty"
+    assert definition["examples"][-1] == phrase
     assert selected.script.read_bytes() == original_script
     assert not actions.feedback_path(project).exists()
     report = actions.evaluate(
-        updated, [{"text": "odpal tsty", "expected": "tests.host"}], lambda _: learned
+        updated, [{"text": phrase, "expected": "tests.host"}], lambda _: learned
     )
     assert report["training_overlap"] == 1
 
