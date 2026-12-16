@@ -170,16 +170,24 @@ def client_error_hint(diagnostic):
 def target_pane(window):
     if not os.environ.get("TMUX"):
         raise ValueError("Tab delivery requires running inside the destination tmux session")
-    command = ["tmux", "list-panes", "-s", "-F", "#{window_name}\t#{pane_id}"]
+    command = ["tmux", "list-panes", "-s", "-F", "#{window_index}\t#{window_name}\t#{pane_id}"]
     if current := os.environ.get("TMUX_PANE"):
         command.extend(["-t", current])
     options = subprocess.check_output(command, text=True)
-    matches = [
-        pane for name, sep, pane in (line.rpartition("\t") for line in options.splitlines())
-        if sep and name == window
-    ]
+    panes = []
+    for line in options.splitlines():
+        index, _, destination = line.partition("\t")
+        name, separator, pane = destination.rpartition("\t")
+        if separator:
+            panes.append((index, name, pane))
+    matches = [pane for _, name, pane in panes if name == window]
     if len(matches) != 1:
-        raise ValueError(f"Expected exactly one pane in tmux window {window!r}; found {len(matches)}")
+        message = f"Expected exactly one pane in tmux window {window!r}; found {len(matches)}"
+        if not matches and (legacy_name := re.fullmatch(r"tab-([0-9]+)", window)):
+            names = {name for index, name, _ in panes if index == legacy_name[1]}
+            if len(names) == 1:
+                message += f". Window #{legacy_name[1]} is currently named {names.pop()!r}; use its exact name"
+        raise ValueError(message)
     pane = matches[0]
     if pane == os.environ.get("TMUX_PANE"):
         raise ValueError("Choose a destination other than the current pane")

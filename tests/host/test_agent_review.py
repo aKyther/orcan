@@ -378,6 +378,11 @@ def test_tmux_submits_reply_with_enter(tmp_path, invoke, executable_bin):
             time.sleep(0.02)
         assert ready.exists()
         env = {"TMUX": f"{socket},0,0", "TMUX_PANE": pane}
+        missing_name = call("start", "--base", "review-base", "--reply-to", "tab-1", **env)
+        assert missing_name.returncode == 1
+        assert "Window #1 is currently named 'coder'; use its exact name" in missing_name.stderr
+        assert not calls.exists(), "A missing exact name must be rejected before the client launches"
+        assert not output.exists()
         subprocess.run([*endpoint, "new-window", "-t", "review:2", "-n", "shell-only", "bash"], check=True)
         refusal = call("message", "--to", "shell-only", "--text", "echo unsafe", **env)
         assert refusal.returncode == 1

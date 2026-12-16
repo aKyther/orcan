@@ -207,8 +207,11 @@ a round limit and stop when it approves or the patch stays unchanged.
 
 To deliver the result of a controlled `start`, `next` or `answer` call to a
 ready tab as well, add `--reply-to coder-1`. Orcan checks the recipient before
-starting the review and again before delivery. If delivery fails, check the
-recipient tab. If the result was submitted, delivery is complete. If the
+starting the review and again before delivery. Use the current tab name.
+For example, if tab number 1 is named `coder`, use `coder`. A missing
+numbered name such as `tab-1` gets a hint with the current name when that
+number exists. If delivery fails, check the recipient tab. If the result
+was submitted, delivery is complete. If the
 text is still in the input field, submit that draft once the tab is ready.
 If neither is present, send the saved result with `message`.
 

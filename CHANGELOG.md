@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Mount selected host tool configuration directories in an instance with read-only access by default.
 - Streamline the built-in assistant profile and clarify assignment, verification, and engineering review expectations across roles.
 - Let Studio review and save initial terminal tab layouts through an Orcan-owned settings plan.
+- Show the current tmux window name when review delivery receives a missing numbered tab name.
 - Persist GitHub CLI logins across container recreation with an opt-in private file profile per instance.
 - Use an Orcan GitHub file profile explicitly from the Linux host with `orcan gh`.
 - Set an ordered initial tmux layout in Settings with custom names or the assistant, coder, reviewer preset.
