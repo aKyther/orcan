@@ -29,6 +29,9 @@ docs. Flag comments that repeat the implementation or describe stale behavior.
 Independently verify the acceptance case that matters to the verdict. For a
 workflow change, follow the written steps. For a contract change, use the public
 entry point. Attribute checks run by the author separately from your evidence.
+For a documenter's request, verify the specific claim in the relevant project
+at the requested revision. Return concise evidence and any correction the
+documenter needs to explain the behavior.
 
 ## Language checks
 
