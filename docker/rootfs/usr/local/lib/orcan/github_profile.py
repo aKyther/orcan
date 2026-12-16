@@ -144,15 +144,39 @@ def foreground_group(group: int):
             with suppress(ProcessLookupError):
                 os.killpg(group, signal.SIGCONT)
     try:
-        yield
+        yield terminal
     finally:
         if terminal is not None:
-            mask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTTOU})
-            try:
-                with suppress(OSError):
-                    os.tcsetpgrp(terminal, parent)
-            finally:
-                signal.pthread_sigmask(signal.SIG_SETMASK, mask)
+            restore_foreground(terminal, group, parent)
+
+
+def set_foreground(terminal: int, group: int) -> None:
+    # Restoring the terminal from a background wrapper would otherwise stop
+    # the wrapper with SIGTTOU before it can return control to the shell.
+    mask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTTOU})
+    try:
+        with suppress(OSError):
+            os.tcsetpgrp(terminal, group)
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, mask)
+
+
+def restore_foreground(terminal: int, child: int, parent: int) -> None:
+    with suppress(OSError):
+        if os.tcgetpgrp(terminal) == child:
+            set_foreground(terminal, parent)
+
+
+def suspend_with_child(terminal: int, child: int) -> None:
+    parent = os.getpgrp()
+    restore_foreground(terminal, child, parent)
+    os.kill(os.getpid(), signal.SIGSTOP)
+    # fg transfers the tty to the wrapper. bg leaves it with the shell.
+    with suppress(OSError):
+        if os.tcgetpgrp(terminal) == parent:
+            set_foreground(terminal, child)
+    with suppress(ProcessLookupError):
+        os.killpg(child, signal.SIGCONT)
 
 
 def stop_group(process: subprocess.Popen, signum: int) -> None:
@@ -202,12 +226,20 @@ def launch(executable: str, arguments: list[str], path: Path) -> int:
                     env=environment,
                     **group_options,
                 ) as process,
-                foreground_group(process.pid),
+                foreground_group(process.pid) as terminal,
             ):
                 while not interrupted:
                     try:
                         status = process.wait(timeout=0.25)
                     except subprocess.TimeoutExpired:
+                        if (
+                            terminal is not None
+                            and not interrupted
+                            and os.waitid(
+                                os.P_PID, process.pid, os.WSTOPPED | os.WNOHANG
+                            )
+                        ):
+                            suspend_with_child(terminal, process.pid)
                         continue
                     if status < 0:
                         stop_group(process, -status)

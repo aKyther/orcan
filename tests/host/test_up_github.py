@@ -240,9 +240,48 @@ def test_file_profile_blocks_unsafe_start_before_compose(shell, tmp_path, blocke
         assert fixture.stat().st_mode & 0o777 == 0o644
 
 
+def check_host_job_control(command, env):
+    import os
+    import pty
+    import select
+    import signal
+    from contextlib import suppress
+
+    shell, terminal = pty.fork()
+    if shell == 0:
+        os.execvpe("bash", ["bash", "--noprofile", "--norc", "-i"], env | {"PS1": "fixture-shell> "})
+
+    def wait_for(marker):
+        response = b""
+        while marker not in response:
+            assert select.select([terminal], [], [], 5)[0], response
+            chunk = os.read(terminal, 4096)
+            assert chunk, response
+            response += chunk
+            assert len(response) < 32768
+        return response
+
+    try:
+        wait_for(b"fixture-shell> ")
+        os.write(terminal, (shlex.join(command) + "\n").encode())
+        wait_for(b"fixture prompt: ")
+        os.write(terminal, b"\x1a")
+        assert b"Stopped" in wait_for(b"fixture-shell> ")
+        os.write(terminal, b"fg\n")
+        wait_for(b"gh tty")
+        os.write(terminal, b"typed answer\n")
+        wait_for(b"fixture-shell> ")
+        os.write(terminal, b'printf "fixture exit %s\\n" "$?"\n')
+        wait_for(b"fixture exit 37")
+    finally:
+        os.close(terminal)
+        with suppress(ProcessLookupError):
+            os.kill(shell, signal.SIGKILL)
+        os.waitpid(shell, 0)
+
+
 def test_host_profile_uses_selected_config_and_cleans_up_on_sigterm():
     import os
-    import shutil
     import signal
     import tempfile
     import time
@@ -337,14 +376,8 @@ raise SystemExit(37)
         assert not Path(result["git"]).exists()
         receipt.unlink()
 
-        if script := shutil.which("script"):
-            interactive = subprocess.run(
-                [script, "-qefc", shlex.join(command("chosen", "tty")), "/dev/null"],
-                env=allowed, input=b"typed answer\n", capture_output=True, timeout=10,
-            )
-            assert interactive.returncode == 37, interactive.stdout + interactive.stderr
-            assert b"fixture prompt:" in interactive.stdout
-            receipt.unlink()
+        check_host_job_control(command("chosen", "tty"), allowed)
+        receipt.unlink()
 
         with subprocess.Popen(command("chosen", "wait"), env=allowed) as parent:
             try:
