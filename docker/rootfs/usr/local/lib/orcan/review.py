@@ -120,7 +120,11 @@ def review_prompt(state, head, notes, patch, question_limit):
     ).encode() + patch
 
 
-def run_client(state, prompt, executable, *, lock_fd=None, on_launch=None):
+def run_client(state, prompt, executable, *, lock_fd=None, on_launch=None, on_usage=None):
+    structured = False
+    if on_usage is not None:
+        from orcan import review_usage
+        structured = review_usage.supported(state["client"], executable)
     with tempfile.TemporaryDirectory(prefix="orcan-review-") as directory, tempfile.TemporaryFile() as diagnostics:
         final_message = Path(directory) / "verdict.txt"
         if state["client"] == "claude":
@@ -138,6 +142,11 @@ def run_client(state, prompt, executable, *, lock_fd=None, on_launch=None):
                 "-c", 'web_search="disabled"', "-c", 'approval_policy="never"',
                 "--model", state["model"], "--output-last-message", str(final_message), "-",
             ]
+        if structured:
+            if state["client"] == "claude":
+                command.extend(["--output-format", "json"])
+            else:
+                command.insert(-1, "--json")
         # Vendor output can include the submitted diff. Surface a fixed diagnostic instead.
         with subprocess.Popen(
             command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=diagnostics,
@@ -155,6 +164,12 @@ def run_client(state, prompt, executable, *, lock_fd=None, on_launch=None):
             diagnostics.seek(max(0, diagnostics.tell() - 8192))
             hint = client_error_hint(diagnostics.read().lower())
             raise ValueError(f"{state['client']} review exited with status {process.returncode}{hint}")
+        if structured:
+            verdict, usage = review_usage.read_usage(state["client"], output)
+            if usage:
+                on_usage(usage)
+            if verdict is not None:
+                output = verdict
         if state["client"] == "codex":
             output = final_message.read_bytes()
     return clean_text(output.decode(errors="replace")).strip()
@@ -205,7 +220,7 @@ def target_pane(window):
 
 
 def send_text(window, pane, message):
-    send_bracketed(["tmux"], pane, message, lambda command: send_to_agent(window, pane, command))
+    return send_bracketed(["tmux"], pane, message, lambda command: send_to_agent(window, pane, command))
 
 
 def send_bracketed(tmux, pane, message, send):
@@ -214,13 +229,15 @@ def send_bracketed(tmux, pane, message, send):
     if not text.strip():
         raise ValueError("Message is empty")
     buffer = f"orcan-review-{uuid.uuid4().hex}"
-    subprocess.run([*tmux, "load-buffer", "-b", buffer, "-"], input=text, text=True, check=True)
+    payload = text.encode("utf-8")
+    subprocess.run([*tmux, "load-buffer", "-b", buffer, "-"], input=payload, check=True)
     try:
         send(f"paste-buffer -p -r -d -b {buffer} -t {pane}")
     except (ValueError, subprocess.CalledProcessError):
         subprocess.run([*tmux, "delete-buffer", "-b", buffer], check=False)
         raise
     send(f"send-keys -t {pane} Enter")
+    return len(payload)
 
 
 def send_to_agent(window, pane, command):
@@ -346,9 +363,15 @@ def run_round(args, settings, root, path, lock_fd):
             state["diagnostics_patch_bytes"] = len(patch)
         review_id = state["diagnostics_id"]
         workspace = observed_workspace(name=os.environ.get("ORCAN_WORKSPACE_NAME"))
+        tab_id = None
+        if os.environ.get("TMUX"):
+            from orcan.review_routes import Server
+            with contextlib.suppress(ValueError, OSError, subprocess.SubprocessError):
+                server = Server()
+                tab_id = server.tab_id(server.sender)
         call_id = uuid.uuid4().hex
 
-        def diagnostics(kind, key, *, calls=None, captured=None, attempt=None):
+        def diagnostics(kind, key, *, calls=None, captured=None, attempt=None, payload_bytes=None, **usage):
             model = state["model"]
             emit_review_event(ReviewEvent(
                 event_id=f"{review_id}:{key}", captured=time.time() if captured is None else captured,
@@ -358,7 +381,8 @@ def run_round(args, settings, root, path, lock_fd):
                 patch_bytes=state["diagnostics_patch_bytes"],
                 model=model if ID.fullmatch(model) else None, calls=calls,
                 monotonic_seconds=state.get("diagnostics_monotonic") if kind == "review_started" else time.monotonic(),
-                attempt=attempt,
+                attempt=attempt, payload_bytes=payload_bytes, agent=state["client"],
+                tab_id=tab_id if kind in {"model_called", "model_usage"} else None, **usage,
             ))
 
     state["status"] = "running"
@@ -370,10 +394,12 @@ def run_round(args, settings, root, path, lock_fd):
         summary += f" · question replies {state['questions_used']}/{question_limit}"
     print(summary, flush=True)
     try:
+        prompt = review_prompt(state, head, notes, patch, question_limit)
         answer = run_client(
-            state, review_prompt(state, head, notes, patch, question_limit), executable,
+            state, prompt, executable,
             lock_fd=lock_fd,
-            on_launch=(lambda: diagnostics("model_called", call_id, calls=1)) if diagnostics else None,
+            on_launch=(lambda: diagnostics("model_called", call_id, calls=1, payload_bytes=len(prompt))) if diagnostics else None,
+            on_usage=(lambda usage: diagnostics("model_usage", f"{call_id}:usage", **usage)) if diagnostics else None,
         )
         answer, trailer = review_memory.split_trailer(answer)
         verdict, _, details = answer.partition("\n")
@@ -396,7 +422,9 @@ def run_round(args, settings, root, path, lock_fd):
         print(answer, flush=True)
         print("Continue with answer --text TEXT when the author replies", flush=True)
         if pane:
-            send_text(args.reply_to, pane, f"{summary} · awaiting clarification\n{answer}")
+            size = send_text(args.reply_to, pane, f"{summary} · awaiting clarification\n{answer}")
+            if diagnostics:
+                diagnostics("message_submitted", f"clarification:{call_id}", payload_bytes=size)
         return
     try:
         state["memory_proposals"] = review_memory.extract(trailer, root, head, base, patch)
@@ -426,13 +454,13 @@ def run_round(args, settings, root, path, lock_fd):
         if diagnostics:
             diagnostics("delivery_attempted", "attempt", attempt=1)
         try:
-            send_text(args.reply_to, pane, f"{summary} · {state['status']}\n{answer}")
+            size = send_text(args.reply_to, pane, f"{summary} · {state['status']}\n{answer}")
         except (ValueError, OSError, subprocess.SubprocessError):
             if diagnostics:
                 diagnostics("delivery_ambiguous", "unconfirmed", attempt=1)
             raise
         if diagnostics:
-            diagnostics("delivery_submitted", "submitted", attempt=1)
+            diagnostics("delivery_submitted", "submitted", attempt=1, payload_bytes=size)
 
 
 def resolve_revision(root, revision):
@@ -475,7 +503,16 @@ def main(*, runtime_config=None, state_dir=None):
     args = parser.parse_args()
     try:
         if args.action == "message":
-            send_text(args.to, target_pane(args.to), args.text)
+            size = send_text(args.to, target_pane(args.to), args.text)
+            if os.environ.get("ORCAN_DIAGNOSTICS_ENABLED") == "1":
+                from orcan.diagnostics import ReviewEvent, emit_review_event, observed_workspace
+
+                operation = uuid.uuid4().hex
+                emit_review_event(ReviewEvent(
+                    operation, time.time(), "message_submitted", operation, "message",
+                    workspace=observed_workspace(name=os.environ.get("ORCAN_WORKSPACE_NAME")),
+                    payload_bytes=size,
+                ))
             return
         if args.action in review_routes.ACTIONS:
             try:

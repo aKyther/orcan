@@ -279,14 +279,15 @@ def test_monotonic_timing_ignores_a_backward_wall_clock(tmp_path):
         assert diagnostics.compare_window(db, 0, 20)["median_first_result_seconds"] == 5
 
 
-def test_schema_one_migration_keeps_history(tmp_path):
+@pytest.mark.parametrize("old_version", [1, 2])
+def test_schema_migration_keeps_history(tmp_path, old_version):
     root = tmp_path / "instance"
     root.mkdir(mode=0o700)
     path = root / "observations.sqlite"
     sqlite = sqlite3.connect(path)
     try:
-        old_schema = diagnostics.SCHEMA.replace(
-            ", monotonic_seconds REAL, attempt INTEGER", ""
+        old_schema = (
+            diagnostics.SCHEMA.split("cost_usd REAL", 1)[0] + "cost_usd REAL\n);"
         )
         sqlite.executescript(old_schema + "PRAGMA user_version=1;")
         sqlite.execute("INSERT INTO runs (id, started) VALUES ('old', 1)")
@@ -295,7 +296,7 @@ def test_schema_one_migration_keeps_history(tmp_path):
         sqlite.close()
     path.chmod(0o600)
     with diagnostics.connect(root) as db:
-        assert diagnostics.recent(db)["schema"] == 2
+        assert diagnostics.recent(db)["schema"] == 3
         assert diagnostics.recent(db)["runs"][0]["id"] == "old"
 
 
@@ -343,3 +344,102 @@ def test_sample_gaps_follow_configured_interval():
     assert (
         gap.elapsed_seconds is None and gap.cpu_cores is None and gap.rx_bytes is None
     )
+
+
+def test_activity_counts_submissions_without_assuming_causality(tmp_path):
+    with diagnostics.connect(tmp_path / "activity") as db:
+        diagnostics.remember_run(db, diagnostics.Runtime("run", 1))
+
+        def record(key, time, kind, request, tab="a", **kwargs):
+            diagnostics.remember_event(
+                db,
+                "run",
+                diagnostics.ReviewEvent(
+                    key,
+                    time,
+                    kind,
+                    request,
+                    "tracked"
+                    if kind.startswith(("request_", "delivery_"))
+                    else "managed",
+                    workspace="docs",
+                    tab_id=tab,
+                    **kwargs,
+                ),
+            )
+
+        record("attempt-1", 10, "request_attempted", "r", attempt=1)
+        record("ambiguous", 11, "request_ambiguous", "r", attempt=1)
+        record("attempt-2", 12, "request_attempted", "r", attempt=2)
+        record(
+            "submitted",
+            13,
+            "request_submitted",
+            "r",
+            payload_bytes=len("ż".encode()),
+            attempt=2,
+        )
+        record("manual", 14, "delivery_confirmed", "r", attempt=1)
+        record("first-call", 100, "model_called", "r")
+        record(
+            "first-call:usage",
+            103,
+            "model_usage",
+            "r",
+            input_tokens=100,
+            output_tokens=5,
+            cached_input_tokens=80,
+        )
+        record("later-call", 1000, "model_called", "r")
+        record(
+            "later-call:usage",
+            1003,
+            "model_usage",
+            "r",
+            input_tokens=250,
+            output_tokens=10,
+            cached_input_tokens=200,
+        )
+        record("other-call", 1100, "model_called", "other", tab="b")
+        record(
+            "other-send", 1101, "message_submitted", "other", tab="b", payload_bytes=7
+        )
+        activity = diagnostics.activity_window(
+            db, 0, 1200, workspace="docs", tab_id="a"
+        )
+        assert activity["submitted_messages"] == 1
+        assert activity["payload_bytes"] == 2
+        assert activity["attempts"] == 2 and activity["observed_retries"] == 1
+        assert (
+            activity["managed_invocations"] == activity["invocations_with_usage"] == 2
+        )
+        assert (
+            activity["input_tokens"] == 350 and activity["cached_input_tokens"] == 280
+        )
+        assert activity["new_input_tokens"] == 70
+        assert [
+            p["input_tokens"]
+            for p in activity["points"]
+            if p["kind"] == "managed_invocation"
+        ] == [100, 250]
+        assert (
+            diagnostics.activity_window(db, 0, 1200, tab_id="b")["input_tokens"] is None
+        )
+        assert (
+            diagnostics.activity_window(db, 0, 1200, invocation="later-call")[
+                "input_tokens"
+            ]
+            == 250
+        )
+
+
+def test_usage_ignores_failed_or_multiple_terminal_events():
+    from orcan import review_usage
+
+    good = b'{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":2}}'
+    failed = b'{"type":"turn.failed","error":{}}'
+    assert review_usage.read_usage("codex", good + b"\n" + good) == (None, {})
+    assert review_usage.read_usage("codex", good + b"\n" + failed) == (None, {})
+    assert review_usage.read_usage("codex", good.replace(b"10", b"true")) == (None, {})
+    incomplete = b'{"type":"result","subtype":"success","is_error":false,"result":"APPROVE","usage":{"input_tokens":2,"output_tokens":1}}'
+    assert review_usage.read_usage("claude", incomplete) == (b"APPROVE", {})

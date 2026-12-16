@@ -11,7 +11,7 @@ import stat
 from dataclasses import dataclass
 from pathlib import Path
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 RETENTION_SECONDS = 14 * 86400
 MAX_SAMPLES = 43_200
 MAX_EVENTS = 25_000
@@ -20,6 +20,9 @@ EVENTS = {
     "review_started",
     "model_called",
     "request_submitted",
+    "request_confirmed",
+    "message_submitted",
+    "model_usage",
     "request_attempted",
     "request_pending",
     "request_ambiguous",
@@ -31,7 +34,7 @@ EVENTS = {
     "delivery_ambiguous",
     "review_failed",
 }
-MODES = {"tracked", "managed"}
+MODES = {"tracked", "managed", "message"}
 ID = re.compile(r"[a-zA-Z0-9._:-]{1,96}")
 SHA = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 SCHEMA = """
@@ -50,7 +53,8 @@ CREATE TABLE IF NOT EXISTS review_events (
     captured REAL NOT NULL, kind TEXT NOT NULL, request_id TEXT NOT NULL, group_id TEXT,
     workspace TEXT, mode TEXT NOT NULL, reviewer_count INTEGER, base_sha TEXT, revision TEXT,
     patch_bytes INTEGER, model TEXT, calls INTEGER, input_tokens INTEGER, output_tokens INTEGER,
-    cost_usd REAL, monotonic_seconds REAL, attempt INTEGER
+    cost_usd REAL, monotonic_seconds REAL, attempt INTEGER,
+    payload_bytes INTEGER, tab_id TEXT, agent TEXT, cached_input_tokens INTEGER, cache_write_tokens INTEGER
 );
 CREATE INDEX IF NOT EXISTS review_by_run ON review_events(run_id, captured);
 CREATE INDEX IF NOT EXISTS samples_by_time ON samples(captured);
@@ -108,6 +112,11 @@ class ReviewEvent:
     cost_usd: float | None = None
     monotonic_seconds: float | None = None
     attempt: int | None = None
+    payload_bytes: int | None = None
+    tab_id: str | None = None
+    agent: str | None = None
+    cached_input_tokens: int | None = None
+    cache_write_tokens: int | None = None
 
 
 def identifier(value, pattern=ID):
@@ -165,7 +174,7 @@ def connect(directory: Path, *, readonly=False):
             version = db.execute("PRAGMA user_version").fetchone()[0]
             if version == 0:
                 db.execute("PRAGMA journal_mode=WAL")
-            if version in (0, 1):
+            if version in (0, 1, 2):
                 with db:
                     db.execute("BEGIN IMMEDIATE")
                     version = db.execute("PRAGMA user_version").fetchone()[0]
@@ -180,7 +189,18 @@ def connect(directory: Path, *, readonly=False):
                         db.execute(
                             "ALTER TABLE review_events ADD COLUMN attempt INTEGER"
                         )
-                    if version in (0, 1):
+                    if version in (1, 2):
+                        for column, sql_type in (
+                            ("payload_bytes", "INTEGER"),
+                            ("tab_id", "TEXT"),
+                            ("agent", "TEXT"),
+                            ("cached_input_tokens", "INTEGER"),
+                            ("cache_write_tokens", "INTEGER"),
+                        ):
+                            db.execute(
+                                f"ALTER TABLE review_events ADD COLUMN {column} {sql_type}"
+                            )
+                    if version in (0, 1, 2):
                         db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
         with db:
             if readonly:
@@ -243,9 +263,14 @@ def remember_event(db, run_id: str, event: ReviewEvent):
         nonnegative(event.cost_usd),
         nonnegative(event.monotonic_seconds),
         nonnegative(event.attempt),
+        nonnegative(event.payload_bytes),
+        identifier(event.tab_id),
+        identifier(event.agent),
+        nonnegative(event.cached_input_tokens),
+        nonnegative(event.cache_write_tokens),
     )
     inserted = db.execute(
-        "INSERT INTO review_events VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+        "INSERT INTO review_events VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
         "ON CONFLICT(event_id) DO NOTHING",
         values,
     )
@@ -441,9 +466,13 @@ def compare_window(
         result_delays = [duration(row) for row in results]
         submission_delays = [duration(row) for row in submitted]
         calls = [row for row in events if row["calls"] is not None]
+        by_usage_id = {
+            row["event_id"]: row for row in events if row["kind"] == "model_usage"
+        }
         usage = [
             row
-            for row in calls
+            for call in calls
+            for row in [by_usage_id.get(call["event_id"] + ":usage", call)]
             if row["input_tokens"] is not None and row["output_tokens"] is not None
         ]
         expected = anchor["reviewer_count"] or 1
@@ -485,12 +514,14 @@ def compare_window(
                 and None not in submission_delays
                 else None,
                 "delivery_attempts": len(attempts),
-                "delivery_retries": len(attempts)
-                - len({row["request_id"] for row in attempts}),
+                "delivery_retries": sum(
+                    row["attempt"] is not None and row["attempt"] > 1
+                    for row in attempts
+                ),
                 "delivery_failures": failures,
                 "delivery_resolved": successes + failures,
                 "calls": sum(row["calls"] for row in calls) if calls else None,
-                "calls_with_tokens": sum(row["calls"] for row in usage),
+                "calls_with_tokens": len(usage),
                 "input_tokens": sum(row["input_tokens"] for row in usage)
                 if usage
                 else None,
@@ -560,7 +591,7 @@ def observed_workspace(*, session=None, name=None):
             if (session and workspace["tmux_session"] == session)
             or (name and workspace["name"] == name)
         }
-    except (OSError, ValueError, TypeError):
+    except (OSError, ValueError, TypeError, RecursionError):
         return None
     if len(labels) == 1 and ID.fullmatch(label := next(iter(labels))):
         return label
@@ -578,6 +609,104 @@ def emit_review_event(event: ReviewEvent) -> None:
             remember_run(db, runtime)
             remember_event(db, runtime.id, event)
             retain(db, event.captured)
-    except (OSError, sqlite3.Error, ValueError, StopIteration):
+    except (
+        OSError,
+        sqlite3.Error,
+        ValueError,
+        StopIteration,
+        IndexError,
+        TypeError,
+        RecursionError,
+    ):
         # No raw DB error, prompt, or provider result is sent to diagnostics logs.
         return
+
+
+def activity_window(db, start, end, *, workspace=None, tab_id=None, invocation=None):
+    """Summarize observed messages and exact managed launches, independently."""
+    rows = db.execute(
+        "SELECT * FROM review_events WHERE captured >= ? AND captured < ? ORDER BY captured, event_id",
+        (start, end),
+    )
+    points = []
+    attempts = retries = 0
+    for row in rows:
+        kind = row["kind"]
+        if workspace is not None and row["workspace"] != workspace:
+            continue
+        if tab_id is not None and row["tab_id"] != tab_id:
+            continue
+        if invocation is not None and row["event_id"] != invocation:
+            continue
+        if kind in {"request_attempted", "delivery_attempted"}:
+            attempts += 1
+            retries += int(row["attempt"] is not None and row["attempt"] > 1)
+        elif kind in {"request_submitted", "delivery_submitted", "message_submitted"}:
+            points.append(
+                {
+                    "captured": row["captured"],
+                    "kind": "message",
+                    "payload_bytes": row["payload_bytes"],
+                    "workspace": row["workspace"],
+                    "tab_id": row["tab_id"],
+                    "request_id": row["request_id"],
+                }
+            )
+        elif kind == "model_called":
+            usage = db.execute(
+                "SELECT input_tokens, output_tokens, cached_input_tokens, cache_write_tokens "
+                "FROM review_events WHERE event_id = ? AND run_id = ? AND kind = 'model_usage'",
+                (row["event_id"] + ":usage", row["run_id"]),
+            ).fetchone()
+            observed = usage if usage else row
+            input_tokens, cached = (
+                observed["input_tokens"],
+                observed["cached_input_tokens"],
+            )
+            points.append(
+                {
+                    "captured": row["captured"],
+                    "kind": "managed_invocation",
+                    "workspace": row["workspace"],
+                    "tab_id": row["tab_id"],
+                    "request_id": row["request_id"],
+                    "invocation": row["event_id"],
+                    "agent": row["agent"],
+                    "input_tokens": input_tokens,
+                    "output_tokens": observed["output_tokens"],
+                    "cached_input_tokens": cached,
+                    "cache_write_tokens": observed["cache_write_tokens"],
+                    "new_input_tokens": input_tokens - cached
+                    if input_tokens is not None
+                    and cached is not None
+                    and input_tokens >= cached
+                    else None,
+                }
+            )
+    messages = [point for point in points if point["kind"] == "message"]
+    launches = [point for point in points if point["kind"] == "managed_invocation"]
+
+    def measured_sum(source, key):
+        measured = [point[key] for point in source if point[key] is not None]
+        return sum(measured) if measured else None
+
+    return {
+        "submitted_messages": len(messages),
+        "attempts": attempts,
+        "observed_retries": retries,
+        "payload_bytes": measured_sum(messages, "payload_bytes"),
+        "messages_with_bytes": sum(
+            point["payload_bytes"] is not None for point in messages
+        ),
+        "managed_invocations": len(launches),
+        "invocations_with_usage": sum(
+            point["input_tokens"] is not None and point["output_tokens"] is not None
+            for point in launches
+        ),
+        "input_tokens": measured_sum(launches, "input_tokens"),
+        "output_tokens": measured_sum(launches, "output_tokens"),
+        "cached_input_tokens": measured_sum(launches, "cached_input_tokens"),
+        "new_input_tokens": measured_sum(launches, "new_input_tokens"),
+        "points": points[-1000:],
+        "point_count": len(points),
+    }

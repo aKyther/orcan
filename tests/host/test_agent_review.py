@@ -60,6 +60,9 @@ def invoke(tmp_path, checkout, executable_bin):
             "import json, os, subprocess, sys\n"
             "from pathlib import Path\n"
             "from time import sleep\n"
+            "if '--version' in sys.argv:\n"
+            "    print(os.environ.get('FAKE_VERSION', 'fixture unsupported'))\n"
+            "    sys.exit(0)\n"
             "with Path(os.environ['FAKE_CALLS']).open('a') as log:\n"
             "    print(json.dumps([Path(sys.argv[0]).name, sys.argv[1:], sys.stdin.read()]), file=log)\n"
             "if 'FAKE_RELEASE' in os.environ:\n"
@@ -75,9 +78,15 @@ def invoke(tmp_path, checkout, executable_bin):
             "answer = os.environ.get('FAKE_VERDICT', 'CHANGES_REQUESTED') + '\\napp.txt:1 Check edge case\\n'\n"
             "if 'FAKE_MEMORY' in os.environ:\n"
             "    answer += 'ORCAN_MEMORY ' + os.environ['FAKE_MEMORY'] + '\\n'\n"
+            "if '--output-format' in sys.argv and 'FAKE_USAGE' in os.environ:\n"
+            "    print(json.dumps({'type':'result','subtype':'success','is_error':False,'result':answer,'usage':json.loads(os.environ['FAKE_USAGE'])}))\n"
+            "    sys.exit(0)\n"
             "if '--output-last-message' in sys.argv:\n"
             "    Path(sys.argv[sys.argv.index('--output-last-message') + 1]).write_text(answer)\n"
-            "    print('Codex progress output is not the final verdict')\n"
+            "    if '--json' in sys.argv and 'FAKE_USAGE' in os.environ:\n"
+            "        print(json.dumps({'type':'turn.completed','usage':json.loads(os.environ['FAKE_USAGE'])}))\n"
+            "    else:\n"
+            "        print('Codex progress output is not the final verdict')\n"
             "else:\n"
             "    print(answer, end='')\n"
         )
@@ -729,10 +738,11 @@ def test_tracked_review_cross_session_stable_reply_and_ambiguous_retry(tmp_path,
 
         def invoke_from(pane, *args, **overrides):
             return call(*args, HOME=str(home), ORCAN_DATA=str(home / "data"),
-                        TMUX=f"{socket},{identity},0", TMUX_PANE=pane, **overrides)
+                        TMUX=f"{socket},{identity},0", TMUX_PANE=pane, ORCAN_DIAGNOSTICS_ENABLED="1",
+                        ORCAN_DIAGNOSTICS_STATE=str(home / "metrics"), **overrides)
 
         result = invoke_from(author, "request", "--session", "workspace-b", "--to", "reviewer",
-                             "--base", "review-base", "--text", "Inspect startup flags.")
+                             "--base", "review-base", "--text", "Inspect startup flags — ż.")
         assert result.returncode == 0, result.stderr
         record = json.loads(result.stdout)
         request_id = record["id"]
@@ -814,6 +824,20 @@ def test_tracked_review_cross_session_stable_reply_and_ambiguous_retry(tmp_path,
         assert redirected_record["return_to"]["pane"] == replacement
         wait(replacement_inbox)
         assert replacement_inbox.read_bytes().endswith(b"Saved result\x1b[201~\r")
+        from orcan import diagnostics
+
+        with diagnostics.connect(home / "metrics", readonly=True) as db:
+            events = diagnostics.recent(db)["review_events"]
+        delivered_request = next(row for row in events if row["request_id"] == request_id and row["kind"] == "request_submitted")
+        text_bytes = request_inbox.read_bytes().removeprefix(b"\x1b[200~").removesuffix(b"\x1b[201~\r")
+        assert delivered_request["payload_bytes"] == len(text_bytes)
+        assert delivered_request["tab_id"] and delivered_request["agent"] == "codex"
+        manually_confirmed = next(row for row in events if row["request_id"] == request_id and row["kind"] == "delivery_confirmed")
+        assert manually_confirmed["payload_bytes"] is None
+        result_submission = next(row for row in events if row["request_id"] == next_id and row["kind"] == "delivery_submitted")
+        assert result_submission["attempt"] == 3
+        assert result_submission["tab_id"] != delivered_request["tab_id"]
+        assert "Inspect startup flags" not in json.dumps(events) and "Saved result" not in json.dumps(events)
         assert not model_calls.exists()
         state = home / ".local/state/orcan-review-routes"
         assert state.stat().st_mode & 0o777 == 0o700
@@ -1058,3 +1082,37 @@ def test_managed_diagnostics_count_launched_client_without_copying_verdict(tmp_p
     assert all(event["input_tokens"] is None and event["cost_usd"] is None for event in events)
     assert "synthetic-private-note" not in json.dumps(events)
     assert "Check edge case" not in json.dumps(events)
+
+
+@pytest.mark.parametrize(("client", "version", "usage", "expected"), [
+    ("codex", "codex-cli 0.177.4",
+     {"input_tokens": 130, "cached_input_tokens": 95, "output_tokens": 12},
+     (130, 95, 12)),
+    ("claude", "2.1.347 (Claude Code)",
+     {"input_tokens": 15, "cache_read_input_tokens": 95, "cache_creation_input_tokens": 20, "output_tokens": 12},
+     (130, 95, 12)),
+])
+def test_managed_usage_envelopes_keep_verdict_and_count_one_launch(tmp_path, invoke, client, version, usage, expected):
+    from orcan import diagnostics
+
+    call, models = invoke
+    state = tmp_path / "usage"
+    result = call(
+        "start", "--client", client, "--base", "review-base", "--notes", "fictional scope",
+        ORCAN_DIAGNOSTICS_ENABLED="1", ORCAN_DIAGNOSTICS_STATE=str(state),
+        FAKE_VERSION=version, FAKE_VERDICT="APPROVE", FAKE_USAGE=json.dumps(usage),
+    )
+    assert result.returncode == 0, result.stderr
+    assert "APPROVE\napp.txt:1 Check edge case" in result.stdout
+    assert len(models.read_text().splitlines()) == 1
+    with diagnostics.connect(state, readonly=True) as db:
+        events = diagnostics.recent(db)["review_events"]
+        activity = diagnostics.activity_window(db, 0, time.time() + 1)
+    launch = next(row for row in events if row["kind"] == "model_called")
+    measured = next(row for row in events if row["kind"] == "model_usage")
+    assert measured["event_id"] == launch["event_id"] + ":usage"
+    assert (measured["input_tokens"], measured["cached_input_tokens"], measured["output_tokens"]) == expected
+    assert activity["invocations_with_usage"] == activity["managed_invocations"] == 1
+    assert activity["new_input_tokens"] == 35
+    assert launch["payload_bytes"] == len(json.loads(models.read_text())[2].encode("utf-8"))
+    assert "fictional scope" not in json.dumps(events) and "Check edge case" not in json.dumps(events)

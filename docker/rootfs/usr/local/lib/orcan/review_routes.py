@@ -220,22 +220,31 @@ class Server:
         pane = route["pane"]
         if not same(self.route(pane), route):
             raise ValueError("Original tmux pane was replaced")
-        if self.tmux(
+        readiness = self.tmux(
             "display-message",
             "-p",
             "-t",
             pane,
             "#{pane_in_mode}:#{pane_current_command}",
-        ) not in ("0:codex", "0:claude"):
+        )
+        if readiness not in ("0:codex", "0:claude"):
             raise ValueError(
                 "Destination must have a ready Claude or Codex outside copy mode"
             )
+        return readiness.split(":")[1]
+
+    def tab_id(self, route):
+        identity = [
+            self.nonce,
+            *(route[key] for key in ("pane", "pid", "start", "tty")),
+        ]
+        return hashlib.sha256(json.dumps(identity).encode()).hexdigest()[:32]
 
     def send(self, route, command):
-        self.ready(route)
+        client = self.ready(route)
         pane = route["pane"]
         identity = f"#{{&&:#{{==:#{{{NONCE}}},{self.nonce}}},#{{==:#{{pane_pid}},{route['pid']}}}}}"
-        agent = "#{||:#{==:#{pane_current_command},codex},#{==:#{pane_current_command},claude}}"
+        agent = f"#{{==:#{{pane_current_command}},{client}}}"
         ready = "#{&&:" + identity + ",#{&&:#{==:#{pane_in_mode},0}," + agent + "}}"
         if (
             self.tmux(
@@ -250,6 +259,7 @@ class Server:
             == "refused"
         ):
             raise ValueError("Destination changed during delivery")
+        return client
 
 
 def private_root():
@@ -336,7 +346,18 @@ def destination_reserved(root, server, target):
     return False
 
 
-def observe(record, kind, event_key, captured=None, *, attempt=None):
+def observe(
+    record,
+    kind,
+    event_key,
+    captured=None,
+    *,
+    attempt=None,
+    payload_bytes=None,
+    tab_id=None,
+    agent=None,
+    destination_session=None,
+):
     if os.environ.get("ORCAN_DIAGNOSTICS_ENABLED") != "1":
         return
     from orcan.diagnostics import ReviewEvent, emit_review_event, observed_workspace
@@ -348,7 +369,9 @@ def observe(record, kind, event_key, captured=None, *, attempt=None):
             kind=kind,
             request_id=record["id"],
             group_id=record.get("group_id"),
-            workspace=observed_workspace(session=record["author"]["session_name"]),
+            workspace=observed_workspace(
+                session=destination_session or record["author"]["session_name"]
+            ),
             mode="tracked",
             reviewer_count=record.get("reviewer_count", 1),
             base_sha=record["base"],
@@ -357,6 +380,9 @@ def observe(record, kind, event_key, captured=None, *, attempt=None):
             if kind == "review_started"
             else time.monotonic(),
             attempt=attempt,
+            payload_bytes=payload_bytes,
+            tab_id=tab_id,
+            agent=agent,
         )
     )
 
@@ -370,18 +396,22 @@ def deliver(server, record, field, target, payload, path, send, save):
         number = record.get(count, 0) + 1
         record[count] = number
         save(path, record)
+        route_facts = {}
+        if os.environ.get("ORCAN_DIAGNOSTICS_ENABLED") == "1":
+            route_facts = {
+                "tab_id": server.tab_id(target),
+                "destination_session": target["session_name"],
+            }
         observe(
-            record, prefix + "_attempted", f"{prefix}:attempt:{number}", attempt=number
+            record,
+            prefix + "_attempted",
+            f"{prefix}:attempt:{number}",
+            attempt=number,
+            **route_facts,
         )
-        if destination_reserved(path.parent, server.nonce, target):
-            observe(
-                record,
-                prefix + "_pending",
-                f"{prefix}:pending:{number}",
-                attempt=number,
-            )
-            return
         try:
+            if destination_reserved(path.parent, server.nonce, target):
+                raise ValueError("Destination has an unresolved review draft")
             server.ready(target)
         except (ValueError, OSError, subprocess.SubprocessError):
             observe(
@@ -389,33 +419,41 @@ def deliver(server, record, field, target, payload, path, send, save):
                 prefix + "_pending",
                 f"{prefix}:pending:{number}",
                 attempt=number,
+                **route_facts,
             )
             return
         record[field] = "ambiguous"
         save(path, record)
+        agent = None
+
+        def submit(command):
+            nonlocal agent
+            agent = server.send(target, command)
+
         try:
-            send(
-                server.command,
-                target["pane"],
-                payload,
-                lambda command: server.send(target, command),
-            )
+            size = send(server.command, target["pane"], payload, submit)
         except (ValueError, OSError, subprocess.SubprocessError):
             observe(
                 record,
                 prefix + "_ambiguous",
                 f"{prefix}:ambiguous:{number}",
                 attempt=number,
+                **route_facts,
             )
             return
         record[field] = "submitted"
         save(path, record)
-        observe(
-            record,
-            prefix + "_submitted",
-            f"{prefix}:submitted:{number}",
-            attempt=number,
-        )
+        if os.environ.get("ORCAN_DIAGNOSTICS_ENABLED") == "1":
+            observe(
+                record,
+                prefix + "_submitted",
+                f"{prefix}:submitted:{number}",
+                attempt=number,
+                payload_bytes=size,
+                tab_id=server.tab_id(target),
+                agent=agent,
+                destination_session=target["session_name"],
+            )
 
 
 def run(args, send, resolve_revision, git, save):
@@ -780,7 +818,7 @@ def retry(server, args, author, record, path, send, save):
             raise ValueError("Only an uncertain delivery can be marked submitted")
         record[field] = "submitted"
         save(path, record)
-        kind = "delivery_confirmed" if result else "request_submitted"
+        kind = "delivery_confirmed" if result else "request_confirmed"
         observe(
             record, kind, "confirmed-submitted", attempt=record.get(field + "_attempts")
         )
