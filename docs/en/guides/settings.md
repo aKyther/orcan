@@ -143,8 +143,11 @@ endpoint. Use a user-controlled local machine because the dashboard
 does not require authentication. The HTTP listener is reachable to peers
 on the container network.
 
-Orcan samples about once per minute even when the panel is closed. CPU is
-measured in cores, memory in bytes (shown as MiB), and network traffic in
+Orcan samples every 30 seconds by default, even when the panel is closed.
+To change it, set **Sampling interval (seconds)** under **Diagnostics
+dashboard**. The range is 5 seconds to 1 hour. Save, sync, and recreate the container
+to apply the new interval. Shorter intervals can reach the history row limit
+before 14 days. Gaps longer than three intervals have no derived rate. CPU is measured in cores, memory in bytes (shown as MiB), and network traffic in
 bytes per observed interval on non-loopback interfaces. First samples,
 counter resets, and longer gaps have no derived rate. Instance network
 traffic includes activity that has no connection to model usage. A pane

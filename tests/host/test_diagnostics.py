@@ -332,3 +332,14 @@ def test_runtime_keeps_first_start_time_across_btime_change(tmp_path):
         history = diagnostics.recent(db)
         assert [row["started"] for row in history["runs"]] == [before.started]
         assert len(history["samples"]) == 2 and len(history["review_events"]) == 1
+
+
+def test_sample_gaps_follow_configured_interval():
+    before = diagnostics.Counters(0, 100, {"eth0": (0, 0)})
+    after = diagnostics.Counters(5000000, 100, {"eth0": (12, 24)})
+    sample = diagnostics.resource_sample(20, 15, before, after, max_elapsed=15)
+    assert sample.elapsed_seconds == 15
+    gap = diagnostics.resource_sample(21, 16, before, after, max_elapsed=15)
+    assert (
+        gap.elapsed_seconds is None and gap.cpu_cores is None and gap.rx_bytes is None
+    )

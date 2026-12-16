@@ -27,6 +27,15 @@
       "label": "Host port",
       "env": "ORCAN_DIAGNOSTICS_PORT",
       "help": "Choose a free loopback host port. The executor uses 8765 by default."
+    },
+    "sample_interval_seconds": {
+      "type": "integer",
+      "default": 30,
+      "minimum": 5,
+      "maximum": 3600,
+      "label": "Sampling interval (seconds)",
+      "env": "ORCAN_DIAGNOSTICS_SAMPLE_INTERVAL",
+      "help": "Shorter intervals reach the history row limit sooner."
     }
   },
   "published_port": {"bind": "bind", "host": "host_port", "container": 8766},

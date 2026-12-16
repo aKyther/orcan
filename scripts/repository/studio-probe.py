@@ -427,6 +427,9 @@ def launch_flags(path: Path) -> dict[str, object]:
             if diagnostics.get("enabled") is True and type(diagnostics.get("host_port")) is int
             and 1 <= diagnostics["host_port"] <= 65535 else None,
             "readiness": "not_checked",
+            **({"sample_interval_seconds": diagnostics["sample_interval_seconds"]}
+               if type(diagnostics.get("sample_interval_seconds")) is int
+               and 5 <= diagnostics["sample_interval_seconds"] <= 3600 else {}),
         }} if isinstance(diagnostics, dict) else {}),
         "docker": flag("WITH_DOCKER"),
         "git": flag("WITH_GIT"),

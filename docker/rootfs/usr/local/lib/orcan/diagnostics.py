@@ -13,7 +13,7 @@ from pathlib import Path
 
 SCHEMA_VERSION = 2
 RETENTION_SECONDS = 14 * 86400
-MAX_SAMPLES = 21_600
+MAX_SAMPLES = 43_200
 MAX_EVENTS = 25_000
 MAX_RUNS = 2_000
 EVENTS = {
@@ -282,9 +282,11 @@ def retain(db, now: float):
         )
 
 
-def resource_sample(now, elapsed, before: Counters | None, current: Counters) -> Sample:
+def resource_sample(
+    now, elapsed, before: Counters | None, current: Counters, *, max_elapsed=180
+) -> Sample:
     cpu = rx = tx = None
-    if before is not None and elapsed is not None and 0 < elapsed <= 180:
+    if before is not None and elapsed is not None and 0 < elapsed <= max_elapsed:
         if (
             before.cpu_usecs is not None
             and current.cpu_usecs is not None

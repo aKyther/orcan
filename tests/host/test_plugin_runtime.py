@@ -331,6 +331,15 @@ def test_diagnostics_default_plan_and_explicit_overlap_refusal():
     assert off["ORCAN_DIAGNOSTICS_ENABLED"] == 0
     on = planner.plan({"plugins": {"diagnostics": {"enabled": True}}}, [])
     assert on["ORCAN_DIAGNOSTICS_ENABLED"] == 1
+    assert on["ORCAN_DIAGNOSTICS_SAMPLE_INTERVAL"] == 30
+    custom = planner.plan({"plugins": {"diagnostics": {
+        "enabled": True, "sample_interval_seconds": 5,
+    }}}, [])
+    assert custom["ORCAN_DIAGNOSTICS_SAMPLE_INTERVAL"] == 5
+    with pytest.raises(ValueError, match="sample_interval_seconds"):
+        planner.plan({"plugins": {"diagnostics": {
+            "enabled": True, "sample_interval_seconds": 4,
+        }}}, [])
     assert {"plugin": "diagnostics", "bind": "127.0.0.1", "host": 8766, "container": 8766} in json.loads(
         on["ORCAN_PLUGIN_PORTS_JSON"]
     )

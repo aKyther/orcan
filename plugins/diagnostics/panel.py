@@ -1,4 +1,4 @@
-"""Loopback-facing read-only dashboard and independent minute sampler."""
+"""Loopback-facing read-only dashboard and independent sampler."""
 
 import contextlib
 import fcntl
@@ -23,7 +23,9 @@ from orcan import diagnostics, workspaces
 
 ROOT = Path(__file__).parent
 STATE = Path(os.environ.get("ORCAN_DIAGNOSTICS_STATE", "/var/lib/orcan-diagnostics"))
-INTERVAL = 60
+INTERVAL = int(os.environ.get("ORCAN_DIAGNOSTICS_SAMPLE_INTERVAL", "30"))
+if not 5 <= INTERVAL <= 3600:
+    raise ValueError("Diagnostics sampling interval must be between 5 and 3600 seconds")
 
 
 def inventory():
@@ -120,6 +122,7 @@ def collect(stop, health):
                 None if previous is None else started - previous,
                 before,
                 current,
+                max_elapsed=3 * INTERVAL,
             )
             runtime = diagnostics.current_runtime()
             observation = replace(sample, **inventory())
@@ -194,7 +197,7 @@ def sampler_status():
         and last_success is not None
         and time.monotonic() - last_success <= 3 * INTERVAL
     )
-    return state
+    return state | {"interval_seconds": INTERVAL}
 
 
 @app.get("/health")

@@ -99,6 +99,13 @@
               "minimum": 1,
               "maximum": 65535,
               "description": "Host port"
+            },
+            "sample_interval_seconds": {
+              "type": "integer",
+              "default": 30,
+              "minimum": 5,
+              "maximum": 3600,
+              "description": "Sampling interval (seconds)"
             }
           }
         },
