@@ -176,9 +176,14 @@ const activity = byId("activity");
 activity.elements.start.value = windowLabel(now - 3600);
 activity.elements.end.value = windowLabel(now + 60);
 let activityChart;
+let activityGeneration = 0;
 activity.addEventListener("submit", async event => {
   event.preventDefault();
+  const generation = ++activityGeneration;
   const output = byId("activity-summary");
+  const chartRegion = byId("activity-chart-region");
+  output.textContent = "Loading activity…";
+  chartRegion.hidden = true;
   const params = new URLSearchParams();
   for (const [key, value] of new FormData(activity)) {
     if (value) params.set(key, key === "start" || key === "end" ? new Date(value).valueOf() / 1000 : value);
@@ -187,6 +192,7 @@ activity.addEventListener("submit", async event => {
     const response = await fetch(`/v1/activity?${params}`);
     if (!response.ok) throw new Error();
     const report = await response.json();
+    if (generation !== activityGeneration) return;
     output.textContent = [
       `${report.submitted_messages} submitted messages`,
       `${number(report.payload_bytes)} bytes across ${report.messages_with_bytes} measured messages`,
@@ -210,8 +216,12 @@ activity.addEventListener("submit", async event => {
     activityChart.data.datasets[0].data = dots("message", point => point.payload_bytes);
     activityChart.data.datasets[1].data = dots("message", () => 1);
     activityChart.data.datasets[2].data = dots("managed_invocation", point => point.input_tokens);
+    chartRegion.hidden = false;
+    activityChart.resize();
     activityChart.update();
   } catch {
+    if (generation !== activityGeneration) return;
+    chartRegion.hidden = true;
     output.textContent = "Activity unavailable.";
   }
 });
