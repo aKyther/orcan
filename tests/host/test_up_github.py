@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import shlex
+import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -236,6 +238,42 @@ def test_file_profile_blocks_unsafe_start_before_compose(shell, tmp_path, blocke
         assert not auth.exists()
     if blocker == "public-file":
         assert fixture.stat().st_mode & 0o777 == 0o644
+
+
+def test_host_profile_invocation_preserves_ordinary_host_environment(tmp_path, monkeypatch):
+    from ._orcan_lib_loader import load_orcan_module
+    from ._scripts_loader import load_script
+
+    profile_module = load_orcan_module("github_profile")
+    cli = load_script("github-cli.py")
+    config = tmp_path / "orcan.config.json"
+    config.write_text(json.dumps({"plugins": {"github": {"enabled": True, "file_profile": True}}}))
+    directory = cli.prepare(tmp_path)
+    monkeypatch.setenv("GH_CONFIG_DIR", str(tmp_path / "ordinary-profile"))
+    monkeypatch.setenv("GH_TOKEN", "fixture-ambient")
+    monkeypatch.setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/fixture/ambient")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "ordinary-gitconfig"))
+    monkeypatch.setattr(cli.shutil, "which", lambda _: "/fixture/gh")
+    calls = []
+
+    def run(args, *, env, **kwargs):
+        calls.append((args, env))
+        if args[-1] == "--version":
+            return subprocess.CompletedProcess(args, 0, "gh version 2.96.0\n")
+        git_config = Path(env["GIT_CONFIG_GLOBAL"])
+        git_config.write_text("fixture changes only")
+        return subprocess.CompletedProcess(args, 37)
+
+    monkeypatch.setattr(cli.subprocess, "run", run)
+    monkeypatch.setattr(profile_module.os, "umask", lambda _: None)
+    assert cli.main([str(config), str(tmp_path), "api", "--hostname", "github.com"]) == 37
+    arguments, environment = calls[-1]
+    assert arguments == ["/fixture/gh", "api", "--hostname", "github.com"]
+    assert environment["GH_CONFIG_DIR"] == str(directory)
+    assert "GH_TOKEN" not in environment
+    assert environment["DBUS_SESSION_BUS_ADDRESS"] == "unix:path=/dev/null"
+    assert not Path(environment["GIT_CONFIG_GLOBAL"]).exists()
+    assert not (tmp_path / "ordinary-gitconfig").exists()
 
 
 def test_configured_basic_terminal_auth_fails_before_compose_without_credential(shell, tmp_path):

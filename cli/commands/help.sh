@@ -33,6 +33,7 @@ Find information:
 Other tools:
   context   View or edit workspaces and manage Git worktrees
   plugins   List plugins, run host commands or check service status
+  gh        Run Linux GitHub CLI with this instance's explicit file profile
   executor  Run reviewed project checks in the background
   actions   Try experimental local action suggestions
   memory    Save project notes or a short session handoff

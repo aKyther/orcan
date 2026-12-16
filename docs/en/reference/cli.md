@@ -287,6 +287,17 @@ creates new logins for the profile. The profile keeps concurrent per-host
 logins across recreation, and the saved injection hostname is ignored in
 this mode. Use the SSH plugin separately for Git transport.
 
+On the Linux host running Orcan, including the selected WSL distribution,
+use GitHub CLI 2.96.0 with the explicit instance selector:
+
+```bash
+orcan --instance NAME gh api --hostname github.com /user
+```
+
+This uses that instance's existing file profile, even while its container
+is stopped. Complete sign-in inside Orcan first. A regular host `gh` command
+continues to use its usual configuration and credential backend.
+
 ### GitLab access
 
 The image includes `glab` (GitLab CLI). Authenticate on the host/VM that runs

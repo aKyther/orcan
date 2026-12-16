@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 - Persist GitHub CLI logins across container recreation with an opt-in private file profile per instance.
+- Use an Orcan GitHub file profile explicitly from the Linux host with `orcan gh`.
 - Set an ordered initial tmux layout in Settings with custom names or the assistant, coder, reviewer preset.
 - Preserve external project bind mounts for paths containing a space before `#`.
 - Show scratch and existing-project paths up front, and explain which project selection modes edit the original folder.

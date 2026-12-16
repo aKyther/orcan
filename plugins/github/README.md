@@ -43,8 +43,14 @@ start using it. One account per hostname is active at a time.
 The file profile clears the inherited GitHub token aliases and hostname
 default for its `gh` commands. `gh` selects a host from the repository or
 an explicit hostname. The GitHub hostname setting applies to legacy host
-injection. Use the SSH plugin separately for Git transport. These login
-examples leave SSH keys and HTTPS Git credential helpers alone.
+injection. Profile invocations use a temporary global Git configuration.
+Use the SSH plugin separately for Git transport. These login examples
+leave SSH keys and HTTPS Git credential helpers alone.
+
+On the Linux host or selected WSL distribution, use
+`orcan --instance NAME gh …` with gh 2.96.0 to use that same profile
+explicitly. The command isolates the Linux credential backend and uses a
+temporary global Git configuration. Ordinary host `gh` uses its own profile.
 
 ## Lifecycle and diagnostics
 

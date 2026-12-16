@@ -5,7 +5,9 @@ from __future__ import annotations
 import json
 import os
 import stat
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 MOUNT = "/run/orcan/github-profile"
@@ -58,16 +60,17 @@ def check_files(fd: int) -> None:
             )
 
 
-def prepare(home: Path) -> Path:
+def prepare(home: Path, *, create: bool = True) -> Path:
     fd = open_directory(home)
     try:
         if os.fstat(fd).st_uid != os.getuid():
             raise ValueError("The Orcan instance home must belong to this user")
         for component in ("auth", "github"):
-            try:
-                os.mkdir(component, 0o700, dir_fd=fd)
-            except FileExistsError:
-                pass
+            if create:
+                try:
+                    os.mkdir(component, 0o700, dir_fd=fd)
+                except FileExistsError:
+                    pass
             next_fd = os.open(
                 component, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd
             )
@@ -91,6 +94,48 @@ def usable(path: Path) -> bool:
             os.close(fd)
     except (OSError, ValueError):
         return False
+
+
+def profile_environment(path: Path) -> dict[str, str]:
+    environment = dict(os.environ)
+    for key in (
+        "GH_TOKEN",
+        "GITHUB_TOKEN",
+        "GH_ENTERPRISE_TOKEN",
+        "GITHUB_ENTERPRISE_TOKEN",
+        "GH_HOST",
+        "GH_REPO",
+        "GH_DEBUG",
+        "DEBUG",
+        "GH_REFRESH_LOG_PATH",
+        "GH_HTTP_UNIX_SOCKET",
+        "ORCAN_GITHUB_FILE_PROFILE",
+    ):
+        environment.pop(key, None)
+    environment["GH_CONFIG_DIR"] = str(path)
+    # The pinned Linux gh uses Secret Service on the session bus. Explicitly
+    # suppress session discovery and any access to that unrelated keyring.
+    environment["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=/dev/null"
+    return environment
+
+
+def launch(executable: str, arguments: list[str], path: Path) -> int:
+    environment = profile_environment(path)
+    os.umask(0o077)
+    with tempfile.TemporaryDirectory(prefix="orcan-gh-git-") as directory:
+        # gh auth/setup-git can write a global helper pointing to its own
+        # executable, which could later run outside this profile environment.
+        for key in ("GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT"):
+            environment.pop(key, None)
+        environment["GIT_CONFIG_NOSYSTEM"] = "1"
+        environment["GIT_CONFIG_GLOBAL"] = str(Path(directory) / "config")
+        try:
+            result = subprocess.run(
+                [executable, *arguments], env=environment, check=False
+            )
+        except KeyboardInterrupt:
+            return 130
+        return result.returncode if result.returncode >= 0 else 128 - result.returncode
 
 
 def overlay(home: Path, runtime: str, mounted_roots: list[str]) -> dict:
@@ -138,8 +183,13 @@ def overlay(home: Path, runtime: str, mounted_roots: list[str]) -> dict:
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "--check":
-        raise SystemExit(0 if usable(Path(sys.argv[2])) else 1)
+    if sys.argv[1] == "--run":
+        path = Path(MOUNT)
+        if not usable(path):
+            raise SystemExit(
+                "The private Orcan GitHub profile is unavailable or has unsafe permissions"
+            )
+        raise SystemExit(launch("/usr/local/libexec/orcan-gh", sys.argv[2:], path))
     try:
         print(json.dumps(overlay(Path(sys.argv[1]), sys.argv[2], sys.argv[3:])))
     except (OSError, ValueError) as error:
