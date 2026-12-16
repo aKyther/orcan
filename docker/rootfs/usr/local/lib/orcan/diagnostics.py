@@ -180,7 +180,8 @@ def connect(directory: Path, *, readonly=False):
                         db.execute(
                             "ALTER TABLE review_events ADD COLUMN attempt INTEGER"
                         )
-                    db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+                    if version in (0, 1):
+                        db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
         with db:
             if readonly:
                 db.execute("BEGIN")

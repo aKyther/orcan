@@ -150,8 +150,8 @@ form.addEventListener("submit", async event => {
       ["Completed reviews with call counts", "completed_with_calls"],
       ["Attempts with a known outcome", "delivery_resolved"], ["Attempts without a known outcome", "delivery_unknown"],
       ["Failure share of known outcomes (%)", "delivery_failure_percent"],
-      ["Tokens per fully measured review", "tokens_per_measured_review"],
-      ["Completed reviews with full token coverage", "completed_with_full_usage"],
+      ["Tokens per review with measured calls", "tokens_per_measured_review"],
+      ["Completed reviews with tokens for all recorded calls", "completed_with_full_usage"],
       ["Observed model calls", "observed_calls"], ["Calls with reported tokens", "calls_with_tokens"],
     ].map(([label, key]) => [label, number(report.before[key]), number(report.after[key])]);
     output.replaceChildren(table(["Measurement", "Before", "After"], rows));
@@ -162,7 +162,7 @@ form.addEventListener("submit", async event => {
       drilldown.append(summary, table(
         ["Request or group", "Version", "Runtime run", "Revision", "First result (s)", "Delivery (s)"],
         report[period].reviews.map(row => [
-          row.task_id, row.version, row.run_id, row.revision, number(row.first_result_seconds), number(row.delivery_seconds),
+          row.task_id, row.version, row.runtime_runs.join(" · "), row.revision, number(row.first_result_seconds), number(row.delivery_seconds),
         ]),
       ));
       output.append(drilldown);

@@ -461,6 +461,7 @@ RUN --mount=type=cache,id=orcan-diagnostics-wheels,target=/root/.cache/uv,sharin
     && mkdir assets \
     && cp node_modules/chart.js/dist/chart.umd.js assets/ \
     && cp node_modules/chart.js/LICENSE.md assets/chart-license.md \
+    && cp node_modules/@kurkle/color/LICENSE.md assets/chart-color-license.md \
     && chmod -R a+rX .venv assets
 
 # Public image: core layers are inherited, never copied into a giant new layer.
