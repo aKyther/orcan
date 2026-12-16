@@ -95,8 +95,14 @@ def check(name: str) -> dict:
         detail = "Git identity defaults available; per-repository identity still wins"
     elif name in {"github", "gitlab"}:
         enabled = os.environ.get("ORCAN_" + name.upper() + "_ENABLED") == "1"
-        ready = enabled and bool(os.environ.get("GH_TOKEN") or os.environ.get("GH_ENTERPRISE_TOKEN")) if name == "github" else enabled and bool(os.environ.get("GITLAB_TOKEN"))
-        detail = "credentials available; remote authentication not attempted" if ready else "integration disabled or credentials unavailable"
+        if name == "github" and os.environ.get("ORCAN_GITHUB_FILE_PROFILE") == "1":
+            from orcan.github_profile import MOUNT, usable
+
+            ready = enabled and usable(Path(MOUNT))
+            detail = "private profile accessible; authentication not checked" if ready else "private profile unavailable"
+        else:
+            ready = enabled and bool(os.environ.get("GH_TOKEN") or os.environ.get("GH_ENTERPRISE_TOKEN")) if name == "github" else enabled and bool(os.environ.get("GITLAB_TOKEN"))
+            detail = "credentials available; remote authentication not attempted" if ready else "integration disabled or credentials unavailable"
     elif name == "network":
         enabled = os.environ.get("ORCAN_NETWORK_ENABLED") == "1"
         ready = enabled

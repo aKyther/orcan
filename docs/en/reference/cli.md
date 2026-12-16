@@ -274,6 +274,19 @@ See [GitHub authentication variables](environment.md#optional-github-access)
 for the order Orcan uses to look up a token. The same startup option works with
 named instances, for example `orcan --instance reviewer up --github`.
 
+To keep a login created inside Orcan, open **Settings → Access plugins →
+GitHub**, enable GitHub and select its **private file-backed gh login** option
+(`plugins.github.file_profile`). Save and Sync, then recreate the selected
+instance with an image supporting the profile. Orcan keeps the profile under
+`auth/github` in the instance home. Tokens are plaintext in user-only files
+and readable by processes with access to the profile in the container.
+
+Enter the instance and run `gh auth login --hostname HOST --insecure-storage
+--git-protocol ssh --skip-ssh-key` for each GitHub hostname you use. This
+creates new logins for the profile. The profile keeps concurrent per-host
+logins across recreation, and the saved injection hostname is ignored in
+this mode. Use the SSH plugin separately for Git transport.
+
 ### GitLab access
 
 The image includes `glab` (GitLab CLI). Authenticate on the host/VM that runs

@@ -43,6 +43,23 @@ orcan_prepare_github() {
 }
 
 orcan_plugin_github_prepare() {
+    if [[ "${ORCAN_GITHUB_FILE_PROFILE:-0}" == 1 ]]; then
+        local uid overlay githubf
+        uid="$(docker image inspect --format '{{index .Config.Labels "io.orcan.github.file-profile-uid"}}' "${IMAGE_LOCAL:-orcan:latest}" 2>/dev/null)" || uid=""
+        if [[ "$uid" != "$(id -u)" ]]; then
+            orcan_die "GitHub file profile requires an Orcan image with profile support and the current host UID"
+            return 1
+        fi
+        overlay="$(orcan_host_python "${ORCAN_ROOT}/docker/rootfs/usr/local/lib/orcan/github_profile.py" \
+            "${ORCAN_HOME}" "${ORCAN_CONFIG_HOST:-}" "${ORCAN_PROJECTS_ROOT:-}" \
+            "${ORCAN_CACHE_DIR:-}" "${ORCAN_WORKSPACES_DIR:-}" "${ORCAN_DOTFILES_DIR:-}" \
+            "${ORCAN_STORAGE_ROOT:-}")" || return
+        githubf="$(orcan_compose_github_file)"
+        mkdir -p "$(dirname "$githubf")" || return
+        printf '%s\n' "$overlay" > "$githubf" || return
+        orcan_warn "The private file-backed GitHub profile is mounted for this instance. Sign in with gh inside Orcan."
+        return 0
+    fi
     orcan_prepare_github "${github_hostname}" || return
     orcan_warn "GitHub token for ${github_hostname} is available to agents and Docker administrators."
 }

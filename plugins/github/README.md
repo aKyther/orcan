@@ -18,6 +18,34 @@ Disabled by default. Validate hostname, resolve authentication before stopping t
 
 Matching process token, then gh auth token for exactly the selected hostname. No token is saved to JSON or logs.
 
+### Persist logins inside Orcan
+
+In Settings, enable GitHub and **Persist a private file-backed gh login for
+this instance**, or set `"file_profile": true` in `plugins.github`. Save,
+Sync, and recreate the container with an Orcan image that supports this mode.
+Choose an image built for the host user's UID. On WSL, keep the instance home
+on the selected distribution's Linux filesystem so private modes are enforced.
+
+Inside Orcan, sign in once for each hostname you use:
+
+```bash
+gh auth login --hostname github.com --insecure-storage --git-protocol ssh --skip-ssh-key
+gh auth login --hostname github.example.com --insecure-storage --git-protocol ssh --skip-ssh-key
+```
+
+GitHub CLI stores tokens as plaintext in a private directory under the
+selected instance home (`auth/github`). Orcan mounts that directory writable
+into the container. Treat its files as credentials when making backups.
+The profile survives normal container recreation. An existing container-only
+or host login stays in its own store. Reauthenticate in the new profile to
+start using it. One account per hostname is active at a time.
+
+The file profile clears the inherited GitHub token aliases and hostname
+default for its `gh` commands. `gh` selects a host from the repository or
+an explicit hostname. The GitHub hostname setting applies to legacy host
+injection. Use the SSH plugin separately for Git transport. These login
+examples leave SSH keys and HTTPS Git credential helpers alone.
+
 ## Lifecycle and diagnostics
 
 `runtime.sh` owns this package's host hooks. The shared lifecycle resolves,

@@ -9,13 +9,20 @@
     "--with-github"
   ],
   "fields": {
+    "file_profile": {
+      "type": "boolean",
+      "default": false,
+      "env": "ORCAN_GITHUB_FILE_PROFILE",
+      "label": "Persist a private file-backed gh login for this instance",
+      "help": "Stores login tokens in a private host directory. Sign in inside Orcan for each host. Enabling or disabling this mode requires recreating the container."
+    },
     "hostname": {
       "type": "string",
       "default": "github.com",
       "format": "hostname",
       "flag": "--github-hostname",
       "label": "GitHub hostname",
-      "help": "Hostname only, for example github.com or gitlab.example.com. No https:// prefix, path or port. Host login must match this hostname."
+      "help": "Used only for the injected host login. Use a hostname without a URL, port, or path."
     }
   },
   "verifier": "github",

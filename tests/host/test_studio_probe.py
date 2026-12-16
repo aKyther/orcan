@@ -69,6 +69,22 @@ def test_probe_layout_is_authored_and_omits_invalid_settings(tmp_path):
         assert "terminal_layout" not in probe.context_snapshot(authored, sandbox, index)["configuration"]
 
 
+def test_file_profile_launch_reports_safe_mode_only(tmp_path):
+    from ._scripts_loader import load_script
+
+    probe = load_script("studio-probe.py")
+    record = tmp_path / "last-up.json"
+    record.write_text(json.dumps({
+        "WITH_GITHUB": "1",
+        "GITHUB_HOSTNAME": "legacy.example.test",
+        "plugins": {"github": {"file_profile": True}},
+    }))
+    report = probe.launch_flags(record)
+    assert report["github"] is None
+    assert report["github_file_profile"] is True
+    assert "legacy.example.test" not in json.dumps(report)
+
+
 def test_probe_emits_only_the_versioned_json_contract(
     tmp_path: Path, git_repo_factory
 ) -> None:

@@ -14,6 +14,7 @@ from pathlib import Path
 from agent_mounts import mounts as agent_mounts
 from config_io import load_config
 from host_config import host_environment, host_paths, resolve_settings
+from orcan.github_profile import MOUNT as GITHUB_PROFILE_MOUNT, host_path as github_profile_path
 from orcan.image_profile import resolve as image_profile, requirements
 from orcan.plugin_registry import catalog
 from path_guards import checked_project_dir
@@ -81,7 +82,16 @@ def preview(config: Path, home: Path, arguments: list[str], saved_path: Path | N
         mounts.append({'source':str(ssh),'target':'/home/developer/.ssh','read_only':True,'purpose':'ssh plugin','conditional':'host directory exists','available':ssh.is_dir()})
         mounts.append({'source':'SSH_AUTH_SOCK','target':'/run/host-ssh-agent.sock','read_only':False,'purpose':'ssh agent','conditional':'host SSH agent socket exists'})
     ports = json.loads(resolved['ORCAN_PLUGIN_PORTS_JSON'])
-    credentials = [{'plugin':name,'action':'resolve host login or process credential at startup; not inspected'} for name in ('github','gitlab') if plugins[name]['enabled']]
+    credentials = []
+    for name in ('github', 'gitlab'):
+        if not plugins[name]['enabled']:
+            continue
+        if name == 'github' and plugins[name]['file_profile']:
+            mounts.append({'source':str(github_profile_path(home)), 'target':GITHUB_PROFILE_MOUNT,
+                           'read_only':False, 'purpose':'private GitHub CLI profile'})
+            credentials.append({'plugin':name, 'action':'mount private file profile; authenticate with gh inside Orcan'})
+        else:
+            credentials.append({'plugin':name, 'action':'resolve host login or process credential at startup; not inspected'})
     if plugins['ttyd']['enabled'] and (plugins['ttyd']['authentication']=='basic' or resolved['with_ttyd_auth']):
         credentials.append({'plugin':'ttyd','action':'transient terminal credential required at startup; not inspected'})
     generated = [runtime_path, Path(host['ORCAN_COMPOSE_PROJECTS'])]

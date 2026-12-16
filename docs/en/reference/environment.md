@@ -46,6 +46,11 @@ variable; the other token variables are cleared. `ORCAN_GITHUB_TOKEN` is an
 internal, temporary Compose interpolation variable, not a persisted setting.
 See [GitHub access](cli.md#github-access) for examples and token visibility.
 
+With the optional file-backed profile, `gh` uses an instance-specific
+`GH_CONFIG_DIR` and Linux file storage. Orcan clears the token aliases and
+hostname override for that invocation. Sign in to each hostname inside
+Orcan to populate the profile.
+
 ## Optional GitLab access
 
 `orcan up --gitlab [--gitlab-hostname HOST]` defaults to `gitlab.com`.

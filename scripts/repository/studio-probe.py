@@ -407,13 +407,17 @@ def launch_flags(path: Path) -> dict[str, object]:
         return {"recorded": False}
     values = read_json(path)
     flag = lambda key: values.get(key) == "1"
+    plugins = values.get("plugins")
+    github = plugins.get("github") if isinstance(plugins, dict) else None
+    file_profile = flag("WITH_GITHUB") and isinstance(github, dict) and github.get("file_profile") is True
     return {
         "recorded": True,
         "docker": flag("WITH_DOCKER"),
         "git": flag("WITH_GIT"),
         "github": values.get("GITHUB_HOSTNAME", "github.com")
-        if flag("WITH_GITHUB")
+        if flag("WITH_GITHUB") and not file_profile
         else None,
+        **({"github_file_profile": True} if file_profile else {}),
         "gitlab": values.get("GITLAB_HOSTNAME", "gitlab.com")
         if flag("WITH_GITLAB")
         else None,

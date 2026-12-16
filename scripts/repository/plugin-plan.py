@@ -89,6 +89,7 @@ def plan(cfg: dict, arguments: list[str], saved: dict | None = None, *, preview:
             for name,variable in VARIABLES.items():
                 values[name]['enabled'] = saved.get(variable.upper(), '0') == '1'
             values['github']['hostname'] = saved.get('GITHUB_HOSTNAME') or 'github.com'
+            values['github']['file_profile'] = False
             values['gitlab']['hostname'] = saved.get('GITLAB_HOSTNAME') or 'gitlab.com'
             values['network']['name'] = saved.get('NETWORK_NAME','')
         if saved.get('WITH_TTYD_AUTH') == '1' and not auth_selected:
@@ -99,6 +100,8 @@ def plan(cfg: dict, arguments: list[str], saved: dict | None = None, *, preview:
     for name in explicit_fields:
         if not values[name]['enabled']:
             raise ValueError('--' + name + '-hostname requires --' + name)
+    if 'github' in explicit_fields and values['github']['file_profile']:
+        raise ValueError('--github-hostname is for host injection; select a host in gh for a file profile')
     validate_selection(values,entries)
     exports = {variable:int(values[name]['enabled']) for name,variable in VARIABLES.items()}
     exports.update(github_hostname=values['github']['hostname'],gitlab_hostname=values['gitlab']['hostname'],network_name=values['network']['name'],with_ttyd_auth=int(auth_selected),with_ttyd_opt=int(plain),ttyd_credential=auth,resume=int(resume))

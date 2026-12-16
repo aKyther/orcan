@@ -259,6 +259,8 @@ RUN set -eux; \
             "gh_${GH_VERSION}_linux_${gh_arch}/bin/gh"; \
     chmod 0755 /usr/local/bin/gh; \
     gh --version; \
+    install -d /usr/local/libexec; \
+    mv /usr/local/bin/gh /usr/local/libexec/orcan-gh; \
     tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT; \
     curl -fsSL "https://github.com/ast-grep/ast-grep/releases/download/${AST_GREP_VERSION}/app-${sg_arch}.zip" \
         -o "${tmp}/ast-grep.zip"; \
@@ -809,6 +811,7 @@ RUN install -d -m 0755 /etc/orcan \
     && chown root:root /etc/orcan/agents.json /etc/orcan/version
 
 LABEL io.orcan.identity.version="1" \
+      io.orcan.github.file-profile-uid="${USER_UID}" \
       io.orcan.agent.cursor="${INSTALL_CURSOR}" \
       io.orcan.agent.claude="${INSTALL_CLAUDE}" \
       io.orcan.agent.codex="${INSTALL_CODEX}" \

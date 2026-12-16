@@ -180,6 +180,64 @@ def test_one_start_disable_does_not_acquire_configured_host_token(shell, tmp_pat
     assert not (tmp_path / "mounts/compose-github.generated.yml").exists()
 
 
+def test_file_profile_is_private_and_resume_does_not_inject_tokens(shell, tmp_path):
+    config = tmp_path / "orcan.config.json"
+    config.write_text(json.dumps({"plugins": {"github": {"enabled": True, "file_profile": True}}}))
+    original = config.read_bytes()
+    result = shell(
+        'docker() { id -u; }\norcan_cmd_up\norcan_cmd_up --resume\n',
+        GH_TOKEN="fixture-global", GH_ENTERPRISE_TOKEN="fixture-enterprise",
+    )
+    assert result.returncode == 0, result.stderr
+    profile = tmp_path / "auth/github"
+    assert profile.stat().st_mode & 0o777 == 0o700
+    assert profile.parent.stat().st_mode & 0o777 == 0o700
+    assert not (tmp_path / "gh-calls").exists()
+    overlay = json.loads((tmp_path / "mounts/compose-github.generated.yml").read_text())
+    service = overlay["services"]["orcan"]
+    assert service["volumes"] == [{
+        "type": "bind", "source": str(profile), "target": "/run/orcan/github-profile",
+        "bind": {"create_host_path": False},
+    }]
+    for key in ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "GH_HOST"):
+        assert service["environment"][key] == ""
+    saved = json.loads((tmp_path / "mounts/last-up.json").read_text())
+    assert saved["plugins"]["github"]["file_profile"] is True
+    assert "fixture-global" not in result.stdout + result.stderr
+    assert "fixture-enterprise" not in result.stdout + result.stderr
+    assert config.read_bytes() == original
+
+
+@pytest.mark.parametrize("blocker", ["old-image", "symlink", "public-file", "overlapping-mount"])
+def test_file_profile_blocks_unsafe_start_before_compose(shell, tmp_path, blocker):
+    (tmp_path / "orcan.config.json").write_text(json.dumps({
+        "plugins": {"github": {"enabled": True, "file_profile": True}},
+    }))
+    auth = tmp_path / "auth"
+    if blocker == "symlink":
+        other = tmp_path / "elsewhere"
+        other.mkdir(mode=0o700)
+        auth.symlink_to(other, target_is_directory=True)
+    if blocker == "public-file":
+        auth.mkdir(mode=0o700)
+        profile = auth / "github"
+        profile.mkdir(mode=0o700)
+        fixture = profile / "hosts.yml"
+        fixture.write_text("fixture, never read")
+        fixture.chmod(0o644)
+    result = shell(
+        "orcan_cmd_up" if blocker == "old-image" else "docker() { id -u; }\norcan_cmd_up",
+        ORCAN_PROJECTS_ROOT=str(tmp_path) if blocker == "overlapping-mount" else "",
+    )
+    assert result.returncode != 0
+    assert "RUN " not in result.stdout
+    assert not (tmp_path / "gh-calls").exists()
+    if blocker in {"old-image", "overlapping-mount"}:
+        assert not auth.exists()
+    if blocker == "public-file":
+        assert fixture.stat().st_mode & 0o777 == 0o644
+
+
 def test_configured_basic_terminal_auth_fails_before_compose_without_credential(shell, tmp_path):
     (tmp_path / "orcan.config.json").write_text(json.dumps({"plugins": {"ttyd": {"enabled": True, "authentication": "basic"}}}))
     result = shell("orcan_cmd_up", TTYD_CREDENTIAL="")

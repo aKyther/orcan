@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Keep the ambient keyring and environment out of the selected file profile.
+set -euo pipefail
+if [[ "${ORCAN_GITHUB_FILE_PROFILE:-0}" == 1 ]]; then
+    umask 077
+    if ! python3 /usr/local/lib/orcan/github_profile.py --check /run/orcan/github-profile; then
+        printf 'The private Orcan GitHub profile is unavailable or has unsafe permissions.\n' >&2
+        exit 1
+    fi
+    exec env -u GH_TOKEN -u GITHUB_TOKEN -u GH_ENTERPRISE_TOKEN -u GITHUB_ENTERPRISE_TOKEN \
+        -u GH_HOST -u GH_REPO -u GH_DEBUG -u DEBUG -u GH_REFRESH_LOG_PATH -u GH_HTTP_UNIX_SOCKET \
+        GH_CONFIG_DIR=/run/orcan/github-profile DBUS_SESSION_BUS_ADDRESS=unix:path=/dev/null \
+        /usr/local/libexec/orcan-gh "$@"
+fi
+exec /usr/local/libexec/orcan-gh "$@"
