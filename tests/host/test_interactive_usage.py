@@ -265,7 +265,7 @@ def test_launch_role_snapshot_requires_successful_role_injection(monkeypatch, ca
     monkeypatch.setattr(role_launch.os, "isatty", lambda _: True)
     monkeypatch.setattr(role_launch.shutil, "which", lambda _: "/fixture/claude")
     monkeypatch.setattr(role_launch, "role_window_name", lambda _: "reviewer-2")
-    monkeypatch.setattr(role_launch, "runtime_profiles", lambda: {})
+    monkeypatch.setattr(role_launch, "runtime_profiles", dict)
     monkeypatch.setattr(role_launch, "load_profile", lambda *_: "fixture role")
     monkeypatch.setattr(
         role_launch,
