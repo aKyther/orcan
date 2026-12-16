@@ -996,3 +996,36 @@ def test_review_group_reports_partial_scoped_results_and_serializes_returns(tmp_
 
 def each_complete(frames):
     return all(frame.count(b"\x1b[200~") == 1 and frame.count(b"Review ") == 1 for frame in frames)
+
+
+def test_group_expiry_keeps_completed_sibling_provenance(tmp_path):
+    from orcan import review_routes, review
+
+    old = time.time() - review_routes.LIFETIME - 1
+    group_id, first, second = "a" * 32, "b" * 32, "c" * 32
+    shared = {
+        "base": "base", "revision": "head", "author": {},
+        "created": old, "group_id": group_id, "scope": "checked",
+        "request_delivery": "submitted",
+    }
+    group = shared | {"id": group_id, "children": [first, second]}
+    path = review_routes.group_path(tmp_path, group_id)
+    review.save_state(path, group)
+    review.save_state(tmp_path / (first + ".json"), shared | {
+        "id": first, "returned": old, "result": "Fixture", "result_delivery": "submitted",
+    })
+    review.save_state(tmp_path / (second + ".json"), shared | {
+        "id": second, "request_delivery": "ambiguous",
+    })
+    review_routes.prune_expired(tmp_path)
+    review_routes.prune_groups(tmp_path)
+    status = review_routes.group_view(tmp_path, group, results=True)
+    assert status["expected"] == 2 and status["returned"] == status["submitted"] == 1
+    assert status["reviews"][0]["scope"] == "checked"
+    assert status["reviews"][0]["result"] == "Fixture"
+    record_path = tmp_path / (second + ".json")
+    review.save_state(record_path, shared | {"id": second})
+    review_routes.prune_groups(tmp_path)
+    assert not path.exists()
+    assert not record_path.exists()
+    assert not (tmp_path / (first + ".json")).exists()

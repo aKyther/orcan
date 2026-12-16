@@ -288,6 +288,8 @@ def prune_expired(root):
             continue
         with lock(lock_path(root, "request", path.stem)):
             record = json.loads(path.read_text())
+            if record.get("group_id"):
+                continue
             # Other tmux servers may be active for the same Unix user.
             # Expiry cannot establish whether a pasted draft is still present.
             active_reservation = "ambiguous" in (
@@ -496,8 +498,29 @@ def recover_groups(root, save):
 def prune_groups(root):
     for path in root.glob("group-*.json"):
         group = json.loads(path.read_text())
-        if not any((root / (child + ".json")).exists() for child in group["children"]):
-            path.unlink()
+        if time.time() - group["created"] < LIFETIME:
+            continue
+        identifiers = group["children"]
+        locks = {lock_path(root, "request", identifier) for identifier in identifiers}
+        with contextlib.ExitStack() as context:
+            for guard in sorted(locks):
+                context.enter_context(lock(guard))
+            children = [
+                root / (identifier + ".json")
+                for identifier in identifiers
+                if (root / (identifier + ".json")).exists()
+            ]
+            for child in children:
+                record = json.loads(child.read_text())
+                if "ambiguous" in (
+                    record["request_delivery"],
+                    record.get("result_delivery"),
+                ):
+                    break
+            else:
+                for child in children:
+                    child.unlink()
+                path.unlink()
 
 
 def request_group(server, root, args, send, resolve_revision, git, save):
