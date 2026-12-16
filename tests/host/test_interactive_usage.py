@@ -78,6 +78,7 @@ def test_claude_existing_exporter_and_missing_receiver_are_passthrough(
 ):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / ".claude"))
     monkeypatch.setattr(
         usage_launch.subprocess,
         "check_output",
@@ -105,3 +106,97 @@ def test_claude_existing_exporter_and_missing_receiver_are_passthrough(
         == original
     )
     assert "client settings preserved" in capsys.readouterr().err
+
+
+def test_distinct_claude_dimensions_do_not_share_a_watermark(tmp_path):
+    launch = SimpleNamespace(id="launch", agent="claude", started_ns=100)
+    with diagnostics.connect(tmp_path / "state") as db:
+        db.execute(
+            "INSERT INTO usage_launches VALUES ('launch', 100, 'claude', 'one', 'tab')"
+        )
+        for _ in range(2):
+            interactive_usage.store_observations(
+                db,
+                launch,
+                [
+                    (
+                        SESSION,
+                        interactive_usage.Counter(
+                            SESSION,
+                            "claude-fixture",
+                            "new_input",
+                            101,
+                            105,
+                            n,
+                            (dimension,),
+                        ),
+                    )
+                    for n, dimension in [(10, "interactive"), (25, "agent")]
+                ],
+                105,
+            )
+        rows = interactive_usage.usage_window(db, 100, 110)["observations"]
+        assert rows[0]["tokens"] == 35
+
+
+def test_review_collector_route_has_one_writer_and_replay_is_idempotent(
+    tmp_path, monkeypatch
+):
+    import time
+    from pathlib import Path
+
+    from orcan import usage_export
+
+    monkeypatch.syspath_prepend(
+        str(Path(__file__).resolve().parents[2] / "plugins/diagnostics")
+    )
+    import usage_ingest
+
+    state = tmp_path / "instance"
+    monkeypatch.setenv("ORCAN_DIAGNOSTICS_STATE", str(state))
+    monkeypatch.setenv("ORCAN_DIAGNOSTICS_ENABLED", "1")
+    monkeypatch.setenv("ORCAN_DIAGNOSTICS_INTERACTIVE_USAGE", "1")
+    runtime = diagnostics.Runtime("fixture", 1)
+    monkeypatch.setattr(diagnostics, "current_runtime", lambda: runtime)
+    sink = usage_ingest.Sink(state)
+    now = time.time()
+    event = diagnostics.ReviewEvent(
+        "event", now, "message_submitted", "request", "message", payload_bytes=19
+    )
+    exported = []
+    monkeypatch.setattr(
+        usage_export, "export_review_event", lambda _, row: exported.append(row)
+    )
+
+    diagnostics.emit_review_event(event)
+    assert exported == [event]
+    assert not state.exists()
+
+    values = [
+        {"key": "event_id", "value": {"stringValue": "event"}},
+        {"key": "request_id", "value": {"stringValue": "request"}},
+        {"key": "kind", "value": {"stringValue": "message_submitted"}},
+        {"key": "mode", "value": {"stringValue": "message"}},
+        {"key": "captured", "value": {"doubleValue": now}},
+        {"key": "payload_bytes", "value": {"intValue": "19"}},
+        {"key": "prompt", "value": {"stringValue": "fixture-marker-must-not-persist"}},
+    ]
+    resource = [
+        {
+            "resource": {
+                "attributes": [
+                    {"key": "orcan.review", "value": {"stringValue": sink.review_token}}
+                ]
+            },
+            "scopeLogs": [{"logRecords": [{"attributes": values}]}],
+        }
+    ]
+    for _ in range(2):
+        sink.ingest("/v1/logs", {"resourceLogs": resource})
+    with diagnostics.connect(state, readonly=True) as db:
+        report = diagnostics.activity_window(db, now - 1, now + 1)
+        assert (report["submitted_messages"], report["payload_bytes"]) == (1, 19)
+    assert (
+        b"fixture-marker-must-not-persist"
+        not in (state / "observations.sqlite").read_bytes()
+    )

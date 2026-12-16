@@ -17,20 +17,20 @@ ENDPOINT = "http://127.0.0.1:14317"
 
 def existing_claude_settings(cwd):
     if any(
-        key.startswith("OTEL_")
-        or key
-        in {
-            "CLAUDE_CODE_ENABLE_TELEMETRY",
-            "CLAUDE_CODE_CONFIG_DIR",
-            "CLAUDE_CONFIG_DIR",
-        }
+        key.startswith("OTEL_") or key == "CLAUDE_CODE_ENABLE_TELEMETRY"
         for key in os.environ
     ):
+        return True
+    if "CLAUDE_CODE_CONFIG_DIR" in os.environ:
+        return True
+    default_dir = Path.home() / ".claude"
+    effective_dir = Path(os.environ.get("CLAUDE_CONFIG_DIR", str(default_dir)))
+    if effective_dir != default_dir:
         return True
     managed = Path("/etc/claude-code")
     if managed.exists():
         return True
-    candidates = [Path.home() / ".claude/settings.json"]
+    candidates = [effective_dir / "settings.json"]
     for folder in (cwd, *cwd.parents):
         candidates.extend(
             folder / ".claude" / name
@@ -120,8 +120,13 @@ def launch_telemetry(client, program, original, args, options):
 
     options = interactive_options(client, original, options)
     if options is None or client not in VERSIONS:
-        if client == "codex" and any(arg.split("=")[0] in ("--profile", "-p") for arg in original):
-            print("Orcan interactive usage unavailable for an explicit Codex profile; client settings preserved", file=sys.stderr)
+        if client == "codex" and any(
+            arg.split("=")[0] in ("--profile", "-p") for arg in original
+        ):
+            print(
+                "Orcan interactive usage unavailable for an explicit Codex profile; client settings preserved",
+                file=sys.stderr,
+            )
         return args
     _, config_args, cwd, _ = options
     try:

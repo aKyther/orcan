@@ -8,13 +8,15 @@ import socket
 import socketserver
 import sqlite3
 import stat
+import struct
 import threading
 import time
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-from orcan import diagnostics
+from orcan import diagnostics, usage_export
 from orcan import interactive_usage as usage
+from orcan.review_routes import process_start
 
 MAX_BODY = 1024 * 1024
 MAX_LAUNCHES = 256
@@ -29,6 +31,9 @@ class Launch:
     id: str
     agent: str
     started_ns: int
+    pid: int
+    process_start_ticks: str
+    exited_at: float | None = None
     anchors: dict = field(default_factory=dict)
     pending: dict = field(default_factory=dict)
 
@@ -46,6 +51,11 @@ class Registration(socketserver.StreamRequestHandler):
         self.connection.settimeout(1)
         try:
             request = json.loads(self.rfile.readline(512))
+            if not isinstance(request, dict):
+                return
+            if request.get("kind") == "review":
+                self.wfile.write(self.server.sink.review_token.encode() + b"\n")
+                return
             agent, workspace, tab_id = (
                 request[key] for key in ("agent", "workspace", "tab_id")
             )
@@ -54,12 +64,32 @@ class Registration(socketserver.StreamRequestHandler):
             workspace = diagnostics.required_id(workspace)
             tab_id = diagnostics.required_id(tab_id)
             now = time.time()
-            launch = Launch(secrets.token_hex(16), agent, time.time_ns())
+            pid, uid, _ = struct.unpack(
+                "3i",
+                self.connection.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12),
+            )
+            if uid != os.getuid():
+                return
+            launch = Launch(
+                secrets.token_hex(16),
+                agent,
+                time.time_ns(),
+                pid,
+                process_start(str(pid)),
+            )
             capability = secrets.token_hex(24)
             sink = self.server.sink
             with sink.lock:
                 for key, old in list(sink.launches.items()):
-                    if now - old.started_ns / 1e9 >= diagnostics.RETENTION_SECONDS:
+                    try:
+                        running = process_start(str(old.pid)) == old.process_start_ticks
+                    except (OSError, ValueError, IndexError):
+                        running = False
+                    if not running and old.exited_at is None:
+                        old.exited_at = now
+                    if now - old.started_ns / 1e9 >= diagnostics.RETENTION_SECONDS or (
+                        old.exited_at is not None and now - old.exited_at >= 10
+                    ):
                         del sink.launches[key]
                 if len(sink.launches) >= MAX_LAUNCHES:
                     return
@@ -110,7 +140,7 @@ class Ingest(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_POST(self):
-        if self.path not in ("/v1/metrics", "/v1/traces"):
+        if self.path not in ("/v1/metrics", "/v1/traces", "/v1/logs"):
             self.send_error(404)
             return
         try:
@@ -147,9 +177,13 @@ class Sink:
     def __init__(self, state):
         self.state = state
         self.launches = {}
+        self.review_token = secrets.token_hex(24)
         self.lock = threading.Lock()
 
     def ingest(self, route, payload):
+        if route == "/v1/logs":
+            self.ingest_review(payload)
+            return
         metric = route == "/v1/metrics"
         key = "resourceMetrics" if metric else "resourceSpans"
         context_key = "orcan.launch" if metric else "env"
@@ -182,6 +216,38 @@ class Sink:
                         db.execute("BEGIN IMMEDIATE")
                         usage.store_observations(db, launch, observations, now)
                         diagnostics.retain(db, now)
+
+    def ingest_review(self, payload):
+        events = []
+        for resource in usage.children(payload, "resourceLogs"):
+            key = usage.attributes(resource.get("resource"), {"orcan.review"}).get(
+                "orcan.review"
+            )
+            if not isinstance(key, str) or not secrets.compare_digest(
+                key, self.review_token
+            ):
+                continue
+            for scope in usage.children(resource, "scopeLogs"):
+                for entry in usage.children(scope, "logRecords"):
+                    values = usage.attributes(
+                        entry, usage_export.EVENT_FIELDS, numbers=True
+                    )
+                    try:
+                        event = diagnostics.ReviewEvent(**values)
+                        diagnostics.review_values("collector", event)
+                    except (TypeError, ValueError):
+                        continue
+                    events.append(event)
+        if events:
+            runtime = diagnostics.current_runtime()
+            with diagnostics.connect(self.state) as db:
+                diagnostics.remember_run(db, runtime)
+                for event in events:
+                    try:
+                        diagnostics.remember_event(db, runtime.id, event)
+                    except ValueError:
+                        continue
+                diagnostics.retain(db, time.time())
 
 
 @contextlib.contextmanager

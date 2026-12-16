@@ -199,7 +199,7 @@ def connect(directory: Path, *, readonly=False):
                                 version == 0 or "usage_" in statement
                             ):
                                 db.execute(statement)
-                    elif version == 1:
+                    if version == 1:
                         db.execute(
                             "ALTER TABLE review_events ADD COLUMN monotonic_seconds REAL"
                         )
@@ -257,10 +257,10 @@ def remember_sample(db, run_id: str, sample: Sample):
     )
 
 
-def remember_event(db, run_id: str, event: ReviewEvent):
+def review_values(run_id: str, event: ReviewEvent):
     if event.mode not in MODES or event.kind not in EVENTS:
         raise ValueError("Unknown diagnostics review event")
-    values = (
+    return (
         required_id(event.event_id),
         required_id(run_id),
         nonnegative(event.captured),
@@ -286,6 +286,10 @@ def remember_event(db, run_id: str, event: ReviewEvent):
         nonnegative(event.cached_input_tokens),
         nonnegative(event.cache_write_tokens),
     )
+
+
+def remember_event(db, run_id: str, event: ReviewEvent):
+    values = review_values(run_id, event)
     inserted = db.execute(
         "INSERT INTO review_events VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
         "ON CONFLICT(event_id) DO NOTHING",
@@ -632,6 +636,11 @@ def emit_review_event(event: ReviewEvent) -> None:
     if not state or os.environ.get("ORCAN_DIAGNOSTICS_ENABLED") != "1":
         return
     try:
+        if os.environ.get("ORCAN_DIAGNOSTICS_INTERACTIVE_USAGE") == "1":
+            from orcan.usage_export import export_review_event
+
+            export_review_event(Path(state), event)
+            return
         runtime = current_runtime()
         with connect(Path(state)) as db:
             remember_run(db, runtime)

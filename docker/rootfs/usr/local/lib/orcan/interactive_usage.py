@@ -32,6 +32,7 @@ class Counter:
     started: int
     ended: int
     value: int
+    dimensions: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -51,12 +52,17 @@ def children(node, key):
     )
 
 
-def attributes(node, keys):
+def attributes(node, keys, *, numbers=False):
     result = {}
     for row in children(node, "attributes"):
         key, value = row.get("key"), row.get("value")
         if isinstance(key, str) and key in keys and isinstance(value, dict):
-            result[key] = value.get("stringValue", value.get("intValue"))
+            if numbers and "intValue" in value:
+                result[key] = integer(value["intValue"])
+            elif numbers and "doubleValue" in value:
+                result[key] = value["doubleValue"]
+            else:
+                result[key] = value.get("stringValue", value.get("intValue"))
     return result
 
 
@@ -95,7 +101,17 @@ def claude_counters(payload):
                 ):
                     continue
                 for point in children(total, "dataPoints"):
-                    tags = attributes(point, {"session.id", "model", "type"})
+                    tags = attributes(
+                        point,
+                        {
+                            "session.id",
+                            "model",
+                            "type",
+                            "query_source",
+                            "service_tier",
+                            "speed",
+                        },
+                    )
                     session = matching(tags.get("session.id"), SESSION)
                     model = matching(tags.get("model"), MODEL)
                     kind = tags.get("type")
@@ -103,7 +119,7 @@ def claude_counters(payload):
                     started = integer(point.get("startTimeUnixNano"))
                     ended = integer(point.get("timeUnixNano"))
                     value = integer(
-                        point.get("asInt", point.get("asDouble")), maximum=2**53
+                        point.get("asInt", point.get("asDouble")), maximum=10**12
                     )
                     if (
                         session
@@ -114,7 +130,13 @@ def claude_counters(payload):
                         and 0 < started < ended
                         and value is not None
                     ):
-                        yield Counter(session, model, category, started, ended, value)
+                        dimensions = tuple(
+                            matching(tags.get(key), MODEL) or ""
+                            for key in ("query_source", "service_tier", "speed")
+                        )
+                        yield Counter(
+                            session, model, category, started, ended, value, dimensions
+                        )
 
 
 def codex_spans(payload):
@@ -136,7 +158,7 @@ def codex_spans(payload):
                     tags = attributes(span, CODEX_KEYS.values())
                     tokens = {}
                     for category, key in CODEX_KEYS.items():
-                        value = integer(tags.get(key), maximum=2**53)
+                        value = integer(tags.get(key), maximum=10**12)
                         if value is not None:
                             tokens[category] = value
                     if span_id and ended and {"input", "output"} <= tokens.keys():
@@ -159,7 +181,12 @@ def store_observations(db, launch, observations, now):
         session_id = opaque(launch.agent, session)
         if isinstance(value, Counter):
             series = opaque(
-                launch.id, session_id, value.model, value.category, value.started
+                launch.id,
+                session_id,
+                value.model,
+                value.category,
+                value.started,
+                value.dimensions,
             )
             previous = db.execute(
                 "SELECT ended, value FROM usage_watermarks WHERE id = ?", (series,)
@@ -185,12 +212,18 @@ def store_observations(db, launch, observations, now):
                 >= 512
             ):
                 continue
+            if (
+                previous is None
+                and db.execute("SELECT count(*) FROM usage_watermarks").fetchone()[0]
+                >= 50_000
+            ):
+                continue
             db.execute(
                 "INSERT INTO usage_watermarks VALUES (?, ?, ?, ?) "
                 "ON CONFLICT(id) DO UPDATE SET ended=excluded.ended, value=excluded.value",
                 (series, launch.id, value.ended, value.value),
             )
-            if count:
+            if count or previous is None:
                 db.execute(
                     "INSERT OR IGNORE INTO usage_observations VALUES (?, ?, ?, ?, ?, ?, ?)",
                     (

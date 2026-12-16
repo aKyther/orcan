@@ -279,25 +279,38 @@ def test_monotonic_timing_ignores_a_backward_wall_clock(tmp_path):
         assert diagnostics.compare_window(db, 0, 20)["median_first_result_seconds"] == 5
 
 
-@pytest.mark.parametrize("old_version", [1, 2])
+@pytest.mark.parametrize("old_version", [1, 2, 3])
 def test_schema_migration_keeps_history(tmp_path, old_version):
     root = tmp_path / "instance"
     root.mkdir(mode=0o700)
     path = root / "observations.sqlite"
     sqlite = sqlite3.connect(path)
     try:
-        old_schema = (
-            diagnostics.SCHEMA.split("cost_usd REAL", 1)[0] + "cost_usd REAL\n);"
-        )
-        sqlite.executescript(old_schema + "PRAGMA user_version=1;")
+        ddl = diagnostics.SCHEMA[
+            diagnostics.SCHEMA.index("CREATE TABLE IF NOT EXISTS runs") :
+        ]
+        if old_version == 1:
+            ddl = ddl.split("cost_usd REAL", 1)[0] + "cost_usd REAL\n);"
+        elif old_version == 2:
+            ddl = ddl.split("attempt INTEGER", 1)[0] + "attempt INTEGER\n);"
+        sqlite.executescript(ddl + f"PRAGMA user_version={old_version};")
         sqlite.execute("INSERT INTO runs (id, started) VALUES ('old', 1)")
         sqlite.commit()
     finally:
         sqlite.close()
     path.chmod(0o600)
     with diagnostics.connect(root) as db:
-        assert diagnostics.recent(db)["schema"] == 4
-        assert diagnostics.recent(db)["runs"][0]["id"] == "old"
+        diagnostics.remember_event(
+            db,
+            "old",
+            diagnostics.ReviewEvent(
+                "event", 2, "message_submitted", "request", "message", payload_bytes=13
+            ),
+        )
+        snapshot = diagnostics.recent(db)
+        assert snapshot["schema"] == 4
+        assert snapshot["runs"][0]["id"] == "old"
+        assert snapshot["review_events"][0]["payload_bytes"] == 13
 
 
 def test_runtime_keeps_first_start_time_across_btime_change(tmp_path):

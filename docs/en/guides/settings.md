@@ -211,7 +211,10 @@ uses its terminal completion span when it can be linked to a native
 conversation. Existing, managed and ambiguous exporter configurations take
 precedence. Orcan leaves those launches unchanged and reports collection as
 unavailable. The local receiver never forwards telemetry to an external
-destination.
+destination. With interactive collection enabled, Orcan's safe review events
+also go through this Collector. The adapter deduplicates their event IDs.
+An outage can leave observation gaps while review execution, delivery and
+saved results continue independently.
 
 In **Messages and measured input**, select a window and filter by workspace,
 pane or interactive session ID. The separate interactive table shows
@@ -220,7 +223,9 @@ CLI users can add `--session-id ID` to `orcan plugins diagnostics --start UNIX
 --end UNIX`. An unobserved launch means usage is unavailable. Window
 attribution uses the recorded observation time. No raw session ID, request
 content, account identifier or credential is stored. The receiver can miss
-unflushed exports and launches opened during an outage.
+unflushed exports and launches opened during an outage. If the diagnostics
+ingestion process restarts, launch registrations expire and an agent needs
+a fresh launch or resume to collect again.
 
 See the [Claude Code monitoring options](https://code.claude.com/docs/en/monitoring-usage)
 and [Codex OpenTelemetry configuration](https://learn.chatgpt.com/docs/config-file/config-advanced#observability-and-telemetry).
