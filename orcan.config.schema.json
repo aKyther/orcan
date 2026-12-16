@@ -769,6 +769,19 @@
         }
       }
     },
+    "tool_config_mounts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["source", "tool"],
+        "properties": {
+          "source": {"type": "string", "description": "Existing absolute Linux directory or ~/ path on the Orcan host."},
+          "tool": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$", "description": "Single subdirectory below the container developer's .config."},
+          "access": {"enum": ["ro", "rw"], "default": "ro"}
+        }
+      }
+    },
     "tmux": {
       "type": "object",
       "additionalProperties": false,

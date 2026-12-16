@@ -21,6 +21,7 @@ sys.path.insert(
 )
 from config_io import config_write_lock, die, discover_config, dump_config
 from config_io import load_config as load_user_config
+from tool_config_mounts import blockers as tool_mount_blockers, compose_lines as tool_mount_lines
 from host_config import HOST_PATH_FIELDS, host_environment
 from host_config import resolve_settings as _resolved_runtime_settings
 from orcan.identity import validate_identity
@@ -396,7 +397,7 @@ def _is_under(child: Path, parent: Path) -> bool:
 
 
 def write_compose_projects(
-    workspaces: list[dict], repo_root: Path, managed_root: Path | None = None, storage_root: str = ""
+    workspaces: list[dict], repo_root: Path, managed_root: Path | None = None, storage_root: str = "", tool_mounts: list[dict[str, str]] | None = None
 ) -> str:
     """One bind for all workspace metas + parity binds for every project path.
 
@@ -427,6 +428,12 @@ def write_compose_projects(
 
     if managed_root is not None:
         parity_paths = {p for p in parity_paths if not _is_under(Path(p), managed_root)}
+
+    if tool_mounts:
+        issues = tool_mount_blockers(tool_mounts, (*parity_paths, managed_root, storage_root))
+        if issues:
+            die("\n".join(issues))
+        lines.extend(tool_mount_lines(tool_mounts))
 
     for path in sorted(parity_paths):
         if storage_root and Path(path).is_relative_to(Path(storage_root)):
@@ -700,6 +707,10 @@ def main() -> None:
         }
     if ownership_config is not None:
         lock = config_write_lock(ownership_config.resolve())
+    project_overlay = write_compose_projects(
+        built["workspaces"], root, Path(host["ORCAN_PROJECTS_ROOT"]), host["ORCAN_STORAGE_ROOT"],
+        built["runtime"].get("tool_config_mounts"),
+    )
     with lock:
         if ownership_config is not None:
             current_config = load_config(ownership_config)
@@ -714,12 +725,7 @@ def main() -> None:
         runtime_path.write_text(
             json.dumps(built["runtime"], indent=2) + "\n", encoding="utf-8"
         )
-        compose_path.write_text(
-            write_compose_projects(
-                built["workspaces"], root, Path(host["ORCAN_PROJECTS_ROOT"]), host["ORCAN_STORAGE_ROOT"]
-            ),
-            encoding="utf-8",
-        )
+        compose_path.write_text(project_overlay, encoding="utf-8")
         manifest_path.write_text(
             json.dumps(write_workspace_manifest(built["runtime"]), indent=2) + "\n",
             encoding="utf-8",

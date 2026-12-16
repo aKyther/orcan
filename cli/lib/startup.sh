@@ -11,6 +11,9 @@ orcan_startup_stage() {
 orcan_startup_check_inputs() {
     orcan_load_config || return
     orcan_require_generated || return
+    if [[ "${ORCAN_TOOL_CONFIG_MOUNTS:-0}" == 1 ]]; then
+        orcan_host_python "${ORCAN_SCRIPTS}/tool_config_mounts.py" "${ORCAN_CONFIG_HOST}" || return
+    fi
     if [[ -n "${ORCAN_STORAGE_ROOT:-}" ]]; then
         orcan_host_python "${ORCAN_ROOT}/docker/rootfs/usr/local/lib/orcan/storage_config.py" || return
     fi

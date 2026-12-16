@@ -61,6 +61,42 @@ receives `GITLAB_HOST` and `GITLAB_TOKEN`; alternative token variables and
 access mode. `ORCAN_GITLAB_TOKEN` is internal and temporary, not persisted.
 See [GitLab access](cli.md#gitlab-access).
 
+## Host tool config mounts
+
+Open **Tool config mounts** in `orcan settings` to edit the selected
+instance's list. For example:
+
+```json
+{
+  "tool_config_mounts": [
+    {"source": "~/.config/polarion-test", "tool": "polarion-test"},
+    {"source": "~/.config/confluence-test", "tool": "confluence-test", "access": "rw"}
+  ]
+}
+```
+
+Each destination is one subdirectory under `/home/developer/.config`.
+The source must already exist on the Linux host running Orcan. Under WSL,
+`~/` refers to the selected distribution's home. The Docker daemon must
+be able to see the same Linux path. Whole home or `.config` mounts,
+symlinked paths, and destinations overlapping Orcan, an agent, or another
+mount are rejected.
+
+Read-only is the default. Choose `rw` only if the container tool should
+edit the original files on the host. A bind hides files already present
+at the container destination until the mount is removed. A tool can read
+its own files, including its `.env`, through the bind. Orcan only passes
+mount metadata to Compose.
+
+Save and Sync, then inspect `orcan up --plan`. Start or recreate the
+selected instance to apply a changed bind. The host directory persists
+across image rebuilds and container recreation.
+
+The optional v1 Studio probe field `context.configuration.tool_config_mounts`
+contains authored mount metadata and Sync/recreation guidance. It does not
+enumerate files or report live mounts. The Studio mount editor remains a
+separate implementation.
+
 ## Upgrade from dotenv configuration
 
 Orcan no longer reads, writes or sources `.env`. Compose receives validated settings

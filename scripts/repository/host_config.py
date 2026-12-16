@@ -15,6 +15,7 @@ from orcan.plugin_registry import resolve as resolve_plugins
 from orcan.storage_config import resolve as resolve_storage
 from orcan.tmux_layout import resolve as resolve_tmux
 from path_guards import checked_project_dir
+from tool_config_mounts import resolve as resolve_tool_mounts
 
 
 def resolve_settings(cfg: dict) -> dict:
@@ -30,6 +31,7 @@ def resolve_settings(cfg: dict) -> dict:
 
     try:
         tmux = resolve_tmux(cfg.get("tmux"))
+        tool_mounts = resolve_tool_mounts(cfg.get("tool_config_mounts", []))
     except (TypeError, ValueError) as error:
         die(str(error))
     cockpit = cfg.get("cockpit", {})
@@ -58,6 +60,7 @@ def resolve_settings(cfg: dict) -> dict:
         "executor": executor,
         "plugins": plugins,
         "tmux": tmux,
+        **({"tool_config_mounts": tool_mounts} if tool_mounts else {}),
         "ttyd": ttyd,
         "resources": {
             "cpus": resources.get("cpus", RESOURCE_DEFAULTS["cpus"]),
@@ -177,6 +180,7 @@ def host_environment(cfg: dict, home: Path, runtime: dict | None = None) -> dict
         "WORKSPACE_NAME": ws.get("name", ""),
         "WORKSPACE_META_PATH": ws.get("meta_path", ""),
         "TMUX_HISTORY_LIMIT": settings["tmux"]["history_limit"],
+        "ORCAN_TOOL_CONFIG_MOUNTS": int(bool(settings.get("tool_config_mounts"))),
         "USER_UID": os.getuid(), "USER_GID": os.getgid(),
         "DOCKER_GID": Path("/var/run/docker.sock").stat().st_gid if Path("/var/run/docker.sock").exists() else 999,
         "TZ": cfg.get("timezone", "UTC"),

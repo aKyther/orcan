@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Mount selected host tool configuration directories in an instance with read-only access by default.
 - Let Studio review and save initial terminal tab layouts through an Orcan-owned settings plan.
 - Persist GitHub CLI logins across container recreation with an opt-in private file profile per instance.
 - Use an Orcan GitHub file profile explicitly from the Linux host with `orcan gh`.

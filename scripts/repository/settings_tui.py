@@ -29,6 +29,7 @@ from orcan.review_settings import resolve_review
 from orcan.storage_config import resolve as resolve_storage
 from orcan.tmux_layout import NAMES_FIELD, ROLE_PRESET
 from settings_model import SettingsModel
+from tool_config_mounts import resolve as resolve_tool_mounts
 
 REVIEW_FIELDS = {
     'client': 'Review client (claude or codex)',
@@ -122,6 +123,15 @@ def detail_rows(model, page, width=100):
             (None, 'Recognized names activate roles on supported agent launches.', ''),
             (None, 'Save and Sync for new workspace sessions.', ''),
         ] + [(key, key.replace('_', ' ').capitalize(), str(values[key])) for key in fields]
+    if page == 'tool-mounts':
+        authored = model.data.get('tool_config_mounts', [])
+        return [
+            ('edit', 'Edit tool config mounts (JSON array)', json.dumps(authored)),
+            *((
+                None, entry['target'], f'{entry["source"]} ({entry["access"]})'
+            ) for entry in resolve_tool_mounts(authored)),
+            (None, 'Read-only by default. Save, Sync, then recreate the container.', ''),
+        ]
     if page=='workspaces':
         workspaces=model.data.get('workspaces',[])
         return [('manage','Open workspace manager','Save or discard this draft first' if model.dirty else 'Workspace changes have their own review/save')]+[(None,ws.get('name','unnamed'),str(len(ws.get('projects',[])))+' projects') for ws in workspaces]
@@ -155,6 +165,7 @@ def rows(model, page, width=100):
             ('tmux', 'Terminal layout', 'Windows and history'),
             ('storage', 'Artifact storage', 'Host path, SSHFS and large temporary files'),
             ('paths', 'Host paths', 'Data, cache, workspaces, sandbox and plugins'),
+            ('tool-mounts', 'Tool config mounts', 'Use existing host tool directories'),
             ('json', 'Edit all settings as JSON', 'Open a temporary draft in your editor'),
             ('review', 'Review and save', 'Changes and next steps'),
             ('reload', 'Reload configuration', 'Discard this draft'),
@@ -467,6 +478,10 @@ def run_screen(screen,model):
                     proposed = model.data.get('review', {}) | {item: value}
                     resolve_review({'review': proposed})
                     model.data['review'] = proposed
+            elif page == 'tool-mounts':
+                value = _prompt_line(screen, items[selected][1], items[selected][2])
+                if value is not None:
+                    model.set_tool_config_mounts(json.loads(value))
             elif page == 'tmux' and item in ('count', 'preset'):
                 model.set_tmux(NAMES_FIELD, list(ROLE_PRESET) if item == 'preset' else None)
             elif page in ('container','tmux'):

@@ -28,6 +28,7 @@ from orcan.plugin_registry import resolve as resolve_plugins
 from orcan.review_settings import resolve_review
 from orcan.storage_config import resolve as resolve_storage
 from orcan.tmux_layout import NAMES_FIELD
+from tool_config_mounts import blockers as tool_mount_blockers, resolve as resolve_tool_mounts
 
 
 def validate_host(data, home):
@@ -218,6 +219,16 @@ class SettingsModel:
         validate_selection(self.plugins())
         if 'build' in self.data: image_profile(self.data)
 
+    def set_tool_config_mounts(self, value):
+        mounts = resolve_tool_mounts(value)
+        issues = tool_mount_blockers(mounts, [self.paths()['ORCAN_PROJECTS_ROOT']])
+        if issues:
+            raise ValueError('\n'.join(issues))
+        proposed = copy.deepcopy(self.data)
+        proposed['tool_config_mounts'] = value
+        validate_host(proposed, self.home)
+        self.data = proposed
+
     def _effective_config(self, data, plugins):
         effective = copy.deepcopy(data)
         effective['resources'] = RESOURCE_DEFAULTS | PROCESS_DEFAULTS | data.get('resources', {})
@@ -226,6 +237,7 @@ class SettingsModel:
         effective['timezone'] = data.get('timezone', 'UTC')
         effective['plugins'] = plugins
         effective['storage'] = resolve_storage(data.get('storage'))
+        effective['tool_config_mounts'] = resolve_tool_mounts(data.get('tool_config_mounts', []))
         effective.update(self.paths(data))
         for legacy in ('executor', 'executor_port', 'ttyd'):
             effective.pop(legacy, None)
@@ -252,7 +264,7 @@ class SettingsModel:
         )
         startup_changed = build_changed or history_changed or startup_plugins_changed or any(
             new.get(key) != old.get(key)
-            for key in ('image', 'timezone', 'resources', 'workspaces', 'storage', *HOST_PATH_FIELDS)
+            for key in ('image', 'timezone', 'resources', 'workspaces', 'storage', 'tool_config_mounts', *HOST_PATH_FIELDS)
         )
         if startup_changed:
             actions += ['orcan up --plan', 'orcan up (after active background jobs finish)']
@@ -266,6 +278,8 @@ class SettingsModel:
             notes.append('Storage changes need sync and container recreation after active jobs finish. Existing artifacts are not moved.')
         if self.paths() != self.paths(self.original):
             notes.append('Path changes can require container recreation. Move existing agent data or managed worktrees separately before applying new paths.')
+        if resolve_tool_mounts(self.data.get('tool_config_mounts', [])) != resolve_tool_mounts(self.original.get('tool_config_mounts', [])):
+            notes.append('Tool config mounts need Sync and container recreation. The bind hides any files already at its container destination.')
         if self.dirty and not self.effective_dirty:
             notes.append('Only explicit defaults or configuration layout changed; sync refreshes prepared files without build or startup.')
         elif self.next_actions() == ['orcan sync']:
@@ -274,6 +288,13 @@ class SettingsModel:
 
     def review(self):
         lines=[]
+        old_mounts = resolve_tool_mounts(self.original.get('tool_config_mounts', []))
+        new_mounts = resolve_tool_mounts(self.data.get('tool_config_mounts', []))
+        if old_mounts != new_mounts:
+            lines.append('Tool config mounts:')
+            lines.extend(f'{item["source"]} → {item["target"]} ({item["access"]})' for item in new_mounts)
+            if not new_mounts:
+                lines.append('Remove all configured tool mounts')
         old_review = resolve_review(self.original)
         for key, value in resolve_review(self.data).items():
             if old_review.get(key) != value:

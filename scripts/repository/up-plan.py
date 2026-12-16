@@ -18,6 +18,7 @@ from orcan.github_profile import MOUNT as GITHUB_PROFILE_MOUNT, host_path as git
 from orcan.image_profile import resolve as image_profile, requirements
 from orcan.plugin_registry import catalog
 from path_guards import checked_project_dir
+from tool_config_mounts import blockers as tool_mount_blockers
 
 planner = runpy.run_path(str(Path(__file__).with_name('plugin-plan.py')))['plan']
 
@@ -29,6 +30,7 @@ def preview(config: Path, home: Path, arguments: list[str], saved_path: Path | N
     saved = json.loads(saved_path.read_text()) if '--resume' in arguments and saved_path and saved_path.is_file() else None
     resolved = planner(cfg, arguments, saved, preview=True)
     plugins = json.loads(resolved['ORCAN_PLUGINS_JSON'])
+    settings = resolve_settings(cfg)
     host = host_environment(cfg, home, runtime)
     selected = resolved['ORCAN_ACTIVE_PLUGINS'].split()
     mounts = [
@@ -58,7 +60,9 @@ def preview(config: Path, home: Path, arguments: list[str], saved_path: Path | N
                        'host_mountpoint':host['ORCAN_STORAGE_MOUNT'],
                        'create_host_path':False})
     # Read the existing configuration shape without generating workspace directories.
-    normalize = runpy.run_path(str(Path(__file__).with_name('apply-config.py')))['normalize_workspaces_raw']
+    config_compiler = runpy.run_path(str(Path(__file__).with_name('apply-config.py')))
+    normalize = config_compiler['normalize_workspaces_raw']
+    project_paths = set()
     for index,workspace in enumerate(normalize(cfg if cfg else {"workspaces": []})):
         if not isinstance(workspace,dict): raise ValueError("workspace must be an object")
         if workspace.get('enabled') is False: continue
@@ -72,6 +76,7 @@ def preview(config: Path, home: Path, arguments: list[str], saved_path: Path | N
             if not isinstance(source,str) or not Path(source).is_absolute():
                 raise ValueError('project paths must be absolute')
             source = str(checked_project_dir(source, must_exist=False))
+            project_paths.add(source)
             # Managed projects are already covered by the stable root bind.
             if Path(source).is_relative_to(Path(host['ORCAN_PROJECTS_ROOT'])): continue
             mounts.append({'source':source,'target':source,'read_only':False,'purpose':'project'})
@@ -94,6 +99,17 @@ def preview(config: Path, home: Path, arguments: list[str], saved_path: Path | N
             credentials.append({'plugin':name, 'action':'resolve host login or process credential at startup; not inspected'})
     if plugins['ttyd']['enabled'] and (plugins['ttyd']['authentication']=='basic' or resolved['with_ttyd_auth']):
         credentials.append({'plugin':'ttyd','action':'transient terminal credential required at startup; not inspected'})
+    tool_mounts = settings.get("tool_config_mounts", [])
+    tool_issues = []
+    if tool_mounts:
+        protected = [mount["target"] for mount in mounts]
+        protected.extend(config_compiler["worktree_git_dir_paths"](project_paths))
+        tool_issues = tool_mount_blockers(tool_mounts, protected)
+        mounts.extend(
+            {"source": mount["source"], "target": mount["target"], "read_only": mount["access"] == "ro",
+             "purpose": "host tool configuration", "create_host_path": False}
+            for mount in tool_mounts
+        )
     generated = [runtime_path, Path(host['ORCAN_COMPOSE_PROJECTS'])]
     needs_sync = any(not path.is_file() or config.is_file() and config.stat().st_mtime_ns > path.stat().st_mtime_ns for path in generated)
     requested_profile = image_profile(cfg) if 'build' in cfg else None
@@ -102,12 +118,12 @@ def preview(config: Path, home: Path, arguments: list[str], saved_path: Path | N
     return {
         'version':1, 'read_only':True,
         'configuration':{'path':str(config),'exists':config.is_file(),'needs_sync':needs_sync},
-        'blockers':['Run orcan sync before startup.'] if needs_sync else [],
+        'blockers':(['Run orcan sync before startup.'] if needs_sync else []) + tool_issues,
         'image':{'name':host['IMAGE_LOCAL'],'requested_profile':requested_profile,'installed_profile_inspected':False},
         'plugins':plugins, 'enabled_plugins':selected,
         'plugin_help':{entry['id']:{'help':entry['help'],'examples':entry['examples']} for entry in catalog() if entry['id'] in selected},
         'requirements':requirements(requested_profile, [entry for entry in catalog() if entry['id'] in selected]),
-        'resources':resolve_settings(cfg)['resources'],
+        'resources':settings['resources'],
         'mounts':mounts, 'ports':ports,
         'network':plugins['network']['name'] if plugins['network']['enabled'] else None,
         'credentials':credentials,
