@@ -31,7 +31,7 @@ ID = re.compile(r"[a-zA-Z0-9._:-]{1,96}")
 SHA = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (
-    id TEXT PRIMARY KEY, version TEXT, source_revision TEXT, image_id TEXT, started REAL NOT NULL
+    id TEXT NOT NULL PRIMARY KEY, version TEXT, source_revision TEXT, image_id TEXT, started REAL NOT NULL
 );
 CREATE TABLE IF NOT EXISTS samples (
     run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
@@ -41,7 +41,7 @@ CREATE TABLE IF NOT EXISTS samples (
     PRIMARY KEY (run_id, captured)
 );
 CREATE TABLE IF NOT EXISTS review_events (
-    event_id TEXT PRIMARY KEY, run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+    event_id TEXT NOT NULL PRIMARY KEY, run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
     captured REAL NOT NULL, kind TEXT NOT NULL, request_id TEXT NOT NULL, group_id TEXT,
     workspace TEXT, mode TEXT NOT NULL, reviewer_count INTEGER, base_sha TEXT, revision TEXT,
     patch_bytes INTEGER, model TEXT, calls INTEGER, input_tokens INTEGER, output_tokens INTEGER,
@@ -111,6 +111,12 @@ def identifier(value, pattern=ID):
     return value
 
 
+def required_id(value):
+    if value is None:
+        raise ValueError("Missing diagnostics metadata identifier")
+    return identifier(value)
+
+
 def nonnegative(value):
     if value is not None and (
         type(value) not in (int, float) or not math.isfinite(value) or value < 0
@@ -137,6 +143,7 @@ def connect(directory: Path, *, readonly=False):
     metadata = path.lstat()
     if (
         not stat.S_ISREG(metadata.st_mode)
+        or metadata.st_nlink != 1
         or metadata.st_uid != os.getuid()
         or metadata.st_mode & 0o077
     ):
@@ -154,28 +161,37 @@ def connect(directory: Path, *, readonly=False):
                 db.executescript(SCHEMA + f"PRAGMA user_version={SCHEMA_VERSION};")
             elif version != SCHEMA_VERSION:
                 raise ValueError("Unsupported diagnostics database schema")
+            if readonly:
+                db.execute("BEGIN")
             yield db
 
 
 def remember_run(db, runtime: Runtime):
-    db.execute(
+    values = (
+        required_id(runtime.id),
+        identifier(runtime.version),
+        identifier(runtime.source_revision, SHA),
+        identifier(runtime.image_id),
+        nonnegative(runtime.started),
+    )
+    inserted = db.execute(
         "INSERT INTO runs (id, version, source_revision, image_id, started) VALUES (?, ?, ?, ?, ?) "
         "ON CONFLICT(id) DO NOTHING",
-        (
-            identifier(runtime.id),
-            identifier(runtime.version),
-            identifier(runtime.source_revision, SHA),
-            identifier(runtime.image_id),
-            nonnegative(runtime.started),
-        ),
+        values,
     )
+    if not inserted.rowcount:
+        stored = db.execute("SELECT * FROM runs WHERE id = ?", (values[0],)).fetchone()
+        if tuple(stored) != values:
+            raise ValueError(
+                "Runtime ID was already recorded with different provenance"
+            )
 
 
 def remember_sample(db, run_id: str, sample: Sample):
     values = tuple(nonnegative(value) for value in vars(sample).values())
     db.execute(
         "INSERT INTO samples VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
-        (identifier(run_id), *values),
+        (required_id(run_id), *values),
     )
 
 
@@ -183,11 +199,11 @@ def remember_event(db, run_id: str, event: ReviewEvent):
     if event.mode not in MODES or event.kind not in EVENTS:
         raise ValueError("Unknown diagnostics review event")
     values = (
-        identifier(event.event_id),
-        identifier(run_id),
+        required_id(event.event_id),
+        required_id(run_id),
         nonnegative(event.captured),
         event.kind,
-        identifier(event.request_id),
+        required_id(event.request_id),
         identifier(event.group_id),
         identifier(event.workspace),
         event.mode,
@@ -201,11 +217,18 @@ def remember_event(db, run_id: str, event: ReviewEvent):
         nonnegative(event.output_tokens),
         nonnegative(event.cost_usd),
     )
-    db.execute(
+    inserted = db.execute(
         "INSERT INTO review_events VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
         "ON CONFLICT(event_id) DO NOTHING",
         values,
     )
+
+    if not inserted.rowcount:
+        stored = db.execute(
+            "SELECT * FROM review_events WHERE event_id = ?", (values[0],)
+        ).fetchone()
+        if tuple(stored) != values:
+            raise ValueError("Event ID was already recorded with different metadata")
 
 
 def retain(db, now: float):

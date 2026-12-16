@@ -101,3 +101,43 @@ def test_refuses_linked_state_and_arbitrary_event_content(tmp_path):
                 ),
             )
         assert diagnostics.recent(db)["review_events"] == []
+
+
+def test_required_ids_and_idempotent_payloads(tmp_path):
+    with diagnostics.connect(tmp_path / "instance") as db:
+        with pytest.raises(ValueError, match="Missing"):
+            diagnostics.remember_run(db, diagnostics.Runtime(None, 60))
+        original = diagnostics.Runtime("run", 60, "5.0.124")
+        diagnostics.remember_run(db, original)
+        diagnostics.remember_run(db, original)
+        with pytest.raises(ValueError, match="provenance"):
+            diagnostics.remember_run(db, diagnostics.Runtime("run", 61, "5.0.125"))
+        with pytest.raises(ValueError, match="Missing"):
+            diagnostics.remember_event(
+                db,
+                "run",
+                diagnostics.ReviewEvent(None, 61, "result_saved", "r1", "tracked"),
+            )
+        event = diagnostics.ReviewEvent("one", 61, "result_saved", "r1", "tracked")
+        diagnostics.remember_event(db, "run", event)
+        diagnostics.remember_event(db, "run", event)
+        with pytest.raises(ValueError, match="different metadata"):
+            diagnostics.remember_event(
+                db,
+                "run",
+                diagnostics.ReviewEvent("one", 62, "result_saved", "r2", "tracked"),
+            )
+        assert len(diagnostics.recent(db)["review_events"]) == 1
+
+
+def test_rejects_hardlinked_database_across_instances(tmp_path):
+    original = tmp_path / "first"
+    with diagnostics.connect(original) as db:
+        diagnostics.remember_run(db, diagnostics.Runtime("run", 60))
+    alias = tmp_path / "second"
+    alias.mkdir(mode=0o700)
+    (alias / "observations.sqlite").hardlink_to(original / "observations.sqlite")
+    for readonly in (True, False):
+        with pytest.raises(ValueError, match="private"):
+            with diagnostics.connect(alias, readonly=readonly):
+                pytest.fail("A hardlinked database was accepted")
