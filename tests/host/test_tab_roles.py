@@ -31,6 +31,7 @@ def test_full_role_precedes_one_numeric_suffix_and_rejects_other_names():
     assert tab_roles.role_id("reviewer-2-9", custom) == "reviewer-2"
     assert tab_roles.role_id("coder-12", custom) == "coder"
     assert tab_roles.role_id("assistant-1", custom) == "assistant"
+    assert tab_roles.role_id("documenter-2", custom) == "documenter"
     assert tab_roles.role_id("senior-coder-12", custom) is None
     assert tab_roles.role_id("coder-2", custom) == "coder-2"
     assert tab_roles.role_id("platform-1", custom) == "platform"
@@ -61,6 +62,7 @@ def test_profile_loader_does_not_follow_links_or_publish_invalid_content(tmp_pat
     assert tab_roles.load_profile("assistant", {}).startswith(
         "# Role: Principal Engineering Assistant & Prompt Architect\n"
     )
+    assert tab_roles.load_profile("documenter", {}).startswith("# Role: Documentation Engineer\n")
     with pytest.raises(ValueError, match="unknown role"):
         tab_roles.load_profile("senior-coder", {})
     assert tab_roles.load_profile("senior-coder", {"senior-coder": "Custom role"}) == "Custom role"

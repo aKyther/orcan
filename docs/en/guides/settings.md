@@ -215,14 +215,23 @@ If neither is present, send the saved result with `message`.
 ### Roles for tmux tabs
 
 Rename an Orcan tmux window with **Ctrl+Space**, then **,**. Use a built-in role
-name, `coder`, `reviewer`, or `assistant`, optionally followed by a numeric
-suffix such as `assistant-1`. The window status shows the role in square brackets.
+name, `coder`, `reviewer`, `assistant`, or `documenter`, optionally followed
+by a numeric suffix such as `documenter-2`. The window status shows the role
+in square brackets.
 
 The coder and reviewer profiles include guidance for Python, Scala, and Java.
 Use the assistant profile to talk through technical decisions, analyze code
 in the workspace, and develop prompts ready to give to another agent. The
 profile instructs the assistant to analyze without editing files unless you
-explicitly ask it to make changes.
+explicitly ask it to make changes. A named assignment to the coder is sent
+using the tab delivery workflow. The coder records reproducible verification,
+and the reviewer independently checks the acceptance behavior that drives
+the verdict.
+
+Use `documenter` to plan, write, or review guides, configuration examples,
+and Mermaid diagrams. The profile favors plain English and short first-run
+instructions, and asks the agent to verify examples against the product.
+Add `documenter` to a custom initial tab layout if you want it on new sessions.
 
 An exact profile name wins before Orcan tries removing one numeric suffix.
 A name assigned by tmux automatic rename does not assign a role.
