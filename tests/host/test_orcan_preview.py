@@ -72,7 +72,7 @@ exit 0
         cases = (
             ({"ORCAN_PREVIEW_PROJECT": "orcan"}, "preview Compose project must not be 'orcan'"),
             ({"ORCAN_PREVIEW_INSTANCE": "1"}, "preview instance must not use orcan-1"),
-            ({"ORCAN_PREVIEW_IMAGE": "orcan:latest"}, "preview image must not use orcan:latest"),
+            ({"ORCAN_PREVIEW_IMAGE": "orcan:latest"}, "preview image must not use a product alias"),
             ({"ORCAN_PREVIEW_PORT": "7681"}, "preview must not use the default ttyd port 7681"),
         )
         for overrides, diagnostic in cases:
@@ -161,6 +161,23 @@ exit 0
                 self.assertTrue(calls[0].startswith("build --tag orcan:isolated-build "))
                 self.assertEqual("--no-cache" in calls[0], bool(args))
                 self.assertFalse((Path(tmp) / "state").exists())
+
+    def test_build_refuses_product_aliases_before_calling_docker(self) -> None:
+        for image in ("orcan", "orcan:5.0.109", "docker.io/library/orcan:latest"):
+            with self.subTest(image=image), tempfile.TemporaryDirectory() as tmp:
+                env, log = self.fake_docker_env(tmp)
+                result = subprocess.run(
+                    [str(PREVIEW), "build"],
+                    cwd=ROOT,
+                    env={**env, "ORCAN_PREVIEW_IMAGE": image},
+                    check=False,
+                    text=True,
+                    capture_output=True,
+                    timeout=10,
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("preview image", result.stderr)
+                self.assertFalse(log.exists())
 
     def test_doctor_accepts_cockpit_from_checkout_plugin_path(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

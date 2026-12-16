@@ -249,7 +249,10 @@ directly from the checkout, so normal UX changes need only the fast `restart`;
 use `rebuild` after Dockerfile, rootfs, lockfile, or dependency changes. The
 image records its source commit and dirty state, displayed after startup.
 
-Isolation guards refuse defaults that would collide with a normal install (`orcan:latest`, port `7681`, Compose project `orcan`, instance `1`, or the real `ORCAN_HOME`). `reset` refuses any non-default `ORCAN_PREVIEW_ROOT`.
+Isolation guards require an explicit developer image tag and refuse Orcan's
+latest and version aliases, port `7681`, Compose project `orcan`, instance
+`1`, and the default live home. `reset` refuses any non-default
+`ORCAN_PREVIEW_ROOT`.
 
 `make dev-test` starts an additional uniquely named container, checks health,
 HTTP, checkout path parity, Textual, and the real tmux PTY, removes it, and

@@ -163,7 +163,18 @@ assert_isolation() {
     validate_scenario
     [[ "${PREVIEW_PROJECT}" != "orcan" ]] || die "preview Compose project must not be 'orcan'"
     [[ "${PREVIEW_INSTANCE}" != "1" ]] || die "preview instance must not use orcan-1"
-    [[ "${PREVIEW_IMAGE}" != "orcan:latest" ]] || die "preview image must not use orcan:latest"
+    local image_name="${PREVIEW_IMAGE##*/}"
+    [[ "${image_name}" == *:* && "${PREVIEW_IMAGE}" != *@* ]] \
+        || die "preview image requires an explicit developer tag"
+    local image_tag="${image_name##*:}"
+    validate_value "preview image tag" "${image_tag}"
+    case "${PREVIEW_IMAGE%:*}" in
+        orcan|library/orcan|docker.io/orcan|docker.io/library/orcan|index.docker.io/orcan|index.docker.io/library/orcan)
+            if [[ "${image_tag}" == latest || "${image_tag}" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+                die "preview image must not use a product alias (${PREVIEW_IMAGE})"
+            fi
+            ;;
+    esac
     [[ "${PREVIEW_PORT}" != "7681" ]] || die "preview must not use the default ttyd port 7681"
     [[ "${PREVIEW_HOME}" != "${HOME}/.config/orcan" ]] || die "preview must not use the normal ORCAN_HOME"
 }
