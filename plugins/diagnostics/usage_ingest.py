@@ -76,7 +76,10 @@ class Registration(socketserver.StreamRequestHandler):
     def handle(self):
         self.connection.settimeout(1)
         try:
-            request = json.loads(self.rfile.readline(512))
+            line = self.rfile.readline(1024)
+            if not line.endswith(b"\n"):
+                return
+            request = json.loads(line)
             if not isinstance(request, dict):
                 return
             if request.get("kind") == "review":
@@ -119,10 +122,19 @@ class Registration(socketserver.StreamRequestHandler):
                         del sink.launches[key]
                 if len(sink.launches) >= MAX_LAUNCHES:
                     return
+                identity = diagnostics.window_identity_values(
+                    request.get("server_id"),
+                    request.get("window_id"),
+                    request.get("window_label"),
+                    request.get("window_index"),
+                )
+                role = diagnostics.identifier(request.get("role_at_launch"))
                 with diagnostics.connect(sink.state) as db:
                     db.execute(
-                        "INSERT INTO usage_launches VALUES (?, ?, ?, ?, ?)",
-                        (launch.id, now, agent, workspace, tab_id),
+                        "INSERT INTO usage_launches (id, captured, agent, workspace, tab_id, "
+                        "server_id, window_id, window_label, window_index, role_at_launch) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (launch.id, now, agent, workspace, tab_id, *identity, role),
                     )
                 sink.launches[capability] = launch
             self.wfile.write(capability.encode() + b"\n")

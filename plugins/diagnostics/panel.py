@@ -11,6 +11,7 @@ import threading
 import time
 from dataclasses import replace
 from pathlib import Path
+from typing import Literal
 
 import uvicorn
 from fastapi import FastAPI, HTTPException, Query
@@ -277,6 +278,8 @@ def activity(
     tab_id: str | None = Query(default=None, max_length=96),
     invocation: str | None = Query(default=None, max_length=96),
     session_id: str | None = Query(default=None, max_length=96),
+    window_id: str | None = Query(default=None, max_length=96),
+    group_by: Literal["workspace_role", "window", "pane", "session"] = "workspace_role",
 ):
     if not start < end:
         raise HTTPException(400, "Choose an activity window in order")
@@ -289,6 +292,7 @@ def activity(
                 workspace=workspace,
                 tab_id=tab_id,
                 invocation=invocation,
+                window_id=window_id,
             )
             report["interactive_usage"] = {
                 "enabled": INTERACTIVE_USAGE,
@@ -302,6 +306,8 @@ def activity(
                         workspace=workspace,
                         tab_id=tab_id,
                         session_id=session_id,
+                        window_id=window_id,
+                        group_by=group_by,
                     )
                     if invocation is None
                     else {}

@@ -697,7 +697,11 @@ def test_memory_evidence_token_distinguishes_literal_line_suffix(checkout, invok
     assert call("memory", "save", notes[0]["token"]).returncode == 1
 
 
-def test_tracked_review_cross_session_stable_reply_and_ambiguous_retry(tmp_path, invoke, executable_bin):
+def test_tracked_review_cross_session_stable_reply_and_ambiguous_retry(tmp_path, invoke, executable_bin, monkeypatch):
+    from types import SimpleNamespace
+    from orcan import diagnostics, interactive_usage
+    from orcan.review_routes import Server
+
     call, model_calls = invoke
     socket = tmp_path / "route.sock"
     real_tmux = shutil.which("tmux")
@@ -742,6 +746,18 @@ def test_tracked_review_cross_session_stable_reply_and_ambiguous_retry(tmp_path,
                         TMUX=f"{socket},{identity},0", TMUX_PANE=pane, ORCAN_DIAGNOSTICS_ENABLED="1",
                         ORCAN_DIAGNOSTICS_STATE=str(home / "metrics"), **overrides)
 
+        def pane_facts(pane):
+            with monkeypatch.context() as environment:
+                environment.setenv("TMUX", f"{socket},{identity},0")
+                environment.setenv("TMUX_PANE", pane)
+                server = Server()
+                return server.telemetry_identity(server.sender)
+
+        initial = pane_facts(author)
+        other_window = pane_facts(wrong)
+        assert other_window["window_id"] != pane_facts(reviewer)["window_id"]
+        assert other_window["server_id"] == initial["server_id"]
+
         result = invoke_from(author, "request", "--session", "workspace-b", "--to", "reviewer",
                              "--base", "review-base", "--text", "Inspect startup flags — ż.")
         assert result.returncode == 0, result.stderr
@@ -761,6 +777,52 @@ def test_tracked_review_cross_session_stable_reply_and_ambiguous_retry(tmp_path,
         assert unknown.returncode == 1 and "Unknown tracked review request" in unknown.stderr
         tmux("rename-window", "-t", "workspace-a:coder", "return renamed")
         tmux("move-window", "-s", "workspace-a:return renamed", "-t", "workspace-a:5")
+        renamed = pane_facts(author)
+        assert renamed["window_id"] == initial["window_id"]
+        assert renamed["tab_id"] == initial["tab_id"]
+        assert (renamed["window_label"], renamed["window_index"]) == ("return renamed", 5)
+        split_ready = tmp_path / "split.ready"
+        split_input = tmp_path / "split.input"
+        split = tmux("split-window", "-dP", "-F", "#{pane_id}", "-t", author,
+                     str(receiver), str(script), str(split_ready), str(split_input))
+        wait(split_ready)
+        sibling = pane_facts(split)
+        assert sibling["window_id"] == initial["window_id"]
+        assert sibling["tab_id"] != initial["tab_id"]
+        resumed = tmux("new-window", "-dP", "-F", "#{pane_id}", "-t", "workspace-a:9", "-n", "resumed", "sleep 30")
+        resumed_facts = pane_facts(resumed)
+        assert resumed_facts["window_id"] != initial["window_id"]
+        tmux("join-pane", "-d", "-s", split, "-t", resumed)
+        moved = pane_facts(split)
+        assert moved["tab_id"] == sibling["tab_id"]
+        assert moved["window_id"] == resumed_facts["window_id"]
+        tmux("join-pane", "-d", "-s", split, "-t", author)
+        native = "00000000-0000-4000-8000-000000000001"
+        separate_native = "00000000-0000-4000-8000-000000000002"
+        with diagnostics.connect(home / "metrics") as db:
+            for launch_id, facts, conversation, count in (
+                ("initial", initial, native, 15),
+                ("split", sibling, separate_native, 6),
+                ("resumed", resumed_facts, native, 12),
+            ):
+                launch = SimpleNamespace(id=launch_id, agent="claude", started_ns=100)
+                db.execute(
+                    "INSERT INTO usage_launches (id, captured, agent, workspace, tab_id, "
+                    "server_id, window_id, window_label, window_index) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (launch_id, 100, "claude", "workspace-a", facts["tab_id"], facts["server_id"],
+                     facts["window_id"], facts["window_label"], facts["window_index"]),
+                )
+                observation = interactive_usage.Counter(conversation, "claude-fixture", "new_input", 101, 105, count)
+                interactive_usage.store_observations(db, launch, [(conversation, observation)], 105)
+            windows = interactive_usage.usage_window(db, 100, 110, group_by="window")["groups"]
+            panes = interactive_usage.usage_window(db, 100, 110, group_by="pane")["groups"]
+            sessions = interactive_usage.usage_window(db, 100, 110, group_by="session")["groups"]
+            assert {row["window_id"]: row["tokens"] for row in windows} == {initial["window_id"]: 21, resumed_facts["window_id"]: 12}
+            assert sorted(row["tokens"] for row in panes) == [6, 12, 15]
+            assert sorted(row["tokens"] for row in sessions) == [6, 27]
+            one_window = interactive_usage.usage_window(db, 100, 110, window_id=initial["window_id"])
+            assert {row["pane_id"] for row in one_window["observations"]} == {initial["tab_id"], sibling["tab_id"]}
+
         wrapper = executable_bin / "tmux"
         wrapper.write_text(
             f"#!{sys.executable}\n"
@@ -783,6 +845,8 @@ def test_tracked_review_cross_session_stable_reply_and_ambiguous_retry(tmp_path,
         status = invoke_from(reviewer, "status", request_id, "--result")
         assert json.loads(status.stdout)["result"] == "APPROVE fixture"
         assert invoke_from(reviewer, "reply", request_id, "--text", "APPROVE twice").returncode == 1
+        assert not split_input.exists()
+        tmux("kill-pane", "-t", split)
         competing = invoke_from(
             wrong, "request", "--session", "workspace-a", "--to", "return renamed",
             "--base", "review-base", "--text", "Competing draft",
@@ -825,8 +889,6 @@ def test_tracked_review_cross_session_stable_reply_and_ambiguous_retry(tmp_path,
         assert redirected_record["return_to"]["pane"] == replacement
         wait(replacement_inbox)
         assert replacement_inbox.read_bytes().endswith(b"Saved result\x1b[201~\r")
-        from orcan import diagnostics
-
         with diagnostics.connect(home / "metrics", readonly=True) as db:
             events = diagnostics.recent(db)["review_events"]
         delivered_request = next(row for row in events if row["request_id"] == request_id and row["kind"] == "request_submitted")
@@ -835,6 +897,10 @@ def test_tracked_review_cross_session_stable_reply_and_ambiguous_retry(tmp_path,
         assert delivered_request["tab_id"] and delivered_request["agent"] == "codex"
         manually_confirmed = next(row for row in events if row["request_id"] == request_id and row["kind"] == "delivery_confirmed")
         assert manually_confirmed["payload_bytes"] is None
+        result_attempt = next(row for row in events if row["request_id"] == request_id and row["kind"] == "delivery_attempted")
+        assert result_attempt["window_id"] == initial["window_id"]
+        assert result_attempt["tab_id"] == initial["tab_id"]
+        assert result_attempt["window_label"] == "return renamed"
         result_submission = next(row for row in events if row["request_id"] == next_id and row["kind"] == "delivery_submitted")
         assert result_submission["attempt"] == 3
         assert result_submission["tab_id"] != delivered_request["tab_id"]
@@ -862,6 +928,10 @@ def test_tracked_review_cross_session_stable_reply_and_ambiguous_retry(tmp_path,
                     str(replacement_ready), str(replacement_input))
         wait(replacement_ready)
         identity = tmux("display-message", "-p", "#{pid}")
+        restarted = pane_facts(pane)
+        assert restarted["server_id"] != initial["server_id"]
+        assert restarted["window_id"] != initial["window_id"]
+        assert restarted["tab_id"] != initial["tab_id"]
         stale = invoke_from(pane, "status", request_id, "--author-key", record["author_key"])
         assert stale.returncode == 1 and "different tmux server lifetime" in stale.stderr
         assert not replacement_input.exists()

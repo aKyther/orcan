@@ -88,7 +88,7 @@ def interactive_options(client, original, options):
     return None
 
 
-def register(client):
+def register(client, *, applied_role=None):
     from orcan.diagnostics import observed_workspace
     from orcan.review_routes import Server
 
@@ -102,7 +102,8 @@ def register(client):
     request = {
         "agent": client,
         "workspace": workspace,
-        "tab_id": server.tab_id(server.sender),
+        **server.telemetry_identity(server.sender),
+        "role_at_launch": applied_role,
     }
     with socket.socket(socket.AF_UNIX) as transport:
         transport.settimeout(0.5)
@@ -115,7 +116,7 @@ def register(client):
     return capability
 
 
-def launch_telemetry(client, program, original, args, options):
+def launch_telemetry(client, program, original, args, options, *, applied_role=None):
     from orcan.role_launch import codex_config
 
     options = interactive_options(client, original, options)
@@ -152,7 +153,7 @@ def launch_telemetry(client, program, original, args, options):
             is not None
         ):
             raise ValueError("Existing or managed telemetry settings")
-        capability = register(client)
+        capability = register(client, applied_role=applied_role)
     except (
         OSError,
         KeyError,

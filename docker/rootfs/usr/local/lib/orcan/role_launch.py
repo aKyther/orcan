@@ -214,6 +214,7 @@ def main(client: str, args: list[str]) -> None:
     ):
         original_args = args.copy()
         options = None
+        applied_role = None
         try:
             options = launch_options(client, args)
             if options is not None:
@@ -235,6 +236,7 @@ def main(client: str, args: list[str]) -> None:
                     if client == "claude":
                         position = 0
                     args = [*args[:position], *extra, *args[position:]]
+                    applied_role = identifier
                     print(f"Orcan role: {identifier}", file=sys.stderr)
         except (OSError, TypeError, ValueError, subprocess.SubprocessError):
             print(
@@ -244,5 +246,5 @@ def main(client: str, args: list[str]) -> None:
         if os.environ.get("ORCAN_DIAGNOSTICS_INTERACTIVE_USAGE") == "1":
             from orcan.usage_launch import launch_telemetry
 
-            args = launch_telemetry(client, program, original_args, args, options)
+            args = launch_telemetry(client, program, original_args, args, options, applied_role=applied_role)
     os.execv(program, [program, *args])

@@ -227,6 +227,22 @@ unflushed exports and launches opened during an outage. If the diagnostics
 ingestion process restarts, launch registrations expire and an agent needs
 a fresh launch or resume to collect again.
 
+Group interactive usage by workspace and role, window, pane, or conversation.
+Each grouping presents the same observations from a different view. Do not
+add the totals across groupings. Window metrics survive rename or
+renumbering and include all measured panes in that window. Pane measurements
+stay distinct after a split. A moved pane keeps its pane ID. Its next
+measured launch records the new window. Launch details show the window
+label and role recorded then, where Orcan can verify them. Resuming in
+another window links the conversation and counts only newly observed usage
+from that launch.
+
+Use `--group-by window` or `--window-id ID` with the diagnostics activity
+command. The existing `--tab-id` option and `tab_id` field still refer to
+the pane lifetime. Older observations have no verified window or role.
+Tracked review replies still go to the original verified return pane.
+Splitting or renaming its window does not redirect that reply.
+
 See the [Claude Code monitoring options](https://code.claude.com/docs/en/monitoring-usage)
 and [Codex OpenTelemetry configuration](https://learn.chatgpt.com/docs/config-file/config-advanced#observability-and-telemetry).
 

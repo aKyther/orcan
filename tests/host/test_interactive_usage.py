@@ -21,7 +21,7 @@ def test_new_launch_keeps_session_link_and_private_cumulative_watermarks(tmp_pat
 
     with diagnostics.connect(directory) as db:
         db.executemany(
-            "INSERT INTO usage_launches VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO usage_launches (id, captured, agent, workspace, tab_id) VALUES (?, ?, ?, ?, ?)",
             [
                 (first.id, 100, "claude", "one", "tab-1"),
                 (resumed.id, 200, "claude", "two", "tab-2"),
@@ -36,7 +36,7 @@ def test_new_launch_keeps_session_link_and_private_cumulative_watermarks(tmp_pat
         store(db, resumed, 201, 210, 8)
         report = interactive_usage.usage_window(db, 0, 300)
         rows = report["observations"]
-        assert [(row["tab_id"], row["tokens"]) for row in rows] == [
+        assert sorted((row["tab_id"], row["tokens"]) for row in rows) == [
             ("tab-1", 25),
             ("tab-2", 8),
         ]
@@ -62,7 +62,7 @@ def test_completion_span_replay_deduplicates_by_verified_trace_and_span(tmp_path
     with diagnostics.connect(tmp_path / "instance") as db:
         for launch in (first, replay):
             db.execute(
-                "INSERT INTO usage_launches VALUES (?, ?, ?, ?, ?)",
+                "INSERT INTO usage_launches (id, captured, agent, workspace, tab_id) VALUES (?, ?, ?, ?, ?)",
                 (launch.id, 100, "codex", "one", "tab"),
             )
             interactive_usage.store_observations(
@@ -89,14 +89,14 @@ def test_claude_existing_exporter_and_missing_receiver_are_passthrough(
     (settings / "settings.json").write_text('{"env":{"OTEL_METRICS_EXPORTER":"otlp"}}')
     registered = []
     monkeypatch.setattr(
-        usage_launch, "register", lambda agent: registered.append(agent)
+        usage_launch, "register", lambda agent, **_: registered.append(agent)
     )
     options = (0, [], tmp_path, [])
     assert usage_launch.launch_telemetry("claude", "fake", [], [], options) == []
     assert registered == []
     (settings / "settings.json").unlink()
 
-    def unavailable(_):
+    def unavailable(_, **kwargs):
         raise ConnectionRefusedError
 
     monkeypatch.setattr(usage_launch, "register", unavailable)
@@ -112,7 +112,7 @@ def test_distinct_claude_dimensions_do_not_share_a_watermark(tmp_path):
     launch = SimpleNamespace(id="launch", agent="claude", started_ns=100)
     with diagnostics.connect(tmp_path / "state") as db:
         db.execute(
-            "INSERT INTO usage_launches VALUES ('launch', 100, 'claude', 'one', 'tab')"
+            "INSERT INTO usage_launches (id, captured, agent, workspace, tab_id) VALUES ('launch', 100, 'claude', 'one', 'tab')"
         )
         for _ in range(2):
             interactive_usage.store_observations(
@@ -241,7 +241,7 @@ def test_codex_resume_keeps_existing_exporter_or_adds_scoped_trace_args(
     )
     seen = []
     monkeypatch.setattr(
-        usage_launch, "register", lambda client: seen.append(client) or "a" * 48
+        usage_launch, "register", lambda client, **_: seen.append(client) or "a" * 48
     )
     argv = ["resume", SESSION, "resume fixture"]
     monkeypatch.setattr(

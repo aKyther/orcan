@@ -182,8 +182,10 @@ def main(argv=None):
     parser.add_argument("--tab-id", help="Filter diagnostics activity by opaque pane ID")
     parser.add_argument("--invocation", help="Filter diagnostics activity by managed invocation ID")
     parser.add_argument("--session-id", help="Filter interactive usage by opaque session ID")
+    parser.add_argument("--window-id", help="Filter observations by opaque tmux window ID")
+    parser.add_argument("--group-by", choices=("workspace_role", "window", "pane", "session"), help="Group interactive usage")
     args = parser.parse_args(argv)
-    filters = {name: getattr(args, name) for name in ("start", "end", "workspace", "tab_id", "invocation", "session_id")
+    filters = {name: getattr(args, name) for name in ("start", "end", "workspace", "tab_id", "invocation", "session_id", "window_id", "group_by")
                if getattr(args, name) is not None}
     if filters and args.command != "diagnostics":
         parser.error("Activity filters require the diagnostics command")

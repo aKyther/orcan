@@ -279,7 +279,7 @@ def test_monotonic_timing_ignores_a_backward_wall_clock(tmp_path):
         assert diagnostics.compare_window(db, 0, 20)["median_first_result_seconds"] == 5
 
 
-@pytest.mark.parametrize("old_version", [1, 2, 3])
+@pytest.mark.parametrize("old_version", [1, 2, 3, 4])
 def test_schema_migration_keeps_history(tmp_path, old_version):
     root = tmp_path / "instance"
     root.mkdir(mode=0o700)
@@ -293,6 +293,15 @@ def test_schema_migration_keeps_history(tmp_path, old_version):
             ddl = ddl.split("cost_usd REAL", 1)[0] + "cost_usd REAL\n);"
         elif old_version == 2:
             ddl = ddl.split("attempt INTEGER", 1)[0] + "attempt INTEGER\n);"
+        else:
+            ddl = (
+                ddl.split("cache_write_tokens INTEGER", 1)[0]
+                + "cache_write_tokens INTEGER\n);"
+            )
+            if old_version == 4:
+                ddl += "CREATE TABLE usage_launches (id TEXT PRIMARY KEY, captured REAL, agent TEXT, workspace TEXT, tab_id TEXT);"
+                ddl += "INSERT INTO usage_launches VALUES ('old-launch', 1, 'claude', 'old', 'legacy-pane');"
+
         sqlite.executescript(ddl + f"PRAGMA user_version={old_version};")
         sqlite.execute("INSERT INTO runs (id, started) VALUES ('old', 1)")
         sqlite.commit()
@@ -308,7 +317,12 @@ def test_schema_migration_keeps_history(tmp_path, old_version):
             ),
         )
         snapshot = diagnostics.recent(db)
-        assert snapshot["schema"] == 4
+        assert snapshot["schema"] == 5
+        if old_version == 4:
+            old = db.execute(
+                "SELECT tab_id, window_id, role_at_launch FROM usage_launches"
+            ).fetchone()
+            assert tuple(old) == ("legacy-pane", None, None)
         assert snapshot["runs"][0]["id"] == "old"
         assert snapshot["review_events"][0]["payload_bytes"] == 13
 

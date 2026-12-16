@@ -86,3 +86,7 @@ def test_diagnostics_activity_cli_requests_encoded_loopback_query(monkeypatch, c
     assert plugins.main(["diagnostics", "--start", "10", "--end", "20", "--workspace", "test & query"]) == 0
     assert requested == ["v1/activity?start=10&end=20&workspace=test+%26+query"]
     assert json.loads(capsys.readouterr().out) == {"submitted_messages": 1}
+    argv = ["diagnostics", "--start", "10", "--end", "20", "--tab-id", "pane-old",
+            "--window-id", "window-id", "--group-by", "window"]
+    assert plugins.main(argv) == 0
+    assert requested[-1] == "v1/activity?start=10&end=20&tab_id=pane-old&window_id=window-id&group_by=window"

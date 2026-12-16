@@ -363,12 +363,12 @@ def run_round(args, settings, root, path, lock_fd):
             state["diagnostics_patch_bytes"] = len(patch)
         review_id = state["diagnostics_id"]
         workspace = observed_workspace(name=os.environ.get("ORCAN_WORKSPACE_NAME"))
-        tab_id = None
+        pane_facts = {}
         if os.environ.get("TMUX"):
             from orcan.review_routes import Server
             with contextlib.suppress(ValueError, OSError, subprocess.SubprocessError):
                 server = Server()
-                tab_id = server.tab_id(server.sender)
+                pane_facts = server.telemetry_identity(server.sender)
         call_id = uuid.uuid4().hex
 
         def diagnostics(kind, key, *, calls=None, captured=None, attempt=None, payload_bytes=None, **usage):
@@ -382,7 +382,7 @@ def run_round(args, settings, root, path, lock_fd):
                 model=model if ID.fullmatch(model) else None, calls=calls,
                 monotonic_seconds=state.get("diagnostics_monotonic") if kind == "review_started" else time.monotonic(),
                 attempt=attempt, payload_bytes=payload_bytes, agent=state["client"],
-                tab_id=tab_id if kind in {"model_called", "model_usage"} else None, **usage,
+                **(pane_facts if kind in {"model_called", "model_usage"} else {}), **usage,
             ))
 
     state["status"] = "running"

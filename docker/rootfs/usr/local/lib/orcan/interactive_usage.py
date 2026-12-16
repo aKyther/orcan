@@ -254,21 +254,51 @@ def store_observations(db, launch, observations, now):
             )
 
 
-def usage_window(db, start, end, *, workspace=None, tab_id=None, session_id=None):
-    labels = {"workspace": workspace, "tab_id": tab_id, "session_id": session_id}
+GROUPINGS = {
+    "workspace_role": ("workspace", "role_at_launch"),
+    "window": ("window_id",),
+    "pane": ("pane_id",),
+    "session": ("session_id",),
+}
+
+
+def usage_window(
+    db,
+    start,
+    end,
+    *,
+    workspace=None,
+    tab_id=None,
+    session_id=None,
+    window_id=None,
+    group_by="workspace_role",
+):
+    if group_by not in GROUPINGS:
+        raise ValueError("Unknown interactive usage grouping")
+    labels = {
+        "workspace": workspace,
+        "tab_id": tab_id,
+        "session_id": session_id,
+        "window_id": window_id,
+    }
     filters = {name: value for name, value in labels.items() if value is not None}
     where = "".join(f" AND {name} = :{name}" for name in filters)
     params = {"start": start, "end": end, **filters}
-    observed = db.execute(
-        "SELECT launch.id, launch.agent, launch.workspace, launch.tab_id, observation.session_id, "
-        "observation.model, category, sum(tokens) AS tokens FROM usage_observations AS observation "
-        "JOIN usage_launches AS launch ON launch.id = observation.launch_id "
-        "WHERE observation.captured >= :start AND observation.captured < :end"
-        + where
-        + " GROUP BY launch.id, observation.session_id, observation.model, category "
-        "ORDER BY launch.id, observation.session_id, observation.model, category",
-        params,
-    ).fetchall()
+    observed = [
+        dict(row)
+        for row in db.execute(
+            "SELECT launch.id, launch.agent, launch.workspace, launch.tab_id, launch.tab_id AS pane_id, "
+            "launch.server_id, launch.window_id, launch.window_label, launch.window_index, launch.role_at_launch, "
+            "observation.session_id, observation.model, category, sum(tokens) AS tokens, "
+            "max(observation.captured) AS last_observed FROM usage_observations AS observation "
+            "JOIN usage_launches AS launch ON launch.id = observation.launch_id "
+            "WHERE observation.captured >= :start AND observation.captured < :end"
+            + where
+            + " GROUP BY launch.id, observation.session_id, observation.model, category "
+            "ORDER BY last_observed DESC, launch.id, observation.session_id, observation.model, category",
+            params,
+        )
+    ]
     launch_filters = {
         key: value for key, value in filters.items() if key != "session_id"
     }
@@ -281,9 +311,32 @@ def usage_window(db, start, end, *, workspace=None, tab_id=None, session_id=None
         if session_id is None
         else None
     )
+    keys = (*GROUPINGS[group_by], "agent", "category")
+    totals = {}
+    for row in observed:
+        values = {key: row[key] for key in keys}
+        group = totals.setdefault(
+            tuple(values.values()),
+            {
+                **values,
+                "tokens": 0,
+                **(
+                    {
+                        "window_label": row["window_label"],
+                        "window_index": row["window_index"],
+                    }
+                    if group_by == "window"
+                    else {}
+                ),
+            },
+        )
+        group["tokens"] += row["tokens"]
     return {
         "registered_launches_in_window": registered,
         "launches_with_usage": len({row["id"] for row in observed}),
-        "observations": [dict(row) for row in observed[:1000]],
+        "observations": observed[:1000],
         "observation_series": len(observed),
+        "group_by": group_by,
+        "groups": list(totals.values())[:1000],
+        "group_count": len(totals),
     }

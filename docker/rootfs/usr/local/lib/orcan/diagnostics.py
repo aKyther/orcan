@@ -11,7 +11,7 @@ import stat
 from dataclasses import dataclass
 from pathlib import Path
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 RETENTION_SECONDS = 14 * 86400
 MAX_SAMPLES = 43_200
 MAX_EVENTS = 25_000
@@ -36,12 +36,20 @@ EVENTS = {
 }
 MODES = {"tracked", "managed", "message"}
 ID = re.compile(r"[a-zA-Z0-9._:-]{1,96}")
+WINDOW_LABEL = re.compile(r"[a-zA-Z0-9][-a-zA-Z0-9 ._]{0,63}")
+WINDOW_FIELDS = (
+    ("server_id", "TEXT"),
+    ("window_id", "TEXT"),
+    ("window_label", "TEXT"),
+    ("window_index", "INTEGER"),
+)
 SHA = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS usage_identity (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), salt BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS usage_launches (
     id TEXT NOT NULL PRIMARY KEY, captured REAL NOT NULL, agent TEXT NOT NULL,
-    workspace TEXT NOT NULL, tab_id TEXT NOT NULL
+    workspace TEXT NOT NULL, tab_id TEXT NOT NULL,
+    server_id TEXT, window_id TEXT, window_label TEXT, window_index INTEGER, role_at_launch TEXT
 );
 CREATE TABLE IF NOT EXISTS usage_observations (
     id TEXT NOT NULL PRIMARY KEY, launch_id TEXT NOT NULL REFERENCES usage_launches(id) ON DELETE CASCADE,
@@ -69,7 +77,8 @@ CREATE TABLE IF NOT EXISTS review_events (
     workspace TEXT, mode TEXT NOT NULL, reviewer_count INTEGER, base_sha TEXT, revision TEXT,
     patch_bytes INTEGER, model TEXT, calls INTEGER, input_tokens INTEGER, output_tokens INTEGER,
     cost_usd REAL, monotonic_seconds REAL, attempt INTEGER,
-    payload_bytes INTEGER, tab_id TEXT, agent TEXT, cached_input_tokens INTEGER, cache_write_tokens INTEGER
+    payload_bytes INTEGER, tab_id TEXT, agent TEXT, cached_input_tokens INTEGER, cache_write_tokens INTEGER,
+    server_id TEXT, window_id TEXT, window_label TEXT, window_index INTEGER
 );
 CREATE INDEX IF NOT EXISTS review_by_run ON review_events(run_id, captured);
 CREATE INDEX IF NOT EXISTS samples_by_time ON samples(captured);
@@ -132,6 +141,10 @@ class ReviewEvent:
     agent: str | None = None
     cached_input_tokens: int | None = None
     cache_write_tokens: int | None = None
+    server_id: str | None = None
+    window_id: str | None = None
+    window_label: str | None = None
+    window_index: int | None = None
 
 
 def identifier(value, pattern=ID):
@@ -189,7 +202,7 @@ def connect(directory: Path, *, readonly=False):
             version = db.execute("PRAGMA user_version").fetchone()[0]
             if version == 0:
                 db.execute("PRAGMA journal_mode=WAL")
-            if version in (0, 1, 2, 3):
+            if version in (0, 1, 2, 3, 4):
                 with db:
                     db.execute("BEGIN IMMEDIATE")
                     version = db.execute("PRAGMA user_version").fetchone()[0]
@@ -217,7 +230,20 @@ def connect(directory: Path, *, readonly=False):
                             db.execute(
                                 f"ALTER TABLE review_events ADD COLUMN {column} {sql_type}"
                             )
-                    if version in (0, 1, 2, 3):
+                    if version in (1, 2, 3, 4):
+                        for column, sql_type in WINDOW_FIELDS:
+                            db.execute(
+                                f"ALTER TABLE review_events ADD COLUMN {column} {sql_type}"
+                            )
+                            if version == 4:
+                                db.execute(
+                                    f"ALTER TABLE usage_launches ADD COLUMN {column} {sql_type}"
+                                )
+                        if version == 4:
+                            db.execute(
+                                "ALTER TABLE usage_launches ADD COLUMN role_at_launch TEXT"
+                            )
+                    if version in (0, 1, 2, 3, 4):
                         db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
         with db:
             if readonly:
@@ -257,6 +283,21 @@ def remember_sample(db, run_id: str, sample: Sample):
     )
 
 
+def window_identity_values(
+    server_id=None, window_id=None, window_label=None, window_index=None
+):
+    if window_index is not None and (
+        type(window_index) is not int or not 0 <= window_index <= 2**31 - 1
+    ):
+        raise ValueError("Invalid diagnostics window index")
+    return (
+        identifier(server_id),
+        identifier(window_id),
+        identifier(window_label, WINDOW_LABEL),
+        window_index,
+    )
+
+
 def review_values(run_id: str, event: ReviewEvent):
     if event.mode not in MODES or event.kind not in EVENTS:
         raise ValueError("Unknown diagnostics review event")
@@ -285,13 +326,16 @@ def review_values(run_id: str, event: ReviewEvent):
         identifier(event.agent),
         nonnegative(event.cached_input_tokens),
         nonnegative(event.cache_write_tokens),
+        *window_identity_values(
+            event.server_id, event.window_id, event.window_label, event.window_index
+        ),
     )
 
 
 def remember_event(db, run_id: str, event: ReviewEvent):
     values = review_values(run_id, event)
     inserted = db.execute(
-        "INSERT INTO review_events VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+        "INSERT INTO review_events VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
         "ON CONFLICT(event_id) DO NOTHING",
         values,
     )
@@ -405,6 +449,7 @@ def recent(db, limit=120):
     # Keep absent usage distinguishable from measured zero in every query path.
     for row in result["review_events"]:
         row["kind"] = observation_kind(row)
+        row["pane_id"] = row["tab_id"]
     result["schema"] = SCHEMA_VERSION
     return result
 
@@ -669,7 +714,9 @@ def observation_kind(row):
     return row["kind"]
 
 
-def activity_window(db, start, end, *, workspace=None, tab_id=None, invocation=None):
+def activity_window(
+    db, start, end, *, workspace=None, tab_id=None, invocation=None, window_id=None
+):
     """Summarize observed messages and exact managed launches, independently."""
     rows = db.execute(
         "SELECT * FROM review_events WHERE captured >= ? AND captured < ? ORDER BY captured, event_id",
@@ -682,6 +729,8 @@ def activity_window(db, start, end, *, workspace=None, tab_id=None, invocation=N
         if workspace is not None and row["workspace"] != workspace:
             continue
         if tab_id is not None and row["tab_id"] != tab_id:
+            continue
+        if window_id is not None and row["window_id"] != window_id:
             continue
         if invocation is not None and row["event_id"] != invocation:
             continue
@@ -696,6 +745,9 @@ def activity_window(db, start, end, *, workspace=None, tab_id=None, invocation=N
                     "payload_bytes": row["payload_bytes"],
                     "workspace": row["workspace"],
                     "tab_id": row["tab_id"],
+                    "pane_id": row["tab_id"],
+                    "window_id": row["window_id"],
+                    "window_label": row["window_label"],
                     "request_id": row["request_id"],
                 }
             )
@@ -716,6 +768,9 @@ def activity_window(db, start, end, *, workspace=None, tab_id=None, invocation=N
                     "kind": "managed_invocation",
                     "workspace": row["workspace"],
                     "tab_id": row["tab_id"],
+                    "pane_id": row["tab_id"],
+                    "window_id": row["window_id"],
+                    "window_label": row["window_label"],
                     "request_id": row["request_id"],
                     "invocation": row["event_id"],
                     "agent": row["agent"],

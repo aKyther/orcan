@@ -153,16 +153,16 @@ class Server:
             "-t",
             pane,
             f"#{{{NONCE}}}\x1f#{{pane_id}}\x1f#{{pane_pid}}\x1f#{{pane_tty}}\x1f"
-            "#{session_id}\x1f#{session_name}\x1f#{window_name}\x1f#{pane_dead}",
+            "#{session_id}\x1f#{session_name}\x1f#{window_name}\x1f#{pane_dead}\x1f#{window_id}\x1f#{window_index}",
         ).split("\x1f")
         if (
-            len(fields) != 8
+            len(fields) != 10
             or fields[0] != self.nonce
             or fields[1] != pane
             or fields[7] != "0"
         ):
             raise ValueError("Original tmux pane is unavailable")
-        _, _, pid, tty, session, session_name, window, _ = fields
+        _, _, pid, tty, session, session_name, window, _, window_id, index = fields
         return {
             "pane": pane,
             "pid": pid,
@@ -171,6 +171,9 @@ class Server:
             "session": session,
             "session_name": session_name,
             "window": window,
+            "window_id": hashlib.sha256(f"window:{self.nonce}:{window_id}".encode()).hexdigest()[:32]
+            if re.fullmatch(r"@[0-9]+", window_id) else None,
+            "window_index": int(index) if index.isascii() and index.isdecimal() and len(index) <= 9 else None,
         }
 
     def select(self, window, session=None, *, allow_current=False):
@@ -239,6 +242,16 @@ class Server:
             *(route[key] for key in ("pane", "pid", "start", "tty")),
         ]
         return hashlib.sha256(json.dumps(identity).encode()).hexdigest()[:32]
+
+    def telemetry_identity(self, route):
+        name = route["window"]
+        return {
+            "tab_id": self.tab_id(route),
+            "server_id": hashlib.sha256(f"server:{self.nonce}".encode()).hexdigest()[:32],
+            "window_id": route.get("window_id"),
+            "window_label": name if re.fullmatch(r"[a-zA-Z0-9][-a-zA-Z0-9 ._]{0,63}", name) else None,
+            "window_index": route.get("window_index"),
+        }
 
     def send(self, route, command):
         client = self.ready(route)
@@ -357,6 +370,10 @@ def observe(
     tab_id=None,
     agent=None,
     destination_session=None,
+    server_id=None,
+    window_id=None,
+    window_label=None,
+    window_index=None,
 ):
     if os.environ.get("ORCAN_DIAGNOSTICS_ENABLED") != "1":
         return
@@ -383,6 +400,10 @@ def observe(
             payload_bytes=payload_bytes,
             tab_id=tab_id,
             agent=agent,
+            server_id=server_id,
+            window_id=window_id,
+            window_label=window_label,
+            window_index=window_index,
         )
     )
 
@@ -402,6 +423,13 @@ def deliver(server, record, field, target, payload, path, send, save):
                 "tab_id": server.tab_id(target),
                 "destination_session": target["session_name"],
             }
+            try:
+                current = server.route(target["pane"])
+                if same(current, target):
+                    route_facts.update(server.telemetry_identity(current))
+                    route_facts["destination_session"] = current["session_name"]
+            except (OSError, ValueError, subprocess.SubprocessError):
+                pass
         observe(
             record,
             prefix + "_attempted",

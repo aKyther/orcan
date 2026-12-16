@@ -103,10 +103,11 @@ async function refresh() {
     updateCharts([...snapshot.samples].reverse());
     const rows = snapshot.review_events.map(event => [
       date(event.captured), event.kind.replaceAll("_", " "), event.request_id, event.workspace,
-      event.group_id, event.attempt, event.payload_bytes, event.tab_id, event.agent ?? event.model, event.revision, event.run_id,
+      event.group_id, event.attempt, event.payload_bytes, event.window_label, event.pane_id ?? event.tab_id,
+      event.agent ?? event.model, event.revision, event.run_id,
     ]);
     byId("timeline").replaceChildren(rows.length
-      ? table(["Time", "Event", "Request", "Workspace", "Group", "Attempt", "UTF-8 bytes", "Pane ID", "Client / model", "Revision", "Run"], rows)
+      ? table(["Time", "Event", "Request", "Workspace", "Group", "Attempt", "UTF-8 bytes", "Window", "Pane ID", "Client / model", "Revision", "Run"], rows)
       : "No recorded review activity.");
   } catch {
     byId("status").textContent = "Diagnostics snapshot unavailable.";
@@ -206,11 +207,25 @@ activity.addEventListener("submit", async event => {
     const usage = report.interactive_usage;
     if (usage?.observations?.length) {
       interactive.textContent = `${usage.launches_with_usage} launches reported usage; ${number(usage.registered_launches_in_window)} launches registered in this window. Observations may arrive after launch.`;
+      const grouping = {
+        workspace_role: row => [row.workspace, row.role_at_launch].filter(Boolean).join(" / "),
+        window: row => row.window_label ?? (row.window_index == null ? row.window_id : `Window #${row.window_index}`),
+        pane: row => row.pane_id,
+        session: row => row.session_id,
+      }[usage.group_by];
       interactive.append(table(
-        ["Client", "Workspace", "Pane ID", "Session ID", "Launch ID", "Model", "Token category", "Observed tokens"],
-        usage.observations.map(row => [row.agent, row.workspace, row.tab_id, row.session_id,
-          row.id, row.model, row.category, number(row.tokens)]),
+        ["Group", "Client", "Token category", "Observed tokens"],
+        usage.groups.map(row => [grouping(row), row.agent, row.category, number(row.tokens)]),
       ));
+      const details = document.createElement("details");
+      const summary = document.createElement("summary");
+      summary.textContent = "Launch and conversation IDs";
+      details.append(summary, table(
+        ["Client", "Workspace", "Role at launch", "Window at launch", "Window ID", "Pane ID", "Session ID", "Launch ID", "Model", "Token category", "Observed tokens"],
+        usage.observations.map(row => [row.agent, row.workspace, row.role_at_launch, row.window_label,
+          row.window_id, row.pane_id, row.session_id, row.id, row.model, row.category, number(row.tokens)]),
+      ));
+      interactive.append(details);
     } else {
       interactive.textContent = usage?.enabled
         ? (usage.ready ? "No interactive usage observed for these filters." : "Interactive receiver unavailable.")

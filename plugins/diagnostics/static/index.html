@@ -30,6 +30,13 @@
       <label>Pane ID <input name="tab_id"></label>
       <label>Managed invocation ID <input name="invocation"></label>
       <label>Interactive session ID <input name="session_id"></label>
+      <label>Window ID <input name="window_id"></label>
+      <label>Group interactive usage <select name="group_by">
+        <option value="workspace_role">Workspace and role</option>
+        <option value="window">Window</option>
+        <option value="pane">Pane</option>
+        <option value="session">Conversation</option>
+      </select></label>
       <button>Show activity</button>
     </form>
     <p id="activity-summary" aria-live="polite"></p>
