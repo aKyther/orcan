@@ -205,7 +205,8 @@ def remember_run(db, runtime: Runtime):
     )
     if not inserted.rowcount:
         stored = db.execute("SELECT * FROM runs WHERE id = ?", (values[0],)).fetchone()
-        if tuple(stored) != values:
+        # The wall-clock boot estimate can move without changing the runtime.
+        if tuple(stored)[:-1] != values[:-1]:
             raise ValueError(
                 "Runtime ID was already recorded with different provenance"
             )

@@ -297,3 +297,38 @@ def test_schema_one_migration_keeps_history(tmp_path):
     with diagnostics.connect(root) as db:
         assert diagnostics.recent(db)["schema"] == 2
         assert diagnostics.recent(db)["runs"][0]["id"] == "old"
+
+
+def test_runtime_keeps_first_start_time_across_btime_change(tmp_path):
+    proc = tmp_path / "proc"
+    (proc / "sys/kernel/random").mkdir(parents=True)
+    (proc / "sys/kernel/random/boot_id").write_text("fixture-boot")
+    (proc / "1/ns").mkdir(parents=True)
+    (proc / "1/ns/pid").touch()
+    (proc / "1/stat").write_text("1 (fixture) " + " ".join(["S", *(["0"] * 18), "100"]))
+    btime = proc / "stat"
+    btime.write_text("btime 100\n")
+    version = tmp_path / "version"
+    version.write_text("5.0.129\n")
+    before = diagnostics.current_runtime(proc, version)
+    btime.write_text("btime 95\n")
+    after = diagnostics.current_runtime(proc, version)
+    assert before.id == after.id
+    assert before.started - after.started == 5
+    with diagnostics.connect(tmp_path / "state") as db:
+        diagnostics.remember_run(db, before)
+        diagnostics.remember_sample(
+            db, before.id, diagnostics.Sample(150, None, None, 10, None, None)
+        )
+        diagnostics.remember_run(db, after)
+        diagnostics.remember_sample(
+            db, after.id, diagnostics.Sample(210, 60, 0.1, 10, 4, 5)
+        )
+        diagnostics.remember_event(
+            db,
+            after.id,
+            diagnostics.ReviewEvent("e", 211, "result_saved", "r", "tracked"),
+        )
+        history = diagnostics.recent(db)
+        assert [row["started"] for row in history["runs"]] == [before.started]
+        assert len(history["samples"]) == 2 and len(history["review_events"]) == 1
