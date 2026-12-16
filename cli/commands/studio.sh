@@ -91,6 +91,13 @@ orcan_cmd_studio() {
             ;;
         settings)
             local mode="${1:-}"
+            if [[ "${mode}" == tool-mounts-plan || "${mode}" == tool-mounts-apply ]]; then
+                shift
+                orcan_require_python
+                orcan_host_python "${ORCAN_SCRIPTS}/studio_tool_mounts.py" "${mode}" "$@" \
+                    --config "${ORCAN_CONFIG_FILE}" --home "${ORCAN_HOME}"
+                return
+            fi
             if [[ "${mode}" == terminal-layout-plan || "${mode}" == terminal-layout-apply ]]; then
                 shift
                 orcan_require_python

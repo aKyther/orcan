@@ -97,8 +97,16 @@ across image rebuilds and container recreation.
 
 The optional v1 Studio probe field `context.configuration.tool_config_mounts`
 contains authored mount metadata and Sync/recreation guidance. It does not
-enumerate files or report live mounts. The Studio mount editor remains a
-separate implementation.
+enumerate files or report live mounts. An empty entries list means there
+are no authored mounts. An absent field means the host did not report them.
+
+If the probe includes `tool_config_mounts_editor.revision`, Studio can request
+`orcan studio settings tool-mounts-plan` with that revision and a draft of
+source, tool, and access entries. The plan reports effective destinations
+and host warnings. Apply requires the same draft, revision, review token,
+and explicit confirmation. Orcan rechecks paths before saving. A concurrent
+configuration edit requires a fresh probe and review. Sync and recreation
+remain separate.
 
 ## Upgrade from dotenv configuration
 

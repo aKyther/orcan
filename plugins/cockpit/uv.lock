@@ -85,7 +85,7 @@ wheels = [
 
 [[package]]
 name = "orcan-cockpit"
-version = "5.0.121"
+version = "5.0.122"
 source = { editable = "." }
 dependencies = [
     { name = "libtmux" },

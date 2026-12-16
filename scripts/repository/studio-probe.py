@@ -17,7 +17,7 @@ from pathlib import Path
 from defaults import RESOURCE_DEFAULTS, TTYD_DEFAULTS
 from git_worktrees import managed_worktrees_root
 from studio_terminal_layout import describe as describe_terminal_layout, revision as layout_revision
-from tool_config_mounts import resolve as resolve_tool_mounts
+from tool_config_mounts import describe as describe_tool_mounts
 
 _target_spec = importlib.util.spec_from_file_location(
     "studio_target", Path(__file__).with_name("studio-target.py")
@@ -177,11 +177,10 @@ def context_snapshot(
             terminal_layout = describe_terminal_layout(config)
         except (TypeError, ValueError):
             pass
-        if "tool_config_mounts" in config:
-            try:
-                tool_mounts = resolve_tool_mounts(config["tool_config_mounts"])
-            except ValueError:
-                pass
+        try:
+            tool_mounts = describe_tool_mounts(config.get("tool_config_mounts", []))
+        except ValueError:
+            pass
     else:
         config = {}
     workspaces: list[dict[str, object]] = []
@@ -308,10 +307,10 @@ def context_snapshot(
             **({"terminal_layout": terminal_layout} if terminal_layout is not None else {}),
             **({"terminal_layout_editor": {"revision": layout_revision(config_path, source_bytes)}}
                if terminal_layout is not None and isinstance(config.get("tmux", {}), dict) else {}),
-            **({"tool_config_mounts": {
-                "entries": tool_mounts,
-                "activation": {"requires_sync": True, "scope": "container_recreation"},
-            }} if tool_mounts is not None else {}),
+            **({
+                "tool_config_mounts": tool_mounts,
+                "tool_config_mounts_editor": {"revision": layout_revision(config_path, source_bytes)},
+            } if tool_mounts is not None else {}),
         },
         "paths": {
             "workspace_metadata_root": str(workspace_index.parent),

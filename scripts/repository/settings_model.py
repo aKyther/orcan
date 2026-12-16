@@ -4,6 +4,7 @@ from __future__ import annotations
 import contextlib
 import copy
 import io
+import runpy
 from pathlib import Path
 
 from config_io import ConfigSnapshot, dump_config, load_config
@@ -28,7 +29,7 @@ from orcan.plugin_registry import resolve as resolve_plugins
 from orcan.review_settings import resolve_review
 from orcan.storage_config import resolve as resolve_storage
 from orcan.tmux_layout import NAMES_FIELD
-from tool_config_mounts import blockers as tool_mount_blockers, resolve as resolve_tool_mounts
+from tool_config_mounts import resolve as resolve_tool_mounts
 
 
 def validate_host(data, home):
@@ -220,14 +221,24 @@ class SettingsModel:
         if 'build' in self.data: image_profile(self.data)
 
     def set_tool_config_mounts(self, value):
-        mounts = resolve_tool_mounts(value)
-        issues = tool_mount_blockers(mounts, [self.paths()['ORCAN_PROJECTS_ROOT']])
-        if issues:
-            raise ValueError('\n'.join(issues))
+        resolve_tool_mounts(value)
         proposed = copy.deepcopy(self.data)
-        proposed['tool_config_mounts'] = value
+        proposed['tool_config_mounts'] = copy.deepcopy(value)
         validate_host(proposed, self.home)
+        warnings = []
+        if value:
+            preview = runpy.run_path(str(Path(__file__).with_name('up-plan.py')))['preview']
+            diagnostic = io.StringIO()
+            try:
+                with contextlib.redirect_stderr(diagnostic):
+                    report = preview(self.path, self.home, [], draft=proposed)
+            except SystemExit as error:
+                raise ValueError(diagnostic.getvalue().strip() or str(error)) from None
+            if issues := report.get('tool_mount_blockers'):
+                raise ValueError('\n'.join(issues))
+            warnings = report.get('warnings', [])
         self.data = proposed
+        return warnings
 
     def _effective_config(self, data, plugins):
         effective = copy.deepcopy(data)

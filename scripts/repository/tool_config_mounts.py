@@ -69,6 +69,13 @@ def resolve(value: object) -> list[dict[str, str]]:
     return mounts
 
 
+def describe(entries: list[dict[str, str]]) -> dict:
+    return {
+        "entries": resolve(entries),
+        "activation": {"requires_sync": True, "scope": "container_recreation"},
+    }
+
+
 def blockers(mounts: list[dict[str, str]], protected_targets=()) -> list[str]:
     errors = []
     for mount in mounts:

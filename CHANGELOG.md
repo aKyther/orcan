@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Let Studio plan and save host tool config mounts through an Orcan-owned settings review.
 - Add the built-in documenter tab role for user guides, configuration examples, and documentation review.
 - Mount selected host tool configuration directories in an instance with read-only access by default.
 - Streamline the built-in assistant profile and clarify assignment, verification, and engineering review expectations across roles.

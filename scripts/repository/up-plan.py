@@ -23,10 +23,10 @@ from tool_config_mounts import blockers as tool_mount_blockers
 planner = runpy.run_path(str(Path(__file__).with_name('plugin-plan.py')))['plan']
 
 
-def preview(config: Path, home: Path, arguments: list[str], saved_path: Path | None = None) -> dict:
-    cfg = load_config(config) if config.is_file() else {}
+def preview(config: Path, home: Path, arguments: list[str], saved_path: Path | None = None, *, draft: dict | None = None) -> dict:
+    cfg = draft if draft is not None else load_config(config) if config.is_file() else {}
     runtime_path = Path(host_paths(cfg, home)['ORCAN_RUNTIME_DIR']) / 'runtime-config.json'
-    runtime = json.loads(runtime_path.read_text()) if runtime_path.is_file() else {}
+    runtime = json.loads(runtime_path.read_text()) if draft is None and runtime_path.is_file() else {}
     saved = json.loads(saved_path.read_text()) if '--resume' in arguments and saved_path and saved_path.is_file() else None
     resolved = planner(cfg, arguments, saved, preview=True)
     plugins = json.loads(resolved['ORCAN_PLUGINS_JSON'])
@@ -140,6 +140,7 @@ def preview(config: Path, home: Path, arguments: list[str], saved_path: Path | N
         'version':1, 'read_only':True,
         'configuration':{'path':str(config),'exists':config.is_file(),'needs_sync':needs_sync},
         'blockers':(['Run orcan sync before startup.'] if needs_sync else []) + tool_issues,
+        **({'tool_mount_blockers': tool_issues} if tool_issues else {}),
         **({'warnings': tool_warnings} if tool_warnings else {}),
         'image':{'name':host['IMAGE_LOCAL'],'requested_profile':requested_profile,'installed_profile_inspected':False},
         'plugins':plugins, 'enabled_plugins':selected,

@@ -23,6 +23,7 @@ def run_settings(home: Path, *arguments: str) -> dict[str, object]:
         capture_output=True,
         check=False,
     )
+    assert result.returncode == 0, result.stderr
     return json.loads(result.stdout)
 
 
@@ -219,3 +220,55 @@ def test_legacy_terminal_defaults_are_reported_without_write_capability(tmp_path
     report = probe.context_snapshot(config, tmp_path, tmp_path / "index.json")["configuration"]
     assert report["terminal_layout"]["initial_window_names"] == ["tab-1"]
     assert "terminal_layout_editor" not in report
+
+
+def test_tool_mounts_plan_save_and_stale_refusal(tmp_path, monkeypatch):
+    from ._scripts_loader import load_script
+
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    config = home / "orcan.config.json"
+    baseline = {"workspaces": [], "_comment": "Keep this"}
+    config.write_text(json.dumps(baseline))
+    source = home / "example # tool"
+    source.mkdir()
+    (source / "marker").write_text("synthetic-value")
+    probe = load_script("studio-probe.py")
+
+    def snapshot():
+        return probe.context_snapshot(config, home / "sandbox", home / "index.json")["configuration"]
+
+    def arguments(entries):
+        return ("--revision", snapshot()["tool_config_mounts_editor"]["revision"],
+                "--mounts-json", json.dumps(entries))
+
+    assert snapshot()["tool_config_mounts"]["entries"] == []
+    draft = [{"tool": "example", "source": "~/example # tool"}]
+    args = arguments(draft)
+    proposed = run_settings(home, "tool-mounts-plan", *args)["plan"]
+    assert proposed["mounts"]["entries"] == [
+        {"tool": "example", "source": str(source), "target": "/home/developer/.config/example", "access": "ro"}
+    ]
+    assert "synthetic-value" not in json.dumps(proposed)
+    assert not run_settings(home, "tool-mounts-apply", *args, "--review", proposed["review"])["ok"]
+    assert json.loads(config.read_text()) == baseline
+    assert run_settings(home, "tool-mounts-apply", *args, "--review", proposed["review"], "--yes")["ok"]
+    assert json.loads(config.read_text()) == baseline | {"tool_config_mounts": draft}
+
+    next_args = arguments([proposed["mounts"]["entries"][0] | {"access": "rw"}])
+    assert run_settings(home, "tool-mounts-plan", *next_args)["code"] == "invalid"
+    next_args = arguments([])
+    remove = run_settings(home, "tool-mounts-plan", *next_args)["plan"]
+    config.write_text("{")
+    assert run_settings(home, "tool-mounts-apply", *next_args, "--review", remove["review"], "--yes")["code"] == "conflict"
+    assert config.read_text() == "{"
+    config.write_text(json.dumps(baseline | {"tool_config_mounts": draft}))
+    args = arguments([{"tool": "example", "source": str(source), "access": "ro"}, {"tool": "alias", "source": str(source), "access": "rw"}])
+    proposed = run_settings(home, "tool-mounts-plan", *args)["plan"]
+    assert proposed["warnings"]
+    source.rename(home / "moved")
+    refused = run_settings(home, "tool-mounts-apply", *args, "--review", proposed["review"], "--yes")
+    assert refused["code"] == "invalid"
+    assert json.loads(config.read_text()) == baseline | {"tool_config_mounts": draft}
+    assert not (home / "mounts").exists()
