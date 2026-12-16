@@ -197,6 +197,48 @@ orcan-review message --to coder --text "$(cat /path/to/saved-result.txt)"
 Retry delivery with `message`. The `start`, `next`, and `answer` commands
 are for running the review.
 
+### Track a return address for a review
+
+On Linux, send a tracked request from the repository under review. Orcan
+records your pane as the return address. Use `--session` only when you
+explicitly choose a reviewer in another session on the same tmux server.
+
+```bash
+orcan-review request --session workspace-b --to reviewer --base origin/main --revision HEAD --text "Check startup flags. Focused CLI and docs checks passed."
+```
+
+Submission returns after delivery. The sender can continue working. The
+reviewer receives the committed revision, scope, request ID, and a reply
+command. From the selected pane, the reviewer publishes the completed result:
+
+```bash
+orcan-review reply REQUEST_ID --text "APPROVE. Focused checks passed independently."
+```
+
+Use `orcan-review status REQUEST_ID` for the two delivery states, and add
+`--result` to read the saved answer. Use bare `status` to list requests in
+which the current pane participates. A submitted request awaits a result.
+A saved result can be pending even when the review is complete. Submitted
+means tmux sent the text and Enter. Orcan cannot tell when the agent read it.
+
+Names and indices can change while a request is open. The return address
+continues to identify the original pane, including after a rename. Closing
+or respawning a pane or restarting the tmux server invalidates its address.
+Make the intended pane ready, then use `orcan-review retry REQUEST_ID` for
+a pending delivery. For an ambiguous delivery, inspect the pane first.
+Use `--mark-submitted` after confirming submission, or `--confirmed-unsent`
+only after confirming neither a submission nor a pending draft exists.
+
+The requester can explicitly choose a new return pane for a saved result
+with `retry REQUEST_ID --session SESSION --to WINDOW`. If the original
+requester pane is gone, supply the original recovery key with `--author-key`.
+Keep that key private. A retry or retarget uses the saved result and
+does not run another review.
+
+Tracked requests and results are stored privately under
+`~/.local/state/orcan-review-routes`, with a limit of 128 requests.
+They expire after seven days and are removed when a new request is created.
+
 ### Start a separate managed review
 
 Open **Agent review** in `orcan settings` to choose Claude Code or Codex, set

@@ -202,20 +202,22 @@ def target_pane(window):
 
 
 def send_text(window, pane, message):
-    # Bracketed paste tells interactive clients when pasted content ends.
-    # A burst of send-keys followed immediately by Enter can leave Codex's
-    # paste heuristic treating that Enter as part of the draft.
+    send_bracketed(["tmux"], pane, message, lambda command: send_to_agent(window, pane, command))
+
+
+def send_bracketed(tmux, pane, message, send):
+    # Bracketed paste lets interactive clients distinguish pasted text from Enter.
     text = clean_text(message)
     if not text.strip():
         raise ValueError("Message is empty")
     buffer = f"orcan-review-{uuid.uuid4().hex}"
-    subprocess.run(["tmux", "load-buffer", "-b", buffer, "-"], input=text, text=True, check=True)
+    subprocess.run([*tmux, "load-buffer", "-b", buffer, "-"], input=text, text=True, check=True)
     try:
-        send_to_agent(window, pane, f"paste-buffer -p -r -d -b {buffer} -t {pane}")
+        send(f"paste-buffer -p -r -d -b {buffer} -t {pane}")
     except (ValueError, subprocess.CalledProcessError):
-        subprocess.run(["tmux", "delete-buffer", "-b", buffer], check=False)
+        subprocess.run([*tmux, "delete-buffer", "-b", buffer], check=False)
         raise
-    send_to_agent(window, pane, f"send-keys -t {pane} Enter")
+    send(f"send-keys -t {pane} Enter")
 
 
 def send_to_agent(window, pane, command):
@@ -421,10 +423,19 @@ def main(*, runtime_config=None, state_dir=None):
     message = subcommands.add_parser("message", help="Submit a message to a ready tmux window")
     message.add_argument("--to", required=True, help="Exact tmux window name with a ready Claude or Codex in the foreground")
     message.add_argument("--text", required=True)
+    from orcan import review_routes
+
+    review_routes.register(subcommands)
     args = parser.parse_args()
     try:
         if args.action == "message":
             send_text(args.to, target_pane(args.to), args.text)
+            return
+        if args.action in review_routes.ACTIONS:
+            try:
+                review_routes.run(args, send_bracketed, resolve_revision, git, save_state)
+            except subprocess.TimeoutExpired as error:
+                raise ValueError("Timed out checking the tracked review route") from error
             return
         root = Path(git(Path.cwd(), "rev-parse", "--show-toplevel")).resolve()
         config = (runtime_config or args.config).resolve()

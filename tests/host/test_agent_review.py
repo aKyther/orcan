@@ -326,6 +326,26 @@ def test_client_holds_checkout_lock_if_supervisor_is_killed(invoke, tmp_path):
 
 
 @pytest.mark.skipif(not shutil.which("tmux") or not sys.platform.startswith("linux"), reason="requires tmux with Linux pane process detection")
+def fake_review_receiver(tmp_path, executable_bin):
+    receiver = tmp_path / "receiver.py"
+    pane_bin = executable_bin / "pane"
+    pane_bin.mkdir(exist_ok=True)
+    pane_client = pane_bin / "codex"
+    pane_client.symlink_to(Path(sys.executable).resolve())
+    receiver.write_text(
+        "import os, sys, tty\n"
+        "from pathlib import Path\n"
+        "tty.setraw(0)\n"
+        "os.write(1, b'\\x1b[?2004h')\n"
+        "Path(sys.argv[1]).touch()\n"
+        "data = bytearray()\n"
+        "while not data.endswith(b'\\x1b[201~\\r'):\n"
+        "    data.extend(os.read(0, 4096))\n"
+        "Path(sys.argv[2]).write_bytes(data)\n"
+    )
+    return pane_client, receiver
+
+
 def test_tmux_submits_reply_with_enter(tmp_path, invoke, executable_bin):
     call, calls = invoke
     socket = tmp_path / "tmux.sock"
@@ -347,22 +367,7 @@ def test_tmux_submits_reply_with_enter(tmp_path, invoke, executable_bin):
     wrapper.chmod(0o700)
     output = tmp_path / "received"
     ready = tmp_path / "receiver-ready"
-    receiver = tmp_path / "receiver.py"
-    pane_bin = executable_bin / "pane"
-    pane_bin.mkdir()
-    pane_client = pane_bin / "codex"
-    pane_client.symlink_to(Path(sys.executable).resolve())
-    receiver.write_text(
-        "import os, sys, tty\n"
-        "from pathlib import Path\n"
-        "tty.setraw(0)\n"
-        "os.write(1, b'\\x1b[?2004h')\n"
-        "Path(sys.argv[1]).touch()\n"
-        "data = bytearray()\n"
-        "while not data.endswith(b'\\x1b[201~\\r'):\n"
-        "    data.extend(os.read(0, 4096))\n"
-        "Path(sys.argv[2]).write_bytes(data)\n"
-    )
+    pane_client, receiver = fake_review_receiver(tmp_path, executable_bin)
     subprocess.run([*endpoint, "-f", "/dev/null", "new-session", "-d", "-s", "review", "-n", "reviewer"], check=True)
     try:
         subprocess.run([
@@ -680,3 +685,145 @@ def test_memory_evidence_token_distinguishes_literal_line_suffix(checkout, invok
     assert notes[0]["sources"] != notes[1]["sources"]
     assert notes[0]["token"] != notes[1]["token"]
     assert call("memory", "save", notes[0]["token"]).returncode == 1
+
+
+def test_tracked_review_cross_session_stable_reply_and_ambiguous_retry(tmp_path, invoke, executable_bin):
+    call, model_calls = invoke
+    socket = tmp_path / "route.sock"
+    real_tmux = shutil.which("tmux")
+    endpoint = [real_tmux, "-S", str(socket)]
+    receiver, script = fake_review_receiver(tmp_path, executable_bin)
+
+    def tmux(*args):
+        return subprocess.check_output([*endpoint, *args], text=True, timeout=5).strip()
+
+    def wait(path):
+        deadline = time.monotonic() + 4
+        while not path.exists() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert path.exists()
+
+    def agent(session, name):
+        ready, output = tmp_path / f"{session}.ready", tmp_path / f"{session}.input"
+        pane = tmux(
+            "-f", "/dev/null", "new-session", "-dP", "-F", "#{pane_id}",
+            "-s", session, "-n", name, str(receiver), str(script), str(ready), str(output),
+        )
+        wait(ready)
+        return pane, output
+
+    home = tmp_path / "home"
+    home.mkdir()
+    author, inbox = agent("workspace-a", "coder")
+    try:
+        # Keep the review process in the responder's pane after receiving the
+        # first command, using an explicit shell barrier rather than timing.
+        responder_script = script.read_text().replace(
+            "Path(sys.argv[2]).write_bytes(data)",
+            "Path(sys.argv[2]).write_bytes(data)\nwhile True: os.read(0, 4096)",
+        )
+        script.write_text(responder_script)
+        reviewer, request_inbox = agent("workspace-b", "reviewer")
+        wrong, wrong_inbox = agent("workspace-c", "reviewer")
+        identity = tmux("display-message", "-p", "#{pid}")
+
+        def invoke_from(pane, *args, **overrides):
+            return call(*args, HOME=str(home), ORCAN_DATA=str(home / "data"),
+                        TMUX=f"{socket},{identity},0", TMUX_PANE=pane, **overrides)
+
+        result = invoke_from(author, "request", "--session", "workspace-b", "--to", "reviewer",
+                             "--base", "review-base", "--text", "Inspect startup flags.")
+        assert result.returncode == 0, result.stderr
+        record = json.loads(result.stdout)
+        request_id = record["id"]
+        assert record["request_delivery"] == "submitted"
+        assert "result_delivery" not in record
+        wait(request_inbox)
+        assert f"orcan-review reply {request_id}".encode() in request_inbox.read_bytes()
+        assert request_inbox.read_bytes().endswith(b"\x1b[201~\r")
+        assert not wrong_inbox.exists() and not model_calls.exists()
+        assert invoke_from(wrong, "reply", request_id, "--text", "Wrong").returncode == 1
+
+        tmux("rename-window", "-t", "workspace-a:coder", "return renamed")
+        tmux("move-window", "-s", "workspace-a:return renamed", "-t", "workspace-a:5")
+        wrapper = executable_bin / "tmux"
+        wrapper.write_text(
+            f"#!{sys.executable}\n"
+            "import os, sys\n"
+            f"real = {real_tmux!r}\n"
+            "if os.environ.get('STOP_BEFORE_ENTER') and any(arg.startswith('send-keys ') for arg in sys.argv):\n"
+            "    sys.exit(1)\n"
+            "os.execv(real, [real, *sys.argv[1:]])\n"
+        )
+        wrapper.chmod(0o700)
+        response = invoke_from(reviewer, "reply", request_id, "--text", "APPROVE fixture", STOP_BEFORE_ENTER="1")
+        assert response.returncode == 0, response.stderr
+        assert json.loads(response.stdout)["result_delivery"] == "ambiguous"
+        assert not inbox.exists()
+        assert invoke_from(reviewer, "retry", request_id).returncode == 1
+        status = invoke_from(reviewer, "status", request_id, "--result")
+        assert json.loads(status.stdout)["result"] == "APPROVE fixture"
+        assert invoke_from(reviewer, "reply", request_id, "--text", "APPROVE twice").returncode == 1
+        tmux("send-keys", "-t", author, "Enter")
+        wait(inbox)
+        delivered = inbox.read_bytes()
+        assert delivered.endswith(b"APPROVE fixture\x1b[201~\r")
+        marked = invoke_from(reviewer, "retry", request_id, "--mark-submitted")
+        assert json.loads(marked.stdout)["result_delivery"] == "submitted"
+        assert invoke_from(reviewer, "retry", request_id).returncode == 1
+        assert inbox.read_bytes() == delivered
+        assert not model_calls.exists()
+        next_author, next_inbox = agent("new-author", "coder")
+        next_reviewer, next_request = agent("new-reviewer", "reviewer")
+        replacement, replacement_inbox = agent("replacement", "coder")
+        requested = invoke_from(next_author, "request", "--session", "new-reviewer", "--to", "reviewer",
+                                "--base", "review-base", "--text", "Inspect retry.")
+        ticket = json.loads(requested.stdout)
+        next_id = ticket["id"]
+        wait(next_request)
+        tmux("copy-mode", "-t", next_author)
+        pending = invoke_from(next_reviewer, "reply", next_id, "--text", "Saved result")
+        assert json.loads(pending.stdout)["result_delivery"] == "pending"
+        tmux("respawn-pane", "-k", "-t", next_author, "sleep 30")
+        assert json.loads(invoke_from(next_reviewer, "retry", next_id).stdout)["result_delivery"] == "pending"
+        assert not next_inbox.exists()
+        assert invoke_from(next_reviewer, "retry", next_id, "--session", "replacement", "--to", "coder").returncode == 1
+        redirected = invoke_from(
+            next_reviewer, "retry", next_id, "--session", "replacement", "--to", "coder",
+            "--author-key", ticket["author_key"],
+        )
+        redirected_record = json.loads(redirected.stdout)
+        assert redirected_record["result_delivery"] == "submitted"
+        assert redirected_record["author"]["pane"] == next_author
+        assert redirected_record["return_to"]["pane"] == replacement
+        wait(replacement_inbox)
+        assert replacement_inbox.read_bytes().endswith(b"Saved result\x1b[201~\r")
+        assert not model_calls.exists()
+        state = home / ".local/state/orcan-review-routes"
+        assert state.stat().st_mode & 0o777 == 0o700
+        assert (state / f"{request_id}.json").stat().st_mode & 0o777 == 0o600
+        tmux("kill-server")
+        deadline = time.monotonic() + 4
+        old_process = Path("/proc") / identity / "stat"
+        while old_process.exists():
+            try:
+                if old_process.read_text().rsplit(")", 1)[1].split()[0] == "Z":
+                    break
+            except FileNotFoundError:
+                break
+            assert time.monotonic() < deadline
+            time.sleep(0.02)
+        socket.unlink(missing_ok=True)
+        replacement_ready = tmp_path / "restarted.ready"
+        replacement_input = tmp_path / "restarted.input"
+        pane = tmux("-f", "/dev/null", "new-session", "-dP", "-F", "#{pane_id}",
+                    "-s", "restarted", "-n", "coder", str(receiver), str(script),
+                    str(replacement_ready), str(replacement_input))
+        wait(replacement_ready)
+        identity = tmux("display-message", "-p", "#{pid}")
+        stale = invoke_from(pane, "status", request_id, "--author-key", record["author_key"])
+        assert stale.returncode == 1 and "different tmux server lifetime" in stale.stderr
+        assert not replacement_input.exists()
+
+    finally:
+        tmux("kill-server")
