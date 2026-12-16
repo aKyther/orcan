@@ -24,11 +24,6 @@ async def main() -> None:
     app = CockpitApp()
     async with app.run_test(size=(140, 42)) as pilot:
         await pilot.pause(0.4)
-        # First-run tips intentionally sit above the cockpit once per profile;
-        # dismiss them so the smoke test exercises the actual workspace UI.
-        if app.screen.__class__.__name__ == "FirstRunModal":
-            await pilot.press("escape")
-            await pilot.pause()
         workspaces = app.screen.query_one("#workspace-list-widget", WorkspaceList)
         rows = workspaces.rows
         assert rows, "workspace picker is empty"
@@ -254,9 +249,12 @@ async def main() -> None:
 
 with TemporaryDirectory(prefix="orcan-cockpit-smoke-") as directory:
     root = Path(directory)
-    with patch.dict(
-        os.environ,
-        ORCAN_COCKPIT_STATE_PATH=str(root / "last-session"),
-        ORCAN_COCKPIT_RECENT_SESSIONS_PATH=str(root / "recent-sessions"),
+    with (
+        patch.dict(
+            os.environ,
+            ORCAN_COCKPIT_STATE_PATH=str(root / "last-session"),
+            ORCAN_COCKPIT_RECENT_SESSIONS_PATH=str(root / "recent-sessions"),
+        ),
+        patch("orcan_cockpit.app.onboarding_already_seen", return_value=True),
     ):
         asyncio.run(main())

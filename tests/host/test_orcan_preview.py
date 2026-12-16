@@ -200,6 +200,22 @@ exit 0
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn("[OK] cockpit runs directly from checkout source", result.stdout)
 
+    def test_smoke_refuses_live_identity_before_calling_docker(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            env, log = self.fake_docker_env(tmp, project="orcan")
+            result = subprocess.run(
+                [str(PREVIEW), "smoke"],
+                cwd=ROOT,
+                env={**env, "ORCAN_PREVIEW_PROJECT": "orcan", "ORCAN_PREVIEW_INSTANCE": "1"},
+                check=False,
+                text=True,
+                capture_output=True,
+                timeout=10,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("preview Compose project", result.stderr)
+            self.assertFalse(log.exists())
+
     def test_checklist_covers_the_core_manual_flow(self) -> None:
         result = self.run_preview("checklist")
         self.assertEqual(result.returncode, 0, result.stderr)

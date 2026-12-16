@@ -493,6 +493,7 @@ cmd_doctor() {
 }
 
 cmd_smoke() {
+    assert_isolation
     require_command "${DOCKER_BIN}"
     assert_preview_container || die "developer UX container is not running"
     [[ "$(container_health)" == "healthy" ]] || die "developer UX container is not healthy"
