@@ -90,3 +90,35 @@ def test_compose_uses_literal_long_form_mounts(tmp_path, monkeypatch):
         assert mount["source"] == entry["source"]
         assert mount.get("read_only", False) is read_only
         assert mount["bind"]["create_host_path"] is False
+
+
+def test_tilde_source_cannot_select_an_absolute_path(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    outside = tmp_path / "outside" / "tool"
+    inside = home / outside.relative_to("/")
+    outside.mkdir(parents=True)
+    inside.mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    entry = {"source": "~/" + str(outside), "tool": "example", "access": "rw"}
+    with pytest.raises(ValueError, match="relative to home"):
+        mounts.resolve([entry])
+    entry["source"] = "~/" + str(inside.relative_to(home))
+    assert mounts.resolve([entry])[0]["source"] == str(inside)
+
+
+def test_preview_warns_about_a_writable_source_alias(tmp_path):
+    source = tmp_path / "tool"
+    source.mkdir()
+    config = tmp_path / "orcan.config.json"
+    config.write_text(json.dumps({
+        "workspaces": [],
+        "tool_config_mounts": [
+            {"source": str(source), "tool": "example"},
+            {"source": str(source), "tool": "other", "access": "rw"},
+        ],
+    }))
+    report = up_plan.preview(config, tmp_path, [])
+    assert report["warnings"] == [
+        "Read-only tool mount example overlaps a writable mount source."
+    ]
+    assert report["warnings"][0] in up_plan.render(report)

@@ -110,6 +110,20 @@ def preview(config: Path, home: Path, arguments: list[str], saved_path: Path | N
              "purpose": "host tool configuration", "create_host_path": False}
             for mount in tool_mounts
         )
+    writable_sources = [
+        Path(mount["source"]) for mount in mounts
+        if not mount["read_only"] and Path(mount["source"]).is_absolute()
+    ] if tool_mounts else []
+    tool_warnings = []
+    for mount in tool_mounts:
+        source = Path(mount["source"])
+        if mount["access"] == "ro" and any(
+            source.is_relative_to(other) or other.is_relative_to(source)
+            for other in writable_sources
+        ):
+            tool_warnings.append(
+                f"Read-only tool mount {mount['tool']} overlaps a writable mount source."
+            )
     generated = [runtime_path, Path(host['ORCAN_COMPOSE_PROJECTS'])]
     needs_sync = any(not path.is_file() or config.is_file() and config.stat().st_mtime_ns > path.stat().st_mtime_ns for path in generated)
     requested_profile = image_profile(cfg) if 'build' in cfg else None
@@ -119,6 +133,7 @@ def preview(config: Path, home: Path, arguments: list[str], saved_path: Path | N
         'version':1, 'read_only':True,
         'configuration':{'path':str(config),'exists':config.is_file(),'needs_sync':needs_sync},
         'blockers':(['Run orcan sync before startup.'] if needs_sync else []) + tool_issues,
+        **({'warnings': tool_warnings} if tool_warnings else {}),
         'image':{'name':host['IMAGE_LOCAL'],'requested_profile':requested_profile,'installed_profile_inspected':False},
         'plugins':plugins, 'enabled_plugins':selected,
         'plugin_help':{entry['id']:{'help':entry['help'],'examples':entry['examples']} for entry in catalog() if entry['id'] in selected},
@@ -140,6 +155,7 @@ def render(report: dict) -> str:
     profile=report['image']['requested_profile']
     lines.append('Agents requested for image: '+(', '.join(entry['name']+'@'+entry['version'] for entry in profile['agents']) if profile else 'not configured; installed image not inspected'))
     for blocker in report['blockers']: lines.append('Required: '+blocker)
+    for warning in report.get('warnings', []): lines.append('Warning: '+warning)
     if report['configuration']['needs_sync']: lines.append('Required before startup: orcan sync (use your ownership exclusions)')
     if profile:
         lines.append('Project tools: '+(', '.join(entry['name']+'@'+entry.get('image',entry.get('version','')) for entry in profile['tools']) or 'none'))

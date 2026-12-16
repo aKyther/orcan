@@ -83,7 +83,10 @@ symlinked paths, and destinations overlapping Orcan, an agent, or another
 mount are rejected.
 
 Read-only is the default. Choose `rw` only if the container tool should
-edit the original files on the host. A bind hides files already present
+edit the original files on the host. Read-only applies to that bind.
+The same files can still be writable through another mount, such as a
+managed project directory. The startup plan warns when its listed writable
+sources overlap a read-only tool source. A bind hides files already present
 at the container destination until the mount is removed. A tool can read
 its own files, including its `.env`, through the bind. Orcan only passes
 mount metadata to Compose.

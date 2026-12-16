@@ -46,7 +46,13 @@ def resolve(value: object) -> list[dict[str, str]]:
             raise ValueError(
                 "Tool config source must be an absolute Linux path or start with ~/"
             )
-        path = Path.home() / source[2:] if source.startswith("~/") else Path(source)
+        if source.startswith("~/"):
+            relative = Path(source[2:])
+            if relative.is_absolute():
+                raise ValueError("Tool config source starting with ~/ must be relative to home")
+            path = Path.home() / relative
+        else:
+            path = Path(source)
         if ".." in path.parts or (Path.home() / ".config").is_relative_to(path):
             raise ValueError(
                 "Choose a specific tool directory without parent traversal or a whole home/.config"
