@@ -13,11 +13,11 @@ orcan_cmd_plugins() {
         --help|-h|list|validate|schema)
             ORCAN_PLUGIN_CATALOG="${ORCAN_ROOT}/plugins" python3 "${ORCAN_ROOT}/docker/rootfs/usr/local/bin/orcan-plugins" "$@"
             ;;
-        doctor)
+        doctor|diagnostics)
             local container
             container="$(orcan_require_running_container)" || return
             docker exec -i "${container}" orcan-plugins "$@"
             ;;
-        *) orcan_usage_error 'usage: orcan plugins list|validate|doctor|help [--plugin NAME], or: orcan plugins schema, or: orcan plugins run NAME [ARG ...]' ;;
+        *) orcan_usage_error 'usage: orcan plugins list|validate|doctor|diagnostics|help [--plugin NAME], or: orcan plugins schema, or: orcan plugins run NAME [ARG ...]' ;;
     esac
 }

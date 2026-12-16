@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Add a local diagnostics dashboard for workspace activity, review delivery, and resource observations.
 - Ask the coder to document user-facing changes and use clear names with brief rationale comments.
 - Track independent reviewers for one committed revision with partial group progress.
 - Refine the documenter profile and define how it requests a project contract check from the reviewer.

@@ -324,3 +324,20 @@ def test_legacy_worktree_budget_is_hidden_but_preserved_in_both_editors(tmp_path
     assert not any('worktree' in label.lower() for label in prompts)
     assert cfg['plugins']['redis']['worktree_budget_mb'] == 1234
     assert planner.plan(cfg, [])['ORCAN_EXECUTOR_WORKTREE_BUDGET_MB'] == 1234
+
+
+def test_diagnostics_default_plan_and_explicit_overlap_refusal():
+    off = planner.plan({}, [])
+    assert off["ORCAN_DIAGNOSTICS_ENABLED"] == 0
+    on = planner.plan({"plugins": {"diagnostics": {"enabled": True}}}, [])
+    assert on["ORCAN_DIAGNOSTICS_ENABLED"] == 1
+    assert {"plugin": "diagnostics", "bind": "127.0.0.1", "host": 8766, "container": 8766} in json.loads(
+        on["ORCAN_PLUGIN_PORTS_JSON"]
+    )
+    with pytest.raises(ValueError, match="overlaps"):
+        planner.plan({"plugins": {
+            "diagnostics": {"enabled": True, "host_port": 8765},
+            "redis": {"enabled": True, "bind": "0.0.0.0"},
+        }}, [])
+    with pytest.raises(ValueError, match="must be one of"):
+        planner.plan({"plugins": {"diagnostics": {"enabled": True, "bind": "0.0.0.0"}}}, [])

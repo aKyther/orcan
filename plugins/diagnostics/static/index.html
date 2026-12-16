@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Orcan diagnostics</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script defer src="/assets/chart.umd.js"></script>
+  <script defer src="/static/dashboard.js"></script>
+</head>
+<body>
+  <main>
+    <h1>Orcan diagnostics</h1>
+    <p id="status" role="status"></p>
+    <h2>Instance resources</h2>
+    <p id="inventory"></p>
+    <div class="chart"><canvas id="resources" aria-label="CPU cores and memory in MiB"></canvas></div>
+    <div class="chart"><canvas id="network" aria-label="Instance network traffic per sample"></canvas></div>
+    <h3>Observed runtime starts</h3>
+    <ul id="versions"></ul>
+    <h2>Review activity</h2>
+    <p>Tracked delivery observes tmux submission. It cannot measure hosted model usage.</p>
+    <div id="timeline"></div>
+    <h2>Compare two time windows</h2>
+    <form id="compare">
+      <label>Before start <input type="datetime-local" name="before_start" required></label>
+      <label>Before end <input type="datetime-local" name="before_end" required></label>
+      <label>After start <input type="datetime-local" name="after_start" required></label>
+      <label>After end <input type="datetime-local" name="after_end" required></label>
+      <label>Workspace <input name="workspace"></label>
+      <label>Review mode <select name="mode"><option value="">All</option><option>tracked</option><option>managed</option></select></label>
+      <label>Reviewers <input type="number" name="reviewers" min="1" max="8"></label>
+      <label>Min. patch bytes <input type="number" name="min_patch" min="0"></label>
+      <label>Max. patch bytes <input type="number" name="max_patch" min="0"></label>
+      <label>Model <input name="model"></label>
+      <button>Compare</button>
+    </form>
+    <div id="comparison" aria-live="polite"></div>
+  </main>
+</body>
+</html>

@@ -77,6 +77,31 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "diagnostics": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false
+            },
+            "bind": {
+              "type": "string",
+              "default": "127.0.0.1",
+              "enum": [
+                "127.0.0.1"
+              ],
+              "description": "Host bind address"
+            },
+            "host_port": {
+              "type": "integer",
+              "default": 8766,
+              "minimum": 1,
+              "maximum": 65535,
+              "description": "Host port"
+            }
+          }
+        },
         "docker": {
           "type": "object",
           "additionalProperties": false,

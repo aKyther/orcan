@@ -63,6 +63,16 @@ def check(name: str) -> dict:
                 )
             except (OSError, subprocess.TimeoutExpired):
                 detail = "executor unavailable"
+    elif name == "diagnostics":
+        enabled = os.environ.get("ORCAN_DIAGNOSTICS_ENABLED") == "1"
+        if enabled:
+            try:
+                from urllib.request import urlopen
+                with urlopen("http://127.0.0.1:8766/health", timeout=2) as response:
+                    ready = response.status == 200
+            except OSError:
+                pass
+        detail = "Sampler ready" if ready else "Diagnostics unavailable" if enabled else "Diagnostics disabled"
     elif name == "docker":
         path = Path("/var/run/docker.sock")
         try:
@@ -158,10 +168,20 @@ def main(argv=None):
         description=__doc__, epilog="Run a host command with: orcan plugins run NAME [ARG ...]",
     )
     parser.add_argument(
-        "command", choices=["list", "doctor", "validate", "help", "schema"], default="list", nargs="?"
+        "command", choices=["list", "doctor", "diagnostics", "validate", "help", "schema"], default="list", nargs="?"
     )
     parser.add_argument("--plugin", choices=sorted(IDS), action="append")
     args = parser.parse_args(argv)
+    if args.command == "diagnostics":
+        from urllib.request import urlopen
+        if os.environ.get("ORCAN_DIAGNOSTICS_ENABLED") != "1":
+            raise ValueError("Diagnostics are disabled")
+        try:
+            with urlopen("http://127.0.0.1:8766/v1/snapshot", timeout=5) as response:
+                print(response.read(4 * 1024 * 1024).decode())
+        except OSError:
+            raise ValueError("Diagnostics snapshot unavailable") from None
+        return 0
     if args.command == "schema":
         if args.plugin:
             parser.error("schema prints the full plugin schema; omit --plugin")

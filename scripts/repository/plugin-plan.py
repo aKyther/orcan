@@ -121,6 +121,15 @@ def plan(cfg: dict, arguments: list[str], saved: dict | None = None, *, preview:
     if len(startup_overlays) > 1:
         raise ValueError('Multiple plugins replace the keepalive overlay')
     exports['ORCAN_STARTUP_OVERLAY'] = next(iter(startup_overlays), '')
+    diagnostics = values['diagnostics']
+    exports['ORCAN_DIAGNOSTICS_ENABLED'] = int(diagnostics['enabled'])
+    if diagnostics['enabled']:
+        for name, bind_key, port_key in (('redis', 'bind', 'port'), ('ttyd', 'bind', 'host_port')):
+            if (values[name]['enabled'] and values[name][port_key] == diagnostics['host_port']
+                and values[name][bind_key] in {'0.0.0.0', '127.0.0.1', '::'}):
+                raise ValueError(f'Diagnostics host port overlaps the {name} host port')
+        if values['ttyd']['enabled'] and values['ttyd']['port'] == 8766:
+            raise ValueError('Browser terminal container port overlaps diagnostics port 8766')
     exports['ORCAN_PLUGIN_PORTS_JSON'] = json.dumps([
         {'plugin': entry['id'], **{
             role: values[entry['id']][field] if isinstance(field, str) else field

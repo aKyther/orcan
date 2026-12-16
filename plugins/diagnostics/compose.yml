@@ -1,0 +1,18 @@
+services:
+  orcan:
+    cgroup: private
+    environment:
+      ORCAN_DIAGNOSTICS_ENABLED: "1"
+      ORCAN_DIAGNOSTICS_PRIVATE_CGROUP: "1"
+      ORCAN_DIAGNOSTICS_STATE: /var/lib/orcan-diagnostics
+      ORCAN_SUPERVISOR_STATE_D: /home/developer/.local/share/orcan/history/supervisor/${ORCAN_NAMED_INSTANCE:-default}
+    ports:
+      - host_ip: "${ORCAN_DIAGNOSTICS_BIND:?Run through orcan up}"
+        published: "${ORCAN_DIAGNOSTICS_PORT:?Run through orcan up}"
+        target: 8766
+    volumes:
+      - type: bind
+        source: "${ORCAN_DIAGNOSTICS_HOST_STATE:?Run through orcan up}"
+        target: /var/lib/orcan-diagnostics
+        bind:
+          create_host_path: false

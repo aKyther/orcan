@@ -451,6 +451,18 @@ RUN --mount=type=cache,id=orcan-executor-wheels,target=/root/.cache/uv,sharing=l
     && UV_PYTHON_INSTALL_DIR=/opt/python UV_PROJECT_ENVIRONMENT=/opt/orcan/plugins/redis/.venv uv sync --frozen --no-dev --no-install-project --python 3.12 \
     && chmod -R a+rX /opt/orcan/plugins/redis/.venv /opt/python
 
+FROM core AS diagnostics-deps
+COPY plugins/diagnostics/pyproject.toml plugins/diagnostics/uv.lock plugins/diagnostics/package*.json /opt/orcan/plugins/diagnostics/
+RUN --mount=type=cache,id=orcan-diagnostics-wheels,target=/root/.cache/uv,sharing=locked \
+    --mount=type=cache,id=orcan-diagnostics-npm,target=/root/.npm,sharing=locked \
+    cd /opt/orcan/plugins/diagnostics \
+    && UV_PROJECT_ENVIRONMENT=/opt/orcan/plugins/diagnostics/.venv uv sync --frozen --no-dev --no-install-project --python /usr/bin/python3 \
+    && npm ci --ignore-scripts --no-audit --no-fund \
+    && mkdir assets \
+    && cp node_modules/chart.js/dist/chart.umd.js assets/ \
+    && cp node_modules/chart.js/LICENSE.md assets/chart-license.md \
+    && chmod -R a+rX .venv assets
+
 # Public image: core layers are inherited, never copied into a giant new layer.
 FROM jdk-tools AS runtime
 ARG USERNAME=developer
@@ -579,6 +591,9 @@ RUN chmod 0755 \
     && chmod 0644 /etc/orcan/shell/aliases.sh
 
 
+COPY --link --from=diagnostics-deps /opt/orcan/plugins/diagnostics/.venv /opt/orcan/plugins/diagnostics/.venv
+COPY --link --from=diagnostics-deps /opt/orcan/plugins/diagnostics/assets /opt/orcan/plugins/diagnostics/assets
+LABEL org.orcan.diagnostics="1"
 COPY --link --from=cockpit-deps /opt/orcan/plugins/cockpit/.venv /opt/orcan/plugins/cockpit/.venv
 COPY --link --from=executor-deps /opt/orcan/plugins/redis/.venv /opt/orcan/plugins/redis/.venv
 COPY --link --from=executor-deps /opt/python /opt/python

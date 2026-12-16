@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "id": "diagnostics",
+  "kind": "services",
+  "title": "Diagnostics dashboard",
+  "group": "services",
+  "enabled": false,
+  "flags": ["--with-diagnostics"],
+  "requires": [],
+  "conflicts": ["network"],
+  "verifier": "diagnostics",
+  "compose": "compose.yml",
+  "fields": {
+    "bind": {
+      "type": "string",
+      "default": "127.0.0.1",
+      "choices": ["127.0.0.1"],
+      "label": "Host bind address",
+      "env": "ORCAN_DIAGNOSTICS_BIND",
+      "help": "The unauthenticated dashboard is available on IPv4 loopback only."
+    },
+    "host_port": {
+      "type": "integer",
+      "default": 8766,
+      "minimum": 1,
+      "maximum": 65535,
+      "label": "Host port",
+      "env": "ORCAN_DIAGNOSTICS_PORT",
+      "help": "Choose a free loopback host port. The executor uses 8765 by default."
+    }
+  },
+  "published_port": {"bind": "bind", "host": "host_port", "container": 8766},
+  "image_requires": ["python", "supervisor"],
+  "host_requires": [],
+  "help": [
+    "Observe workspace and tmux counts, resources, and tracked review delivery.",
+    "Requires a compatible image and recreation. The dashboard samples while enabled, even when closed."
+  ],
+  "examples": ["{\"plugins\":{\"diagnostics\":{\"enabled\":true,\"host_port\":8766}}}"]
+}

@@ -127,6 +127,51 @@ External-storage instructions and manifest paths are generated only when
 storage, workspace instructions contain no SSHFS/scratch-path guidance. This
 also applies when the executor is enabled or an old storage environment remains.
 
+## Diagnostics dashboard
+
+In **Settings → Services**, enable **Diagnostics dashboard** and choose a
+free host port. Save, Sync and recreate the selected instance with an image
+built with dashboard support. Check `orcan up --plan` first. The default
+address is `http://127.0.0.1:8766/` on the Orcan host. The executor uses
+8765 by default. Diagnostics accepts loopback binds only and cannot be
+combined with the external Docker network plugin.
+
+Use `orcan plugins doctor --plugin diagnostics` for readiness and
+`orcan plugins diagnostics` for the same read-only JSON snapshot as the panel.
+For a remote host, use an explicit local SSH port forward to its loopback
+endpoint. Use a user-controlled local machine because the dashboard
+does not require authentication.
+
+Orcan samples about once per minute even when the panel is closed. CPU is
+measured in cores, memory in bytes (shown as MiB), and network traffic in
+bytes per observed interval on non-loopback interfaces. First samples,
+counter resets, and longer gaps have no derived rate. Instance network
+traffic includes activity that has no connection to model usage. A pane
+count observes the foreground client. It cannot tell whether an agent
+is working or how many vendor sessions are saved.
+
+Collect a baseline with the panel enabled before changing Orcan. Use the
+runtime markers to locate the change. Compare dates with the same workspace,
+mode, reviewer count, and optional patch/model filters. Review counts
+reflect activity observed within each window. Check coverage before
+interpreting the median or slow cases. Open the review rows to see the
+revision and runtime run behind each observation.
+
+The timeline separates result saved, pending or ambiguous delivery, and
+submission. A retry sends the saved text through the review command. It
+does not launch another model. The panel counts controlled client launches
+and displays usage only when real measurements are available. Tracked
+terminal delivery does not measure hosted model usage. Orcan does not
+estimate token counts, costs, or charges from network traffic.
+
+History uses a private, per-instance SQLite database under
+`ORCAN_DATA/instances/<instance>/diagnostics`. It survives recreation.
+Records are kept for up to 14 days while the sampler runs, subject to row
+limits. The dashboard stores review metadata and timestamps. Review text,
+patches, tokens used for authentication, and provider output stay outside
+the dashboard. Use the reported runtime version when comparing observations.
+Build revision and image identity can be unavailable.
+
 ## Agent review
 
 Use an open reviewer tab with `message` to ask the agent already there.

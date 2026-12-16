@@ -417,9 +417,17 @@ def launch_flags(path: Path) -> dict[str, object]:
     flag = lambda key: values.get(key) == "1"
     plugins = values.get("plugins")
     github = plugins.get("github") if isinstance(plugins, dict) else None
+    diagnostics = plugins.get("diagnostics") if isinstance(plugins, dict) else None
     file_profile = flag("WITH_GITHUB") and isinstance(github, dict) and github.get("file_profile") is True
     return {
         "recorded": True,
+        **({"diagnostics": {
+            "enabled": diagnostics.get("enabled") is True,
+            "url": f"http://127.0.0.1:{diagnostics['host_port']}/"
+            if diagnostics.get("enabled") is True and type(diagnostics.get("host_port")) is int
+            and 1 <= diagnostics["host_port"] <= 65535 else None,
+            "readiness": "not_checked",
+        }} if isinstance(diagnostics, dict) else {}),
         "docker": flag("WITH_DOCKER"),
         "git": flag("WITH_GIT"),
         "github": values.get("GITHUB_HOSTNAME", "github.com")
