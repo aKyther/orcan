@@ -2,7 +2,10 @@
 """Exercise the real Textual cockpit and its embedded tmux PTY."""
 
 import asyncio
+import os
 import subprocess
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from textual.widgets import Button, ListItem, ListView, Static
@@ -41,6 +44,7 @@ async def main() -> None:
             if terminals and terminals.first()._ready:
                 break
         terminal = app.screen.query_one("#terminal", PtyTerminal)
+        assert terminal._ready, "workspace PTY did not produce its first frame"
         assert terminal._process is not None and terminal._process.poll() is None
         assert terminal._session == "dev-ux"
         assert terminal._screen is not None
@@ -51,9 +55,9 @@ async def main() -> None:
         assert not app.screen.query_one("#workspaces").display
 
         rail = app.screen.query_one("#rail", UtilityRail)
-        assert len(rail.query("Button")) == 2
-        assert str(rail.query_one("#rail-shortcuts").label) == "? Help"
-        assert str(rail.query_one("#rail-exit").label) == "Exit"
+        assert str(rail.query_one("#rail-shortcuts", Button).label) == "? Help"
+        assert str(rail.query_one("#rail-jobs", Button).label).startswith("Tasks")
+        assert str(rail.query_one("#rail-exit", Button).label) == "Exit"
         assert app.screen.query_one("#top-bar-right").tooltip
         assert app.screen.query_one("#top-bar-identity").tooltip
 
@@ -155,13 +159,16 @@ async def main() -> None:
         # nothing changed — that clear()+rebuild was the main cockpit
         # flicker. Two back-to-back refresh_rows() calls with stable data
         # should keep the same widget identities.
+        app.screen.action_toggle_workspaces()
+        await workspaces.refresh_rows_async()
         list_view = app.screen.query_one("#workspace-list", ListView)
         before = [id(item) for item in list_view.query(ListItem)]
         assert before, "workspace list has no rows to paint-skip against"
-        workspaces.refresh_rows()
-        workspaces.refresh_rows()
+        await workspaces.refresh_rows_async()
+        await workspaces.refresh_rows_async()
         after = [id(item) for item in list_view.query(ListItem)]
         assert after == before, "no-op refresh_rows rebuilt ListItems (flicker)"
+        app.screen.action_toggle_workspaces()
 
         # Regression: switching to a second workspace without waiting for
         # the first one's #center-stack teardown to finish used to crash
@@ -228,7 +235,7 @@ async def main() -> None:
         assert app.screen.query_one("#terminal", PtyTerminal)._session == "dev-ux"
 
     # A ttyd reconnect launches a new cockpit process in the same container.
-    # It should consume the /tmp hint written above and attach without making
+    # It should consume the isolated hint written above and attach without making
     # the user pick the workspace again; tmux owns the retained window/pane.
     reconnected = CockpitApp()
     async with reconnected.run_test(size=(140, 42)) as pilot:
@@ -238,10 +245,18 @@ async def main() -> None:
             if terminals and terminals.first()._ready:
                 break
         terminal = reconnected.screen.query_one("#terminal", PtyTerminal)
+        assert terminal._ready, "restored PTY did not produce its first frame"
         assert terminal._session == "dev-ux"
         assert terminal._process is not None and terminal._process.poll() is None
 
     print("Cockpit Textual + tmux PTY smoke OK")
 
 
-asyncio.run(main())
+with TemporaryDirectory(prefix="orcan-cockpit-smoke-") as directory:
+    root = Path(directory)
+    with patch.dict(
+        os.environ,
+        ORCAN_COCKPIT_STATE_PATH=str(root / "last-session"),
+        ORCAN_COCKPIT_RECENT_SESSIONS_PATH=str(root / "recent-sessions"),
+    ):
+        asyncio.run(main())

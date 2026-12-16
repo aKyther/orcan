@@ -49,7 +49,9 @@ make dev-stop
 The preview fixture is kept under `$run_root` and the tagged image stays in Docker after
 `dev-stop`. If interrupted after startup, run `make dev-stop` with the same
 selectors. `dev-smoke` requires a healthy running preview and performs no
-build, so a failed smoke can be rerun against the same image. `dev-test` is an
+build, so a failed smoke can be rerun against the same image. Each run uses
+its own temporary Cockpit restore state while testing reconnect.
+`dev-test` is an
 optional lifecycle test with its own named stack and a prerequisite on the
 default `orcan:dev-ux` tag. If it reports SKIP, no real smoke ran.
 
