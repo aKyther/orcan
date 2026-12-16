@@ -262,13 +262,15 @@ def lock_path(root, category, key):
     return root / f"{category}-{stripe}.lock"
 
 
-def prune_expired(root, server):
+def prune_expired(root):
     for path in root.glob("*.json"):
         if not IDENTIFIER.fullmatch(path.stem):
             continue
         with lock(lock_path(root, "request", path.stem)):
             record = json.loads(path.read_text())
-            active_reservation = record["server"] == server and "ambiguous" in (
+            # Other tmux servers may be active for the same Unix user.
+            # Expiry cannot establish whether a pasted draft is still present.
+            active_reservation = "ambiguous" in (
                 record["request_delivery"],
                 record.get("result_delivery"),
             )
@@ -423,7 +425,7 @@ def request(server, root, args, send, resolve_revision, git, save):
         "request_delivery": "pending",
     }
     with lock(root / "index.lock"):
-        prune_expired(root, server.nonce)
+        prune_expired(root)
         if len(list(root.glob("*.json"))) >= LIMIT:
             raise ValueError(
                 "Tracked review storage is full; requests expire after seven days"

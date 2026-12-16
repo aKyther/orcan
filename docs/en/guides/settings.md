@@ -237,7 +237,9 @@ does not run another review.
 
 Tracked requests and results are stored privately under
 `~/.local/state/orcan-review-routes`, with a limit of 128 requests.
-They expire after seven days and are removed when a new request is created.
+Ordinary records expire after seven days and are removed when a new request
+is created. Ambiguous deliveries keep their reservation until explicitly
+resolved so another request cannot submit an earlier draft.
 
 ### Start a separate managed review
 

@@ -870,3 +870,18 @@ def test_tracked_request_does_not_repeat_a_retry_that_won_initial_delivery(tmp_p
                           lambda *_: str(tmp_path), review.save_state)
     assert len(requests) == 1
     assert json.loads(capsys.readouterr().out)["request_delivery"] == "submitted"
+
+
+def test_expiry_keeps_ambiguous_pane_reservations_from_other_servers(tmp_path):
+    from orcan import review_routes, review
+
+    route = {"pid": "10", "start": "1", "pane": "%0", "tty": "/dev/pts/1"}
+    first, second = tmp_path / ("a" * 32 + ".json"), tmp_path / ("b" * 32 + ".json")
+    old = time.time() - review_routes.LIFETIME - 1
+    common = {"created": old, "reviewer": route, "author": route}
+    review.save_state(first, common | {"server": "first", "request_delivery": "ambiguous"})
+    review.save_state(second, common | {"server": "second", "request_delivery": "pending"})
+    review_routes.prune_expired(tmp_path)
+    assert not second.exists()
+    assert review_routes.destination_reserved(tmp_path, "first", route)
+    assert not review_routes.destination_reserved(tmp_path, "second", route)
