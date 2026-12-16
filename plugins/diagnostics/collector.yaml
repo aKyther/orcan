@@ -3,7 +3,8 @@ receivers:
     protocols:
       http:
         endpoint: 127.0.0.1:14317
-        max_request_body_size: 1048576
+        # Codex batches unfiltered traces before the Collector can reduce them.
+        max_request_body_size: 8388608
 
 processors:
   memory_limiter:
