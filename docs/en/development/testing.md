@@ -33,13 +33,14 @@ export ORCAN_PREVIEW_ROOT="$run_root"
 export ORCAN_PREVIEW_IMAGE="orcan:verify-$run_id"
 export ORCAN_PREVIEW_INSTANCE="verify-$run_id"
 export ORCAN_PREVIEW_PROJECT="orcan-verify-$run_id"
-export ORCAN_PREVIEW_PORT=auto ORCAN_PREVIEW_BIND=127.0.0.1
+export ORCAN_PREVIEW_BIND=127.0.0.1
+unset ORCAN_PREVIEW_PORT
 export ORCAN_PREVIEW_INSTALL_CLAUDE=0   # Codex-only preview
 
 uv run --no-project ./scripts/dev/orcan-preview --help
 uv run --no-project ./scripts/dev/orcan-preview build
 docker image inspect "$ORCAN_PREVIEW_IMAGE" --format '{{.Id}} {{json .Config.Labels}}'
-uv run --no-project ./scripts/dev/orcan-preview start
+uv run --no-project ./scripts/dev/orcan-preview start --port auto
 make dev-doctor
 make dev-smoke
 make dev-stop

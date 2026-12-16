@@ -467,7 +467,7 @@ cmd_doctor() {
         cockpit_source="$("${DOCKER_BIN}" exec "${PREVIEW_CONTAINER}" \
             /opt/orcan/plugins/cockpit/.venv/bin/python3 -c \
             'import inspect, orcan_cockpit; print(inspect.getfile(orcan_cockpit))' 2>/dev/null || true)"
-        if [[ "${cockpit_source}" == "${ROOT_DIR}"/cockpit/src/* ]]; then
+        if [[ "${cockpit_source}" == "${ROOT_DIR}"/plugins/cockpit/src/* ]]; then
             printf '[OK] cockpit runs directly from checkout source\n'
         else
             printf '[FAIL] cockpit does not use checkout source (%s)\n' "${cockpit_source:-unknown}"

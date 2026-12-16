@@ -36,6 +36,9 @@ if [[ "${{1:-}}" == inspect && "${{2:-}}" == --format ]]; then
     exit 0
 fi
 if [[ "${{1:-}}" == inspect ]]; then exit {0 if container_exists else 1}; fi
+if [[ "${{1:-}}" == exec && "$*" == *inspect.getfile* ]]; then
+    printf '%s\n' "${{PREVIEW_TEST_COCKPIT_SOURCE:-}}"
+fi
 exit 0
 """,
             encoding="utf-8",
@@ -158,6 +161,27 @@ exit 0
                 self.assertTrue(calls[0].startswith("build --tag orcan:isolated-build "))
                 self.assertEqual("--no-cache" in calls[0], bool(args))
                 self.assertFalse((Path(tmp) / "state").exists())
+
+    def test_doctor_accepts_cockpit_from_checkout_plugin_path(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            env, _ = self.fake_docker_env(tmp)
+            home = Path(env["ORCAN_PREVIEW_ROOT"]) / "home"
+            home.mkdir(parents=True)
+            (home / "orcan.config.json").write_text("{}", encoding="utf-8")
+            env["PREVIEW_TEST_COCKPIT_SOURCE"] = str(
+                ROOT / "plugins/cockpit/src/orcan_cockpit/__init__.py"
+            )
+            result = subprocess.run(
+                [str(PREVIEW), "doctor"],
+                cwd=ROOT,
+                env=env,
+                check=False,
+                text=True,
+                capture_output=True,
+                timeout=10,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("[OK] cockpit runs directly from checkout source", result.stdout)
 
     def test_checklist_covers_the_core_manual_flow(self) -> None:
         result = self.run_preview("checklist")
