@@ -9,10 +9,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "docker/rootfs/usr/local/lib"))
 from config_io import die
-from defaults import PROCESS_DEFAULTS, RESOURCE_DEFAULTS, TMUX_DEFAULTS
+from defaults import PROCESS_DEFAULTS, RESOURCE_DEFAULTS
 from orcan.executor_config import ENVIRONMENT
 from orcan.plugin_registry import resolve as resolve_plugins
 from orcan.storage_config import resolve as resolve_storage
+from orcan.tmux_layout import resolve as resolve_tmux
 from path_guards import checked_project_dir
 
 
@@ -27,17 +28,10 @@ def resolve_settings(cfg: dict) -> dict:
     if not isinstance(ttyd, dict) or not isinstance(resources, dict):
         die("ttyd and resources must be objects")
 
-    tmux_cfg = cfg.get("tmux") if isinstance(cfg.get("tmux"), dict) else {}
-    history_limit = tmux_cfg.get("history_limit", TMUX_DEFAULTS["history_limit"])
-    if type(history_limit) is not int or not 1000 <= history_limit <= 200000:
-        die("tmux.history_limit must be an integer from 1000 to 200000")
-    initial_windows = int(
-        tmux_cfg.get("initial_windows", TMUX_DEFAULTS["initial_windows"])
-    )
-    initial_windows = max(1, min(9, initial_windows))
-    window_prefix = str(
-        tmux_cfg.get("window_prefix") or TMUX_DEFAULTS["window_prefix"]
-    ).strip() or str(TMUX_DEFAULTS["window_prefix"])
+    try:
+        tmux = resolve_tmux(cfg.get("tmux"))
+    except (TypeError, ValueError) as error:
+        die(str(error))
     cockpit = cfg.get("cockpit", {})
     if not isinstance(cockpit, dict) or set(cockpit) - {
         "pty_read_bytes",
@@ -63,11 +57,7 @@ def resolve_settings(cfg: dict) -> dict:
         **({"cockpit": cockpit} if cockpit else {}),
         "executor": executor,
         "plugins": plugins,
-        "tmux": {
-            "initial_windows": initial_windows,
-            "history_limit": history_limit,
-            "window_prefix": window_prefix,
-        },
+        "tmux": tmux,
         "ttyd": ttyd,
         "resources": {
             "cpus": resources.get("cpus", RESOURCE_DEFAULTS["cpus"]),

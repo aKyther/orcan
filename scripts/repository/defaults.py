@@ -9,11 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "docker/rootfs/usr/local/lib"))
 from orcan.plugin_registry import catalog
 
-TMUX_DEFAULTS: dict[str, object] = {
-    "initial_windows": 1,
-    "history_limit": 20000,
-    "window_prefix": "tab",
-}
+from orcan.tmux_layout import TMUX_DEFAULTS as TMUX_DEFAULTS
 
 # Compatibility projection for init and the Studio bridge; plugin metadata owns values.
 TTYD_DEFAULTS: dict[str, object] = {

@@ -38,7 +38,21 @@ follow [Change settings without editing files](../getting-started/configuration.
 ## Change terminal windows and history { #adjust-tmux }
 
 Open **Terminal layout** in `orcan settings` to change the windows in a new
-session and how far you can scroll back. Follow the steps after saving.
+session and how far you can scroll back. Choose **Use assistant, coder,
+reviewer** for those three tabs in that order. Choose **Custom ordered names**
+to enter one to nine names as a JSON array, for example
+`["coder", "QA, checks", "reviewer"]`. The names must be distinct and printable.
+Recognized names select the existing role instructions when you launch a
+supported agent. Other names work as ordinary shell tabs.
+
+Orcan saves the list as `tmux.initial_window_names`. The list supplies the
+count and order. **Use count and prefix** removes the list and restores
+`tmux.initial_windows` and `tmux.window_prefix`. The sequential
+`orcan settings --cli` wizard offers the same choices.
+
+Save, then run `orcan sync`. The layout applies when Orcan creates a workspace
+session with an image that supports named tabs. Attaching to a session that
+already exists preserves its windows and pane directories.
 For personal shortcuts or status bar settings, see [User dotfiles](dotfiles.md).
 
 ## Leave without stopping work

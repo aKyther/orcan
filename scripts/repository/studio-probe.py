@@ -16,6 +16,7 @@ from pathlib import Path
 
 from defaults import RESOURCE_DEFAULTS, TTYD_DEFAULTS
 from git_worktrees import managed_worktrees_root
+from orcan.tmux_layout import NAMES_FIELD, resolve as resolve_tmux, window_names
 
 _target_spec = importlib.util.spec_from_file_location(
     "studio_target", Path(__file__).with_name("studio-target.py")
@@ -163,7 +164,23 @@ def context_snapshot(
         # Callers add binding-specific names; never mutate the cached fact.
         return {**classified[key], "path": str(path)}
 
-    config = read_json(config_path)
+    terminal_layout = None
+    try:
+        config = json.loads(config_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        config = None
+    if isinstance(config, dict):
+        try:
+            layout = resolve_tmux(config.get("tmux"))
+            terminal_layout = {
+                "mode": "named" if NAMES_FIELD in layout else "count",
+                "initial_window_names": window_names(layout),
+                "activation": {"requires_sync": True, "scope": "new_workspace_sessions"},
+            }
+        except (TypeError, ValueError):
+            pass
+    else:
+        config = {}
     workspaces: list[dict[str, object]] = []
     for workspace in config.get("workspaces") or []:
         if not isinstance(workspace, dict):
@@ -285,6 +302,7 @@ def context_snapshot(
             "revision": hashlib.sha256(raw).hexdigest()
             if config_path.is_file()
             else None,
+            **({"terminal_layout": terminal_layout} if terminal_layout is not None else {}),
         },
         "paths": {
             "workspace_metadata_root": str(workspace_index.parent),

@@ -17,7 +17,7 @@ sw = load_script("settings-wizard.py")
     ids=["valid", "clamped", "invalid"],
 )
 def test_tmux_input_sets_prefix_and_valid_window_count(monkeypatch, windows, expected):
-    answers = iter([windows, "win"])
+    answers = iter(["count", windows, "win"])
     monkeypatch.setattr("builtins.input", lambda prompt: next(answers))
     config = {"workspaces": [{"name": "acme", "projects": []}]}
     sw.edit_tmux(config)
@@ -25,6 +25,23 @@ def test_tmux_input_sets_prefix_and_valid_window_count(monkeypatch, windows, exp
         "workspaces": [{"name": "acme", "projects": []}],
         "tmux": {"initial_windows": expected, "window_prefix": "win"},
     }
+
+
+@pytest.mark.parametrize(
+    ("answers", "names"),
+    [
+        (["preset"], ["assistant", "coder", "reviewer"]),
+        (["custom", '["QA, check", "coder"]'], ["QA, check", "coder"]),
+        (["custom", '["same", "same"]'], None),
+    ],
+)
+def test_tmux_named_layout_preserves_unrelated_settings(monkeypatch, answers, names):
+    source = iter(answers)
+    monkeypatch.setattr("builtins.input", lambda prompt: next(source))
+    previous = {"initial_windows": 4, "window_prefix": "work", "history_limit": 32000}
+    config = {"tmux": previous.copy()}
+    sw.edit_tmux(config)
+    assert config["tmux"] == (previous if names is None else previous | {"initial_window_names": names})
 
 
 @pytest.fixture

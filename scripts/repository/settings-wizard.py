@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 from pathlib import Path
@@ -22,6 +23,7 @@ from config_io import (
 from defaults import TMUX_DEFAULTS as DEFAULT_TMUX
 from orcan.plugin_registry import catalog, validate_field, validate_selection
 from orcan.plugin_registry import resolve as resolve_plugins
+from orcan.tmux_layout import NAMES_FIELD, ROLE_PRESET, validate_names
 from wizard_ui import (
     ask,
     ask_yes_no,
@@ -37,7 +39,10 @@ def summarize(cfg: dict[str, Any]) -> None:
     tmux = cfg.get("tmux") if isinstance(cfg.get("tmux"), dict) else DEFAULT_TMUX
     info()
     info("── Current settings ──")
-    info(f"  tmux: {tmux.get('initial_windows', '?')} windows, prefix {tmux.get('window_prefix', '?')!r}")
+    if NAMES_FIELD in tmux:
+        info(f"  tmux tabs: {json.dumps(tmux[NAMES_FIELD])}")
+    else:
+        info(f"  tmux: {tmux.get('initial_windows', '?')} windows, prefix {tmux.get('window_prefix', '?')!r}")
     current = resolve_plugins(cfg)
     for group in ("access", "services", "interface"):
         info("  " + group.capitalize() + ":")
@@ -48,7 +53,28 @@ def summarize(cfg: dict[str, Any]) -> None:
 
 
 def edit_tmux(cfg: dict[str, Any]) -> None:
-    current = cfg.get("tmux") if isinstance(cfg.get("tmux"), dict) else DEFAULT_TMUX
+    current = cfg.get("tmux") if isinstance(cfg.get("tmux"), dict) else {}
+    proposed = dict(current)
+    names = current.get(NAMES_FIELD)
+    default = "preset" if names == list(ROLE_PRESET) else "custom" if names is not None else "count"
+    info("Recognized tab names activate roles on supported agent launches.")
+    mode = ask("Layout (count, preset assistant/coder/reviewer, or custom)", default)
+    if mode in {"preset", "custom"}:
+        try:
+            proposed[NAMES_FIELD] = (
+                list(ROLE_PRESET) if mode == "preset" else validate_names(json.loads(
+                    ask("Custom ordered names (JSON array)", json.dumps(names or list(ROLE_PRESET)))
+                ))
+            )
+        except ValueError as error:
+            warn(f"{error} — keeping the previous layout")
+            return
+        cfg["tmux"] = proposed
+        return
+    if mode != "count":
+        warn("Unknown layout — keeping the previous layout")
+        return
+    proposed.pop(NAMES_FIELD, None)
     windows = ask(
         "Initial tmux windows per workspace", str(current.get("initial_windows", 1))
     )
@@ -61,7 +87,7 @@ def edit_tmux(cfg: dict[str, Any]) -> None:
     prefix = (
         ask("Window name prefix", str(current.get("window_prefix", "tab"))) or "tab"
     )
-    cfg["tmux"] = {"initial_windows": n, "window_prefix": prefix}
+    cfg["tmux"] = {**proposed, "initial_windows": n, "window_prefix": prefix}
 
 
 def edit_plugins(cfg: dict[str, Any]) -> bool:
@@ -144,7 +170,8 @@ def main() -> None:
     info(f"Config file: {config_path}")
     summarize(cfg)
 
-    if ask_yes_no("Change tmux (windows / prefix)?", default=False):
+    before = dict(cfg)
+    if ask_yes_no("Change tmux (layout)?", default=False):
         heading("tmux")
         edit_tmux(cfg)
     if ask_yes_no("Configure an artifact storage host path (for example SSHFS)?", default=False):
@@ -170,9 +197,13 @@ def main() -> None:
     dump_config(config_path, cfg)
     success(f"saved {config_path}")
     info()
-    info(
-        "Next: orcan sync, then orcan up. Enabled plugins are selected automatically; running processes are not changed until recreation."
-    )
+    changed = {key for key in before.keys() | cfg.keys() if before.get(key) != cfg.get(key)}
+    if changed <= {"tmux"}:
+        info("Next: orcan sync. The layout applies to new workspace sessions. Existing tabs stay as they are.")
+    else:
+        info(
+            "Next: orcan sync, then orcan up. Enabled plugins are selected automatically; running processes are not changed until recreation."
+        )
 
 
 if __name__ == "__main__":

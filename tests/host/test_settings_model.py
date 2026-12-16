@@ -30,6 +30,30 @@ def test_draft_cancel_does_not_write_and_keeps_workspace_metadata(tmp_path):
     assert any('plugins.redis.enabled' in line for line in model.review())
 
 
+def test_named_layout_hides_count_controls_and_restores_saved_fallback(tmp_path):
+    fallback = {'initial_windows': 2, 'window_prefix': 'work', 'history_limit': 32000}
+    model = make_model(tmp_path, tmux=fallback)
+    names = ['assistant', 'coder', 'reviewer']
+    model.set_tmux('initial_window_names', names)
+    assert model.next_actions() == ['orcan sync']
+    assert 'initial_windows' not in {row[0] for row in tui.detail_rows(model, 'tmux')}
+    assert any('initial_window_names' in line for line in model.review())
+    model.save()
+    assert json.loads(model.path.read_text())['tmux'] == fallback | {'initial_window_names': names}
+    model.set_tmux('initial_window_names', None)
+    assert 'initial_windows' in {row[0] for row in tui.detail_rows(model, 'tmux')}
+    model.save()
+    assert json.loads(model.path.read_text())['tmux'] == fallback
+
+
+@pytest.mark.parametrize('names', [[], ['x'] * 10, ['same', 'same'], [''], ['bad\nname'], [4], 'name'])
+def test_invalid_tab_names_leave_settings_draft_intact(tmp_path, names):
+    model = make_model(tmp_path)
+    with pytest.raises(ValueError):
+        model.set_tmux('initial_window_names', names)
+    assert not model.dirty
+
+
 def test_settings_edits_and_saves_dashboard_bind_independently(tmp_path):
     model = make_model(tmp_path, plugins={'ttyd': {'bind': '127.0.0.2'}})
     assert ('bind', 'Dashboard bind address', '127.0.0.2') in tui.detail_rows(model, 'plugin:redis')

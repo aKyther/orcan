@@ -91,6 +91,19 @@ by `orcan setup` or Settings.
 | `orcan uninstall [--cli-only] [--purge-data] [--purge-images]` | Stop/remove Orcan runtime and CLI. `--cli-only` keeps containers, images and data; it cannot be combined with purge flags. Data/images are opt-in; `ORCAN_PROJECTS_ROOT` and configured projects are preserved |
 | `orcan version` / `orcan help` | Version / help |
 
+### Studio terminal layout
+
+The v1 Studio probe can include `context.configuration.terminal_layout` for
+the selected authored configuration. It reports `mode` (`count` or `named`),
+the effective ordered `initial_window_names`, and `activation` with
+`requires_sync: true` and `scope: "new_workspace_sessions"`. This describes
+the saved layout and its activation rule. Existing tmux sessions have their
+own window state. Clients can treat an absent field as unavailable.
+
+A future Studio count editor should expose count changes in count mode and
+offer an explicit layout change before replacing a named list. The probe
+field does not add a settings write capability.
+
 ### Browser terminal address
 
 `orcan url` derives the address and port from the current settings. If you

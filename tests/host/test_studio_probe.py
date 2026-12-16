@@ -9,7 +9,10 @@ from pathlib import Path
 
 import pytest
 
+from ._orcan_lib_loader import load_orcan_module
+
 pytestmark = pytest.mark.integration
+load_orcan_module("tmux_layout")
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -43,6 +46,27 @@ def test_git_snapshot_reads_real_upstream_counts_and_dirty_state(
     assert probe.git_details(repo)["dirty"] is True
     git("checkout", "--detach")
     assert probe.git_details(repo)["branch"] is None
+
+
+def test_probe_layout_is_authored_and_omits_invalid_settings(tmp_path):
+    from ._scripts_loader import load_script
+
+    probe = load_script("studio-probe.py")
+    authored = tmp_path / "orcan.config.json"
+    sandbox = tmp_path / "sandbox"
+    index = tmp_path / "workspace-index.json"
+    authored.write_text(json.dumps({
+        "tmux": {"initial_window_names": ["reviewer", "QA #{session_name};"], "initial_windows": 9}
+    }))
+    report = probe.context_snapshot(authored, sandbox, index)
+    assert report["configuration"]["terminal_layout"] == {
+        "mode": "named",
+        "initial_window_names": ["reviewer", "QA #{session_name};"],
+        "activation": {"requires_sync": True, "scope": "new_workspace_sessions"},
+    }
+    for contents in ("{", "null", '{"tmux":{"initial_window_names":[]}}'):
+        authored.write_text(contents)
+        assert "terminal_layout" not in probe.context_snapshot(authored, sandbox, index)["configuration"]
 
 
 def test_probe_emits_only_the_versioned_json_contract(
@@ -104,6 +128,11 @@ def test_probe_emits_only_the_versioned_json_contract(
     assert report["paths"]["managed_worktrees_root"].endswith("sandbox/.worktrees")
     assert report["host"]["user"]
     assert report["context"]["configuration"]["path"] == str(home / "orcan.config.json")
+    assert report["context"]["configuration"]["terminal_layout"] == {
+        "mode": "count",
+        "initial_window_names": ["tab-1"],
+        "activation": {"requires_sync": True, "scope": "new_workspace_sessions"},
+    }
     assert report["runtime"]["launch"] == {"recorded": False}
     assert report["control"]["operations"]["context_edit"] == {
         "available": True,

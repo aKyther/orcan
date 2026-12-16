@@ -27,6 +27,7 @@ from orcan.plugin_registry import (
 from orcan.plugin_registry import resolve as resolve_plugins
 from orcan.review_settings import resolve_review
 from orcan.storage_config import resolve as resolve_storage
+from orcan.tmux_layout import NAMES_FIELD
 
 
 def validate_host(data, home):
@@ -199,8 +200,14 @@ class SettingsModel:
     def set_tmux(self, key, value):
         if key == 'initial_windows' and (type(value) is not int or not 1 <= value <= 9):
             raise ValueError('Initial windows must be from 1 to 9')
+        if key == NAMES_FIELD and value is None and key not in self.data.get('tmux', {}):
+            return
         proposed=copy.deepcopy(self.data)
-        proposed.setdefault('tmux',{})[key]=value
+        layout = proposed.setdefault('tmux', {})
+        if key == NAMES_FIELD and value is None:
+            layout.pop(key, None)
+        else:
+            layout[key] = value
         validate_host(proposed,self.home)
         self.data=proposed
 
@@ -282,7 +289,7 @@ class SettingsModel:
             lines.append('Image agents: '+(', '.join(name+'@'+entry['version'] for name,entry in agents.items()) or 'none selected'))
             lines.append('Project Python (first is default): '+(', '.join(self.python_versions()) or 'none; core runtimes remain'))
             lines.append('Image toolchains: '+(', '.join(entry['name']+'@'+entry.get('image',entry.get('version','')) for entry in self.requirements()['optional_toolchains']) or 'none'))
-        for section,defaults in (('resources',RESOURCE_DEFAULTS | PROCESS_DEFAULTS),('tmux',TMUX_DEFAULTS)):
+        for section,defaults in (('resources',RESOURCE_DEFAULTS | PROCESS_DEFAULTS),('tmux',TMUX_DEFAULTS | {NAMES_FIELD: None})):
             old=defaults | self.original.get(section,{})
             new=defaults | self.data.get(section,{})
             for key,value in new.items():

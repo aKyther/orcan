@@ -27,6 +27,7 @@ from orcan.image_profile import AGENTS, IMAGES, PYTHONS, TOOL_HELP, TOOLS
 from orcan.plugin_registry import catalog
 from orcan.review_settings import resolve_review
 from orcan.storage_config import resolve as resolve_storage
+from orcan.tmux_layout import NAMES_FIELD, ROLE_PRESET
 from settings_model import SettingsModel
 
 REVIEW_FIELDS = {
@@ -111,8 +112,16 @@ def detail_rows(model, page, width=100):
                     'Missing required mounts stop startup; no local fallback directory is created. Save, sync, then recreate after active jobs finish.'
                 ],width)
     if page=='tmux':
-        values=TMUX_DEFAULTS | model.data.get('tmux',{})
-        return [(key,key.replace('_',' ').capitalize(),str(value)) for key,value in values.items()]
+        values = TMUX_DEFAULTS | model.data.get('tmux', {})
+        names = values.get(NAMES_FIELD)
+        fields = ('history_limit',) if names else TMUX_DEFAULTS
+        return [
+            ('count', 'Use count and prefix', 'Active' if not names else 'Restore the saved count and prefix'),
+            ('preset', 'Use assistant, coder, reviewer', 'Built-in preset'),
+            (NAMES_FIELD, 'Custom ordered names (JSON array)', json.dumps(names or list(ROLE_PRESET))),
+            (None, 'Recognized names activate roles on supported agent launches.', ''),
+            (None, 'Save and Sync for new workspace sessions.', ''),
+        ] + [(key, key.replace('_', ' ').capitalize(), str(values[key])) for key in fields]
     if page=='workspaces':
         workspaces=model.data.get('workspaces',[])
         return [('manage','Open workspace manager','Save or discard this draft first' if model.dirty else 'Workspace changes have their own review/save')]+[(None,ws.get('name','unnamed'),str(len(ws.get('projects',[])))+' projects') for ws in workspaces]
@@ -458,11 +467,20 @@ def run_screen(screen,model):
                     proposed = model.data.get('review', {}) | {item: value}
                     resolve_review({'review': proposed})
                     model.data['review'] = proposed
+            elif page == 'tmux' and item in ('count', 'preset'):
+                model.set_tmux(NAMES_FIELD, list(ROLE_PRESET) if item == 'preset' else None)
             elif page in ('container','tmux'):
                 current=items[selected][2]
                 value=_prompt_line(screen,items[selected][1],current)
                 if value is not None:
-                    if page=='tmux':model.set_tmux(item,int(value) if item in ('initial_windows','history_limit') else value)
+                    if page=='tmux':
+                        if item == NAMES_FIELD:
+                            value = json.loads(value)
+                            if value is None:
+                                raise ValueError('Enter an ordered list or choose Use count and prefix.')
+                        elif item in ('initial_windows', 'history_limit'):
+                            value = int(value)
+                        model.set_tmux(item, value)
                     else:model.set_resource(item,float(value) if item=='cpus' else int(value) if item in PROCESS_DEFAULTS else value)
             elif page=='workspaces' and item=='manage':
                 if model.dirty:message='Save or discard this settings draft before opening the workspace manager.'

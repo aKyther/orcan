@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Set an ordered initial tmux layout in Settings with custom names or the assistant, coder, reviewer preset.
 - Preserve external project bind mounts for paths containing a space before `#`.
 - Show scratch and existing-project paths up front, and explain which project selection modes edit the original folder.
 - Start new single-project tmux sessions in the project folder and preserve the current directory when reattaching.

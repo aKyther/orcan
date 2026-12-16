@@ -243,15 +243,26 @@ def test_new_workspace_tabs_start_in_sole_project_without_moving_existing_panes(
         projects.append({"name": f"project-{index}", "path": str(path)})
     expected = projects[0]["path"] if project_count == 1 else str(root)
     config = tmp_path / "runtime.json"
-    config.write_text(json.dumps({
+    titles = {
+        0: ["legacy-1", "legacy-2"],
+        1: ["QA '#{session_name}';", "reviewer-2"],
+        2: ["assistant", "coder", "reviewer"],
+    }[project_count]
+    layout = ({"initial_window_names": titles} if project_count
+              else {"initial_windows": 2, "window_prefix": "legacy"})
+    fixture = {
         "workspaces": [{"name": "Workspace", "root": str(root), "projects": projects}],
-        "tmux": {"initial_windows": 2},
-    }))
+        "tmux": layout,
+    }
+    config.write_text(json.dumps(fixture))
     tmux_config = tmp_path / "tmux.conf"
     tmux_config.write_text("set-option -g default-command 'exec sleep 30'\n")
     history = ROOT / "docker/rootfs/etc/orcan/shell/workspace-history.sh"
     script = (RUNTIME / "cursor-tmux-workspace-attach").read_text().replace(
         ". /etc/orcan/shell/workspace-history.sh", f". {shlex.quote(str(history))}"
+    ).replace(
+        'sys.path.insert(0, "/usr/local/lib")',
+        f"sys.path.insert(0, {str(ROOT / 'docker/rootfs/usr/local/lib')!r})",
     )
     with tempfile.TemporaryDirectory(prefix="orcan-tmux-", dir="/tmp") as directory:
         socket = Path(directory) / "tmux.sock"
@@ -268,10 +279,10 @@ def test_new_workspace_tabs_start_in_sole_project_without_moving_existing_panes(
             "PYTHONPATH": str(ROOT / "docker/rootfs/usr/local/lib"),
         }
 
-        def ensure():
+        def ensure(session="ws"):
             result = subprocess.run(
                 ["bash", "-c", 'tmux() { command tmux -S "$SOCKET" "$@"; }\n' + script,
-                 "--", "ws", str(root), "Workspace"],
+                 "--", session, str(root), "Workspace"],
                 env=env, capture_output=True, text=True, timeout=10, check=False,
             )
             assert result.returncode == 0 and socket.exists(), result.stderr
@@ -287,16 +298,25 @@ def test_new_workspace_tabs_start_in_sole_project_without_moving_existing_panes(
 
         try:
             ensure()
+            windows = tmux("list-windows", "-t", "=ws:", "-F", "#{window_id} #{window_name}")
+            assert [line.partition(" ")[2] for line in windows.splitlines()] == titles
+            first = windows.split()[0]
+            assert tmux("display-message", "-t", "ws", "-p", "#{window_id}") == first
+            assert tmux("show-options", "-wv", "-t", first, "automatic-rename") == "off"
             assert tmux("list-panes", "-s", "-t", "=ws:", "-F", "#{pane_current_path}").splitlines() == [
-                expected, expected,
-            ]
+                expected,
+            ] * len(titles)
             assert tmux("show-environment", "-t", "=ws", "ORCAN_WORKSPACE_ROOT") == (
                 f"ORCAN_WORKSPACE_ROOT={root}"
             )
             tmux("respawn-pane", "-k", "-t", "ws:1.0", "-c", str(tmp_path), "sleep 30")
+            config.write_text(json.dumps(fixture | {"tmux": {"initial_window_names": ["replacement"]}}))
             ensure()
+            assert tmux("list-windows", "-t", "=ws:", "-F", "#{window_id} #{window_name}") == windows
             assert tmux("display-message", "-p", "-t", "ws:1.0", "#{pane_current_path}") == str(
                 tmp_path
             )
+            ensure("fresh")
+            assert tmux("list-windows", "-t", "=fresh:", "-F", "#{window_name}") == "replacement"
         finally:
             tmux("kill-server", check=False)
