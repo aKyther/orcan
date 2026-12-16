@@ -167,18 +167,19 @@ def test_compare_applies_identical_filters_and_preserves_sparse_coverage(tmp_pat
                         tool,
                         workspace="fixture",
                         reviewer_count=1,
+                        monotonic_seconds=at,
                         **data,
                     ),
                 )
 
             note("review_started", when)
             note("result_saved", when + latency)
-            note("delivery_attempted", when + latency + 1)
+            note("delivery_attempted", when + latency + 1, attempt=1)
             if fails:
-                note("delivery_pending", when + latency + 1)
-                note("delivery_attempted", when + latency + 2)
+                note("delivery_pending", when + latency + 1, attempt=1)
+                note("delivery_attempted", when + latency + 2, attempt=2)
             else:
-                note("delivery_submitted", when + latency + 1)
+                note("delivery_submitted", when + latency + 1, attempt=1)
             if tool == "managed":
                 note("model_called", when, calls=1, input_tokens=8, output_tokens=2)
 
@@ -205,3 +206,94 @@ def test_compare_applies_identical_filters_and_preserves_sparse_coverage(tmp_pat
         assert (
             diagnostics.compare_window(db, 100, 200, min_patch=1)["sample_count"] == 0
         )
+
+
+def test_continued_review_preserves_runtime_provenance_and_timing_gaps(tmp_path):
+    with diagnostics.connect(tmp_path / "instance") as db:
+        diagnostics.remember_run(db, diagnostics.Runtime("old", 1, "5.0.127"))
+        diagnostics.remember_run(db, diagnostics.Runtime("new", 30, "5.0.128"))
+        common = {"request_id": "cycle", "mode": "managed", "revision": "a" * 40}
+
+        def note(run, key, kind, captured, **measured):
+            diagnostics.remember_event(
+                db,
+                run,
+                diagnostics.ReviewEvent(
+                    key,
+                    captured,
+                    kind,
+                    **common,
+                    **measured,
+                ),
+            )
+
+        note("old", "anchor", "review_started", 10, monotonic_seconds=110)
+        note("old", "call1", "model_called", 12, calls=1)
+        note("new", "call2", "model_called", 31, calls=1)
+        note("new", "result", "result_saved", 32, monotonic_seconds=132)
+        # One observed attempt, a pending outcome and an unrelated unpaired
+        # outcome. Only the exact recorded attempt can enter the denominator.
+        note("new", "attempt", "delivery_attempted", 33, attempt=1)
+        note("new", "pending", "delivery_pending", 34, attempt=1)
+        note("new", "unpaired", "delivery_pending", 35, attempt=3)
+        note("new", "second-attempt", "delivery_attempted", 36, attempt=2)
+        note("new", "ambiguous-attempt", "delivery_ambiguous", 37, attempt=2)
+        note("new", "confirmed", "delivery_confirmed", 38, attempt=2)
+        note("new", "third-attempt", "delivery_attempted", 39, attempt=4)
+        report = diagnostics.compare_window(db, 0, 40)
+        assert report["completed"] == 1 and report["observed_calls"] == 2
+        assert report["reviews"][0]["run_id"] == "old"
+        assert report["reviews"][0]["runtime_runs"] == ["new", "old"]
+        assert report["first_result_samples"] == report["delivery_samples"] == 0
+        assert report["delivery_resolved"] == 2 and report["delivery_unknown"] == 1
+        assert report["delivery_failure_percent"] == 50
+
+
+def test_monotonic_timing_ignores_a_backward_wall_clock(tmp_path):
+    with diagnostics.connect(tmp_path / "instance") as db:
+        diagnostics.remember_run(db, diagnostics.Runtime("runtime", 1))
+        diagnostics.remember_event(
+            db,
+            "runtime",
+            diagnostics.ReviewEvent(
+                "start",
+                10,
+                "review_started",
+                "request",
+                "tracked",
+                monotonic_seconds=100,
+            ),
+        )
+        diagnostics.remember_event(
+            db,
+            "runtime",
+            diagnostics.ReviewEvent(
+                "result",
+                9,
+                "result_saved",
+                "request",
+                "tracked",
+                monotonic_seconds=105,
+            ),
+        )
+        assert diagnostics.compare_window(db, 0, 20)["median_first_result_seconds"] == 5
+
+
+def test_schema_one_migration_keeps_history(tmp_path):
+    root = tmp_path / "instance"
+    root.mkdir(mode=0o700)
+    path = root / "observations.sqlite"
+    sqlite = sqlite3.connect(path)
+    try:
+        old_schema = diagnostics.SCHEMA.replace(
+            ", monotonic_seconds REAL, attempt INTEGER", ""
+        )
+        sqlite.executescript(old_schema + "PRAGMA user_version=1;")
+        sqlite.execute("INSERT INTO runs (id, started) VALUES ('old', 1)")
+        sqlite.commit()
+    finally:
+        sqlite.close()
+    path.chmod(0o600)
+    with diagnostics.connect(root) as db:
+        assert diagnostics.recent(db)["schema"] == 2
+        assert diagnostics.recent(db)["runs"][0]["id"] == "old"

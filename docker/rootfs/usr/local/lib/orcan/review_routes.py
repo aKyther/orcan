@@ -336,12 +336,11 @@ def destination_reserved(root, server, target):
     return False
 
 
-def observe(record, kind, event_key, captured=None):
+def observe(record, kind, event_key, captured=None, *, attempt=None):
     if os.environ.get("ORCAN_DIAGNOSTICS_ENABLED") != "1":
         return
-    from orcan.diagnostics import ID, ReviewEvent, emit_review_event
+    from orcan.diagnostics import ReviewEvent, emit_review_event, observed_workspace
 
-    name = record["author"]["session_name"]
     emit_review_event(
         ReviewEvent(
             event_id=f"{record['id']}:{event_key}",
@@ -349,11 +348,15 @@ def observe(record, kind, event_key, captured=None):
             kind=kind,
             request_id=record["id"],
             group_id=record.get("group_id"),
-            workspace=name if ID.fullmatch(name) else None,
+            workspace=observed_workspace(session=record["author"]["session_name"]),
             mode="tracked",
             reviewer_count=record.get("reviewer_count", 1),
             base_sha=record["base"],
             revision=record["revision"],
+            monotonic_seconds=record.get("created_monotonic")
+            if kind == "review_started"
+            else time.monotonic(),
+            attempt=attempt,
         )
     )
 
@@ -367,14 +370,26 @@ def deliver(server, record, field, target, payload, path, send, save):
         number = record.get(count, 0) + 1
         record[count] = number
         save(path, record)
-        observe(record, prefix + "_attempted", f"{prefix}:attempt:{number}")
+        observe(
+            record, prefix + "_attempted", f"{prefix}:attempt:{number}", attempt=number
+        )
         if destination_reserved(path.parent, server.nonce, target):
-            observe(record, prefix + "_pending", f"{prefix}:pending:{number}")
+            observe(
+                record,
+                prefix + "_pending",
+                f"{prefix}:pending:{number}",
+                attempt=number,
+            )
             return
         try:
             server.ready(target)
         except (ValueError, OSError, subprocess.SubprocessError):
-            observe(record, prefix + "_pending", f"{prefix}:pending:{number}")
+            observe(
+                record,
+                prefix + "_pending",
+                f"{prefix}:pending:{number}",
+                attempt=number,
+            )
             return
         record[field] = "ambiguous"
         save(path, record)
@@ -386,11 +401,21 @@ def deliver(server, record, field, target, payload, path, send, save):
                 lambda command: server.send(target, command),
             )
         except (ValueError, OSError, subprocess.SubprocessError):
-            observe(record, prefix + "_ambiguous", f"{prefix}:ambiguous:{number}")
+            observe(
+                record,
+                prefix + "_ambiguous",
+                f"{prefix}:ambiguous:{number}",
+                attempt=number,
+            )
             return
         record[field] = "submitted"
         save(path, record)
-        observe(record, prefix + "_submitted", f"{prefix}:submitted:{number}")
+        observe(
+            record,
+            prefix + "_submitted",
+            f"{prefix}:submitted:{number}",
+            attempt=number,
+        )
 
 
 def run(args, send, resolve_revision, git, save):
@@ -500,6 +525,7 @@ def request(server, root, args, send, resolve_revision, git, save):
         "base": base,
         "revision": revision,
         "created": time.time(),
+        "created_monotonic": time.monotonic(),
         "scope": scope,
         "author_key": hashlib.sha256(key.encode()).hexdigest(),
         "request_delivery": "pending",
@@ -589,6 +615,7 @@ def request_group(server, root, args, send, resolve_revision, git, save):
         "base": resolve_revision(checkout, args.base),
         "revision": resolve_revision(checkout, args.revision),
         "created": time.time(),
+        "created_monotonic": time.monotonic(),
         "author_key": hashlib.sha256(key.encode()).hexdigest(),
     }
     children = [
@@ -753,8 +780,10 @@ def retry(server, args, author, record, path, send, save):
             raise ValueError("Only an uncertain delivery can be marked submitted")
         record[field] = "submitted"
         save(path, record)
-        kind = "delivery_submitted" if result else "request_submitted"
-        observe(record, kind, "confirmed-submitted")
+        kind = "delivery_confirmed" if result else "request_submitted"
+        observe(
+            record, kind, "confirmed-submitted", attempt=record.get(field + "_attempts")
+        )
         return
     record[field] = "pending"
     save(path, record)

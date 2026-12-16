@@ -11,7 +11,7 @@ import stat
 from dataclasses import dataclass
 from pathlib import Path
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 RETENTION_SECONDS = 14 * 86400
 MAX_SAMPLES = 21_600
 MAX_EVENTS = 25_000
@@ -26,6 +26,7 @@ EVENTS = {
     "result_saved",
     "delivery_attempted",
     "delivery_submitted",
+    "delivery_confirmed",
     "delivery_pending",
     "delivery_ambiguous",
     "review_failed",
@@ -49,7 +50,7 @@ CREATE TABLE IF NOT EXISTS review_events (
     captured REAL NOT NULL, kind TEXT NOT NULL, request_id TEXT NOT NULL, group_id TEXT,
     workspace TEXT, mode TEXT NOT NULL, reviewer_count INTEGER, base_sha TEXT, revision TEXT,
     patch_bytes INTEGER, model TEXT, calls INTEGER, input_tokens INTEGER, output_tokens INTEGER,
-    cost_usd REAL
+    cost_usd REAL, monotonic_seconds REAL, attempt INTEGER
 );
 CREATE INDEX IF NOT EXISTS review_by_run ON review_events(run_id, captured);
 CREATE INDEX IF NOT EXISTS samples_by_time ON samples(captured);
@@ -105,6 +106,8 @@ class ReviewEvent:
     input_tokens: int | None = None
     output_tokens: int | None = None
     cost_usd: float | None = None
+    monotonic_seconds: float | None = None
+    attempt: int | None = None
 
 
 def identifier(value, pattern=ID):
@@ -158,15 +161,31 @@ def connect(directory: Path, *, readonly=False):
         db.execute("PRAGMA foreign_keys=ON")
         if not readonly:
             db.execute("PRAGMA journal_size_limit=1048576")
-        with db:
+        if not readonly:
             version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version == 0 and not readonly:
+            if version == 0:
                 db.execute("PRAGMA journal_mode=WAL")
-                db.executescript(SCHEMA + f"PRAGMA user_version={SCHEMA_VERSION};")
-            elif version != SCHEMA_VERSION:
-                raise ValueError("Unsupported diagnostics database schema")
+            if version in (0, 1):
+                with db:
+                    db.execute("BEGIN IMMEDIATE")
+                    version = db.execute("PRAGMA user_version").fetchone()[0]
+                    if version == 0:
+                        for statement in SCHEMA.split(";"):
+                            if statement.strip():
+                                db.execute(statement)
+                    elif version == 1:
+                        db.execute(
+                            "ALTER TABLE review_events ADD COLUMN monotonic_seconds REAL"
+                        )
+                        db.execute(
+                            "ALTER TABLE review_events ADD COLUMN attempt INTEGER"
+                        )
+                    db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+        with db:
             if readonly:
                 db.execute("BEGIN")
+            if db.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
+                raise ValueError("Unsupported diagnostics database schema")
             yield db
 
 
@@ -220,9 +239,11 @@ def remember_event(db, run_id: str, event: ReviewEvent):
         nonnegative(event.input_tokens),
         nonnegative(event.output_tokens),
         nonnegative(event.cost_usd),
+        nonnegative(event.monotonic_seconds),
+        nonnegative(event.attempt),
     )
     inserted = db.execute(
-        "INSERT INTO review_events VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+        "INSERT INTO review_events VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
         "ON CONFLICT(event_id) DO NOTHING",
         values,
     )
@@ -376,10 +397,10 @@ def compare_window(
         "WHERE e.captured < ? ORDER BY e.captured",
         (end,),
     ):
-        key = (row["run_id"], row["group_id"] or row["request_id"])
+        key = (row["mode"], row["group_id"] or row["request_id"], row["revision"])
         tasks.setdefault(key, []).append(row)
     runs = []
-    for (run_id, task_id), events in tasks.items():
+    for (_, task_id, _), events in tasks.items():
         anchor = next((row for row in events if row["kind"] == "review_started"), None)
         if anchor is None or anchor["captured"] < start:
             continue
@@ -399,16 +420,22 @@ def compare_window(
             continue
         if model is not None and not any(row["model"] == model for row in events):
             continue
-        results = {
-            row["request_id"]: row["captured"]
-            for row in events
-            if row["kind"] == "result_saved"
-        }
-        delivered = {
-            row["request_id"]: row["captured"]
-            for row in events
-            if row["kind"] == "delivery_submitted"
-        }
+        results = [row for row in events if row["kind"] == "result_saved"]
+        submitted = [row for row in events if row["kind"] == "delivery_submitted"]
+
+        def duration(row, anchor=anchor):
+            prior, current = anchor["monotonic_seconds"], row["monotonic_seconds"]
+            if (
+                row["run_id"] == anchor["run_id"]
+                and prior is not None
+                and current is not None
+                and current >= prior
+            ):
+                return current - prior
+            return None
+
+        result_delays = [duration(row) for row in results]
+        submission_delays = [duration(row) for row in submitted]
         calls = [row for row in events if row["calls"] is not None]
         usage = [
             row
@@ -417,29 +444,47 @@ def compare_window(
         ]
         expected = anchor["reviewer_count"] or 1
         attempts = [row for row in events if row["kind"] == "delivery_attempted"]
+        matched = {
+            (row["request_id"], row["attempt"]): set()
+            for row in attempts
+            if row["attempt"] is not None
+        }
+        for row in events:
+            key = row["request_id"], row["attempt"]
+            if key in matched and row["kind"] != "delivery_attempted":
+                matched[key].add(row["kind"])
+        successes = sum(
+            bool(outcomes & {"delivery_submitted", "delivery_confirmed"})
+            for outcomes in matched.values()
+        )
+        failures = sum(
+            "delivery_pending" in outcomes
+            and not outcomes & {"delivery_submitted", "delivery_confirmed"}
+            for outcomes in matched.values()
+        )
         runs.append(
             {
                 "task_id": task_id,
-                "run_id": run_id,
+                "run_id": anchor["run_id"],
+                "runtime_runs": sorted({row["run_id"] for row in events}),
                 "version": anchor["version"],
                 "revision": anchor["revision"],
                 "workspace": anchor["workspace"],
                 "mode": anchor["mode"],
                 "started": anchor["captured"],
-                "complete": len(results) >= expected,
-                "first_result_seconds": min(results.values()) - anchor["captured"]
-                if results
+                "complete": len({row["request_id"] for row in results}) >= expected,
+                "first_result_seconds": min(result_delays)
+                if result_delays and None not in result_delays
                 else None,
-                "delivery_seconds": max(delivered.values()) - anchor["captured"]
-                if len(delivered) >= expected
+                "delivery_seconds": max(submission_delays)
+                if len({row["request_id"] for row in submitted}) >= expected
+                and None not in submission_delays
                 else None,
                 "delivery_attempts": len(attempts),
                 "delivery_retries": len(attempts)
                 - len({row["request_id"] for row in attempts}),
-                "delivery_failures": sum(
-                    row["kind"] in {"delivery_pending", "delivery_ambiguous"}
-                    for row in events
-                ),
+                "delivery_failures": failures,
+                "delivery_resolved": successes + failures,
                 "calls": sum(row["calls"] for row in calls) if calls else None,
                 "calls_with_tokens": sum(row["calls"] for row in usage),
                 "input_tokens": sum(row["input_tokens"] for row in usage)
@@ -467,6 +512,7 @@ def compare_window(
     ]
     attempts = sum(run["delivery_attempts"] for run in runs)
     failures = sum(run["delivery_failures"] for run in runs)
+    resolved = sum(run["delivery_resolved"] for run in runs)
     return {
         "sample_count": len(runs),
         "completed": sum(run["complete"] for run in runs),
@@ -478,7 +524,9 @@ def compare_window(
         "delivery_attempts": attempts,
         "delivery_retries": sum(run["delivery_retries"] for run in runs),
         "delivery_failures": failures,
-        "delivery_failure_percent": 100 * failures / attempts if attempts else None,
+        "delivery_unknown": attempts - resolved,
+        "delivery_resolved": resolved,
+        "delivery_failure_percent": 100 * failures / resolved if resolved else None,
         "completed_with_full_usage": len(fully_measured),
         "tokens_per_measured_review": (
             sum(run["input_tokens"] + run["output_tokens"] for run in fully_measured)
@@ -494,6 +542,25 @@ def compare_window(
         "calls_with_tokens": sum(run["calls_with_tokens"] for run in runs),
         "reviews": sorted(runs, key=lambda run: run["started"], reverse=True)[:100],
     }
+
+
+def observed_workspace(*, session=None, name=None):
+    if not session and not name:
+        return None
+    from orcan.workspaces import iter_workspaces, load_config
+
+    try:
+        labels = {
+            workspace["name"]
+            for workspace in iter_workspaces(load_config())
+            if (session and workspace["tmux_session"] == session)
+            or (name and workspace["name"] == name)
+        }
+    except (OSError, ValueError, TypeError):
+        return None
+    if len(labels) == 1 and ID.fullmatch(label := next(iter(labels))):
+        return label
+    return None
 
 
 def emit_review_event(event: ReviewEvent) -> None:

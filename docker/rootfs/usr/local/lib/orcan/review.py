@@ -336,30 +336,34 @@ def run_round(args, settings, root, path, lock_fd):
     state["claude_budget_usd"] = min(state["claude_budget_usd"], settings["claude_budget_usd"])
     diagnostics = None
     if os.environ.get("ORCAN_DIAGNOSTICS_ENABLED") == "1":
-        from orcan.diagnostics import ID, ReviewEvent, emit_review_event
+        from orcan.diagnostics import ID, ReviewEvent, emit_review_event, observed_workspace
 
-        if not continuing_question or not state.get("diagnostics_id"):
+        new_observation = not continuing_question or not state.get("diagnostics_id")
+        if new_observation:
             state["diagnostics_id"] = uuid.uuid4().hex
             state["diagnostics_started"] = time.time()
+            state["diagnostics_monotonic"] = time.monotonic()
             state["diagnostics_patch_bytes"] = len(patch)
         review_id = state["diagnostics_id"]
-        workspace = os.environ.get("ORCAN_WORKSPACE_NAME", "")
+        workspace = observed_workspace(name=os.environ.get("ORCAN_WORKSPACE_NAME"))
         call_id = uuid.uuid4().hex
 
-        def diagnostics(kind, key, *, calls=None, captured=None):
+        def diagnostics(kind, key, *, calls=None, captured=None, attempt=None):
             model = state["model"]
             emit_review_event(ReviewEvent(
                 event_id=f"{review_id}:{key}", captured=time.time() if captured is None else captured,
                 kind=kind, request_id=review_id, mode="managed",
-                workspace=workspace if ID.fullmatch(workspace) else None,
+                workspace=workspace,
                 reviewer_count=1, base_sha=base, revision=head,
                 patch_bytes=state["diagnostics_patch_bytes"],
                 model=model if ID.fullmatch(model) else None, calls=calls,
+                monotonic_seconds=state.get("diagnostics_monotonic") if kind == "review_started" else time.monotonic(),
+                attempt=attempt,
             ))
 
     state["status"] = "running"
     save_state(path, state)
-    if diagnostics:
+    if diagnostics and new_observation:
         diagnostics("review_started", "start", captured=state["diagnostics_started"])
     summary = f"Review {state['round']}/{limit} · {state['client']} · {state['model']} · {head[:12]}"
     if question_limit:
@@ -420,15 +424,15 @@ def run_round(args, settings, root, path, lock_fd):
         answer += "\n" + hint
     if pane:
         if diagnostics:
-            diagnostics("delivery_attempted", "attempt")
+            diagnostics("delivery_attempted", "attempt", attempt=1)
         try:
             send_text(args.reply_to, pane, f"{summary} · {state['status']}\n{answer}")
         except (ValueError, OSError, subprocess.SubprocessError):
             if diagnostics:
-                diagnostics("delivery_ambiguous", "unconfirmed")
+                diagnostics("delivery_ambiguous", "unconfirmed", attempt=1)
             raise
         if diagnostics:
-            diagnostics("delivery_submitted", "submitted")
+            diagnostics("delivery_submitted", "submitted", attempt=1)
 
 
 def resolve_revision(root, revision):

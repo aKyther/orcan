@@ -1037,3 +1037,24 @@ def test_group_expiry_keeps_completed_sibling_provenance(tmp_path):
     assert not path.exists()
     assert not record_path.exists()
     assert not (tmp_path / (first + ".json")).exists()
+
+
+def test_managed_diagnostics_count_launched_client_without_copying_verdict(tmp_path, invoke):
+    from orcan import diagnostics
+
+    call, models = invoke
+    state = tmp_path / "diagnostics"
+    result = call(
+        "start", "--base", "review-base", "--notes", "synthetic-private-note",
+        ORCAN_DIAGNOSTICS_ENABLED="1", ORCAN_DIAGNOSTICS_STATE=str(state),
+        FAKE_VERDICT="APPROVE",
+    )
+    assert result.returncode == 0, result.stderr
+    assert len(models.read_text().splitlines()) == 1
+    with diagnostics.connect(state, readonly=True) as db:
+        events = diagnostics.recent(db)["review_events"]
+    assert {event["kind"] for event in events} == {"review_started", "model_called", "result_saved"}
+    assert sum(event["calls"] or 0 for event in events) == 1
+    assert all(event["input_tokens"] is None and event["cost_usd"] is None for event in events)
+    assert "synthetic-private-note" not in json.dumps(events)
+    assert "Check edge case" not in json.dumps(events)
