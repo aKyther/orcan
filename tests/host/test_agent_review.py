@@ -867,6 +867,8 @@ def test_tracked_review_cross_session_stable_reply_and_ambiguous_retry(tmp_path,
         next_author, next_inbox = agent("new-author", "coder")
         next_reviewer, next_request = agent("new-reviewer", "reviewer")
         replacement, replacement_inbox = agent("replacement", "coder")
+        replacement_facts = pane_facts(replacement)
+        next_reviewer_facts = pane_facts(next_reviewer)
         requested = invoke_from(next_author, "request", "--session", "new-reviewer", "--to", "reviewer",
                                 "--base", "review-base", "--text", "Inspect retry.")
         ticket = json.loads(requested.stdout)
@@ -891,6 +893,17 @@ def test_tracked_review_cross_session_stable_reply_and_ambiguous_retry(tmp_path,
         assert replacement_inbox.read_bytes().endswith(b"Saved result\x1b[201~\r")
         with diagnostics.connect(home / "metrics", readonly=True) as db:
             events = diagnostics.recent(db)["review_events"]
+            for target_facts, output, observed_id in (
+                (pane_facts(reviewer), request_inbox, request_id),
+                (next_reviewer_facts, next_request, next_id),
+                (replacement_facts, replacement_inbox, next_id),
+            ):
+                activity = diagnostics.activity_window(db, 0, time.time() + 1, window_id=target_facts["window_id"])
+                framed = output.read_bytes()
+                assert activity["submitted_messages"] == 1
+                assert activity["payload_bytes"] == len(framed.removeprefix(b"\x1b[200~").removesuffix(b"\x1b[201~\r"))
+                assert activity["points"][0]["request_id"] == observed_id
+                assert activity["points"][0]["pane_id"] == target_facts["tab_id"]
         delivered_request = next(row for row in events if row["request_id"] == request_id and row["kind"] == "request_submitted")
         text_bytes = request_inbox.read_bytes().removeprefix(b"\x1b[200~").removesuffix(b"\x1b[201~\r")
         assert delivered_request["payload_bytes"] == len(text_bytes)

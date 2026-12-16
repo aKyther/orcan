@@ -254,3 +254,50 @@ def test_codex_resume_keeps_existing_exporter_or_adds_scoped_trace_args(
     assert command[-len(argv) :] == argv
     assert any("127.0.0.1:14317/v1/traces" in value for value in command)
     assert seen == ["codex"]
+
+
+def test_launch_role_snapshot_requires_successful_role_injection(monkeypatch, capsys):
+    from orcan import role_launch
+
+    monkeypatch.setenv("TMUX", "/fixture/socket,1,0")
+    monkeypatch.setenv("TMUX_PANE", "%1")
+    monkeypatch.setenv("ORCAN_DIAGNOSTICS_INTERACTIVE_USAGE", "1")
+    monkeypatch.setattr(role_launch.os, "isatty", lambda _: True)
+    monkeypatch.setattr(role_launch.shutil, "which", lambda _: "/fixture/claude")
+    monkeypatch.setattr(role_launch, "role_window_name", lambda _: "reviewer-2")
+    monkeypatch.setattr(role_launch, "runtime_profiles", lambda: {})
+    monkeypatch.setattr(role_launch, "load_profile", lambda *_: "fixture role")
+    monkeypatch.setattr(
+        role_launch,
+        "role_arguments",
+        lambda *_: ["--append-system-prompt-file", "/fixture/prompt"],
+    )
+    telemetry = []
+    invocations = []
+    monkeypatch.setattr(
+        usage_launch,
+        "launch_telemetry",
+        lambda _client, _program, _original, args, _options, **metadata: (
+            telemetry.append(metadata) or args
+        ),
+    )
+    monkeypatch.setattr(
+        role_launch.os, "execv", lambda _, args: invocations.append(args)
+    )
+
+    role_launch.main("claude", [])
+    assert telemetry[-1] == {"applied_role": "reviewer"}
+    assert invocations[-1][1] == "--append-system-prompt-file"
+
+    def broken(*_):
+        raise OSError("fixture")
+
+    monkeypatch.setattr(role_launch, "role_arguments", broken)
+    role_launch.main("claude", [])
+    assert telemetry[-1] == {"applied_role": None}
+    assert invocations[-1] == ["/fixture/claude"]
+    assert "starting normally" in capsys.readouterr().err
+
+    role_launch.main("claude", ["--resume", SESSION])
+    assert telemetry[-1] == {"applied_role": None}
+    assert invocations[-1][1:] == ["--resume", SESSION]

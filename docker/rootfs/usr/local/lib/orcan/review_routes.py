@@ -478,9 +478,8 @@ def deliver(server, record, field, target, payload, path, send, save):
                 f"{prefix}:submitted:{number}",
                 attempt=number,
                 payload_bytes=size,
-                tab_id=server.tab_id(target),
                 agent=agent,
-                destination_session=target["session_name"],
+                **route_facts,
             )
 
 
