@@ -200,3 +200,31 @@ def test_review_collector_route_has_one_writer_and_replay_is_idempotent(
         b"fixture-marker-must-not-persist"
         not in (state / "observations.sqlite").read_bytes()
     )
+
+
+def test_codex_resume_keeps_existing_exporter_or_adds_scoped_trace_args(
+    monkeypatch, tmp_path
+):
+    from orcan import role_launch
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        usage_launch.subprocess,
+        "check_output",
+        lambda *a, **k: usage_launch.VERSIONS["codex"],
+    )
+    seen = []
+    monkeypatch.setattr(
+        usage_launch, "register", lambda client: seen.append(client) or "a" * 48
+    )
+    argv = ["resume", SESSION, "resume fixture"]
+    monkeypatch.setattr(
+        role_launch, "codex_config", lambda *a, **k: {"otel": {"exporter": "none"}}
+    )
+    assert usage_launch.launch_telemetry("codex", "fake", argv, argv, None) == argv
+    assert seen == []
+    monkeypatch.setattr(role_launch, "codex_config", lambda *a, **k: {"otel": None})
+    command = usage_launch.launch_telemetry("codex", "fake", argv, argv, None)
+    assert command[-len(argv) :] == argv
+    assert any("127.0.0.1:14317/v1/traces" in value for value in command)
+    assert seen == ["codex"]

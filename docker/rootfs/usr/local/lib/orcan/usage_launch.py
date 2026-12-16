@@ -177,6 +177,7 @@ def launch_telemetry(client, program, original, args, options):
                 "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT": ENDPOINT + "/v1/metrics",
                 "OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE": "cumulative",
                 "OTEL_METRICS_INCLUDE_ACCOUNT_UUID": "false",
+                "OTEL_METRICS_EXEMPLAR_FILTER": "always_off",
                 "OTEL_METRICS_INCLUDE_SESSION_ID": "true",
                 "OTEL_RESOURCE_ATTRIBUTES": "orcan.launch=" + capability,
             }
