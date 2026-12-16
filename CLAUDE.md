@@ -122,6 +122,7 @@ For UI or image checks, see `docs/en/development/testing.md`. Use the isolated
 
 ## Fast Handoff
 
+- For authorized tab handoffs and managed review, follow [Agent review](docs/en/guides/settings.md#agent-review).
 - Done means the unit or integration test for the changed module passes and the
   configured lint or type check passes for the modified files only.
 - Review `git status --short`, `git diff` and `git diff --cached`. Keep your diff task-scoped and remove your temporary files and commented-out code.

@@ -25,6 +25,7 @@ Next, follow **[Your first session](docs/en/getting-started/quickstart.md)** to
 select a project, prepare your agent and start working.
 
 [Full documentation](https://akyther.github.io/orcan/latest/) ·
+[Agent review and handoffs](docs/en/guides/settings.md#agent-review) ·
 [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
 ## Status

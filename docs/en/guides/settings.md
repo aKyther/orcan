@@ -129,6 +129,76 @@ also applies when the executor is enabled or an old storage environment remains.
 
 ## Agent review
 
+Use an open reviewer tab with `message` to ask the agent already there.
+Use `start` to launch a separate managed review with its own client, model,
+and round limits.
+
+### Ask an agent in another tmux tab
+
+In the Orcan workspace, run this from the coder tab in the repository under
+review. Use a local base ref and the commit you want reviewed. Send the
+scope, checks you ran, where to reply, and the agreed limits.
+
+```bash
+revision=$(git rev-parse HEAD)
+orcan-review message --to reviewer --text "Review $revision against local origin/main. Scope: documented startup flags. I ran the focused CLI tests and docs check. One review round, no edits. Reply to coder."
+```
+
+From the reviewer tab, send the verdict and evidence back to the coder.
+For example, after running the checks:
+
+```bash
+revision=$(git rev-parse HEAD)
+orcan-review message --to coder --text "APPROVE $revision. The focused CLI tests and docs check passed independently."
+```
+
+Use the reviewed SHA in the reply if the checkout moved. On a host tmux
+session, use `orcan settings review message` with the same arguments. Use
+`./bin/orcan settings review message` when testing from the Orcan source checkout.
+
+A tab has an **index**, such as **#1**, and a **window name**, such as
+`coder`. Both `--to` and `--reply-to` take the exact current window name.
+If #1 is named `coder`, use `coder`. A stale name such as `tab-1` is refused
+and Orcan can suggest the current name at that index. Confirm it before retrying.
+
+Orcan delivers within the sender's tmux session to one matching window with
+one pane. Claude Code or Codex must be in the foreground and ready for input.
+Leave copy mode first. Orcan preserves line breaks and submits with Enter.
+A generic window name can receive a message. The window name selects an
+agent profile at fresh launch only if it resolves to a recognized role or
+custom profile. See [Roles for tmux tabs](#roles-for-tmux-tabs) for suffixes
+and rename behavior.
+
+Ask the current agent to send work by role or exact tab name. For example,
+“Write to coder with a plan and have them work with reviewer” authorizes the
+agent to send the plan and coordination instructions in the same turn.
+Ask for a draft or copy-ready prompt to keep the message in chat.
+
+### Recover a failed delivery
+
+A managed `start`, `next`, or `answer` call can send results to a ready
+tab with `--reply-to coder`. Orcan checks the recipient before running the
+review and again before delivery. A completed verdict is printed in the
+sender's terminal even if delivery fails.
+
+Check the intended pane by its exact name. If the message was submitted,
+stop. If the exact draft is still in the input field, submit it once when
+the agent is ready. If neither is present and you confirmed delivery did
+not occur, copy the saved result from the sender's output and use `message`
+to send it to the verified recipient. Include the reviewed revision when
+the result needs context. If delivery is unclear, confirm with the recipient
+before resending. Save the original verdict and revision in a text file
+if you need to resend it later from the sender's tab.
+
+```bash
+orcan-review message --to coder --text "$(cat /path/to/saved-result.txt)"
+```
+
+Retry delivery with `message`. The `start`, `next`, and `answer` commands
+are for running the review.
+
+### Start a separate managed review
+
 Open **Agent review** in `orcan settings` to choose Claude Code or Codex, set
 the models used for reviews, and allow up to five rounds per cycle. Claude
 defaults to Sonnet and Codex defaults to `gpt-6.2-sol`. Edit the model ID if a
@@ -152,7 +222,7 @@ are rejected before the client starts. Split the changes or raise the cap
 in Settings. Larger patches can increase model usage.
 
 ```bash
-orcan settings review start --base origin/main --notes "Explain what changed and why"
+orcan settings review start --base origin/main --revision HEAD --notes "Check the documented flags"
 ```
 
 The default is one round. To authorize a cycle, raise the maximum in
@@ -178,42 +248,6 @@ additional client call, with the same per-call timeout and Claude budget.
 For example, one review round and two allowed replies authorize at most three
 client calls. These controls apply to Orcan's review command. A slash command
 started directly in Claude Code or Codex follows the client's own settings.
-
-### Ask an agent in another tmux tab
-
-Ask the current agent to send work to another tab by role or name. For
-example, “Write to coder with a plan and have them work with reviewer”
-authorizes sending the plan and the coordination instructions in the same
-turn. The current agent checks that it has one recipient and that the tab
-is ready, then sends the request and reports delivery. Ask for a draft or
-a copy-ready prompt to keep the message in chat.
-
-Use `message` to ask the agent already running in a named tab to review a
-commit. In an Orcan workspace, send the request and return the findings with
-`orcan-review` in the respective tabs. For agents running in a host tmux
-session, run `orcan settings review message` from that session with the same
-arguments.
-
-```bash
-orcan-review message --to reviewer-1 --text "Review BASE..SHA. Check the documented flags. Reply to coder-1 within five minutes."
-orcan-review message --to coder-1 --text "Review findings for SHA"
-```
-
-The sender and recipient must be in the same tmux session. Use the exact
-name of a single window with one pane. That pane needs Claude or Codex in
-the foreground and ready for input. Leave tmux copy mode before sending. Orcan preserves line breaks and submits the message with Enter.
-The agent in that tab handles the request within its own session. Agree on
-a round limit and stop when it approves or the patch stays unchanged.
-
-To deliver the result of a controlled `start`, `next` or `answer` call to a
-ready tab as well, add `--reply-to coder-1`. Orcan checks the recipient before
-starting the review and again before delivery. Use the current tab name.
-For example, if tab number 1 is named `coder`, use `coder`. A missing
-numbered name such as `tab-1` gets a hint with the current name when that
-number exists. If delivery fails, check the recipient tab. If the result
-was submitted, delivery is complete. If the
-text is still in the input field, submit that draft once the tab is ready.
-If neither is present, send the saved result with `message`.
 
 ### Roles for tmux tabs
 
