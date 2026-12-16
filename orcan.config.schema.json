@@ -768,6 +768,18 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "initial_window_names": {
+          "type": "array",
+          "description": "Ordered names for new workspace tabs. Omit to use count and prefix.",
+          "minItems": 1,
+          "maxItems": 9,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
         "history_limit": {
           "type": "integer",
           "minimum": 1000,
