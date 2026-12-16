@@ -193,6 +193,32 @@ def test_review_collector_route_has_one_writer_and_replay_is_idempotent(
     ]
     for _ in range(2):
         sink.ingest("/v1/logs", {"resourceLogs": resource})
+    foreign = {**resource[0], "schemaUrl": "https://fixture.invalid/resource"}
+    foreign_scope = {
+        **resource[0]["scopeLogs"][0],
+        "schemaUrl": "https://fixture.invalid/scope",
+    }
+    foreign_entries = [
+        {
+            "attributes": [
+                {**value, "value": {"stringValue": "second-event"}}
+                if value["key"] == "event_id"
+                else value
+                for value in values
+            ]
+        }
+    ]
+    foreign["scopeLogs"] = [{"logRecords": foreign_entries}]
+    foreign_scope["logRecords"] = foreign_entries
+    sink.ingest(
+        "/v1/logs",
+        {
+            "resourceLogs": [
+                foreign,
+                {**resource[0], "scopeLogs": [foreign_scope]},
+            ]
+        },
+    )
     with diagnostics.connect(state, readonly=True) as db:
         report = diagnostics.activity_window(db, now - 1, now + 1)
         assert (report["submitted_messages"], report["payload_bytes"]) == (1, 19)

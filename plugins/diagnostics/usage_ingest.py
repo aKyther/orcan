@@ -3,6 +3,7 @@
 import contextlib
 import json
 import os
+import re
 import secrets
 import socket
 import socketserver
@@ -24,6 +25,31 @@ MAX_TRACES = 1024
 COLLECTOR_PORT = 14317
 INGEST_PORT = 14318
 REGISTRY = "usage-launch.sock"
+STANDARD_SCHEMA = re.compile(
+    r"https://opentelemetry\.io/schemas/[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}"
+)
+
+
+def standard_schema(node):
+    value = node.get("schemaUrl", "")
+    return isinstance(value, str) and (
+        not value or STANDARD_SCHEMA.fullmatch(value) is not None
+    )
+
+
+def resource_envelopes(payload, key, scope_key):
+    # Collector OTTL cannot clear the wrapper schema URLs. Consume only
+    # standard or absent schema identifiers, never caller-selected URLs.
+    for resource in usage.children(payload, key):
+        if standard_schema(resource):
+            yield {
+                "resource": resource.get("resource"),
+                scope_key: [
+                    scope
+                    for scope in usage.children(resource, scope_key)
+                    if standard_schema(scope)
+                ],
+            }
 
 
 @dataclass
@@ -189,7 +215,9 @@ class Sink:
         context_key = "orcan.launch" if metric else "env"
         now = time.time()
         with self.lock:
-            for resource in usage.children(payload, key):
+            for resource in resource_envelopes(
+                payload, key, "scopeMetrics" if metric else "scopeSpans"
+            ):
                 capability = usage.attributes(
                     resource.get("resource"), {context_key}
                 ).get(context_key)
@@ -219,7 +247,7 @@ class Sink:
 
     def ingest_review(self, payload):
         events = []
-        for resource in usage.children(payload, "resourceLogs"):
+        for resource in resource_envelopes(payload, "resourceLogs", "scopeLogs"):
             key = usage.attributes(resource.get("resource"), {"orcan.review"}).get(
                 "orcan.review"
             )
