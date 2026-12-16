@@ -1,5 +1,89 @@
 # Testing
 
+## Local workflow
+
+1. For an ordinary edit, run `uv run --no-project make test-fast` or the
+   focused `make test-host TEST_ARGS="tests/host/TEST.py --tb=short"`.
+   Add `make validate` for script and configuration checks. Neither builds an
+   image. Some host integration tests use subprocesses or Docker Compose.
+2. For cross-repo integration, record both `git rev-parse HEAD` values and run
+   Studio's opt-in real bridge check with `--orcan /absolute/path/to/bin/orcan`
+   selecting the intended Orcan checkout. It drives a disposable named
+   instance without Docker or live configuration writes. For host-side
+   contracts alone, run the focused `test_studio_probe.py` and
+   `test_studio_settings.py` host tests.
+3. For image or terminal changes, build and smoke a dedicated preview as
+   described below. Keep the image tag and the revision in the verification
+   report. A preview is an Orcan image with development settings and a
+   checkout-mounted Cockpit. It does not certify the full default agent
+   profile or prove the image's baked Cockpit matches the checkout.
+
+### Build and smoke a selected preview
+
+Run on Linux with Git, uv, Python, Docker with Compose, and a Docker daemon that
+can bind the checkout's canonical path. Use a clean checkout at the intended
+revision. The example uses a daemon-visible scratch directory and a tag scoped
+to one run.
+
+```bash
+mkdir -p "$PWD/.orcan-dev-ux"
+run_root=$(mktemp -d "$PWD/.orcan-dev-ux/workflow.XXXXXX")
+run_id=${run_root##*.}
+export ORCAN_PREVIEW_ROOT="$run_root"
+export ORCAN_PREVIEW_IMAGE="orcan:verify-$run_id"
+export ORCAN_PREVIEW_INSTANCE="verify-$run_id"
+export ORCAN_PREVIEW_PROJECT="orcan-verify-$run_id"
+export ORCAN_PREVIEW_PORT=auto ORCAN_PREVIEW_BIND=127.0.0.1
+export ORCAN_PREVIEW_INSTALL_CLAUDE=0   # Codex-only preview
+
+uv run --no-project ./scripts/dev/orcan-preview --help
+uv run --no-project ./scripts/dev/orcan-preview build
+docker image inspect "$ORCAN_PREVIEW_IMAGE" --format '{{.Id}} {{json .Config.Labels}}'
+uv run --no-project ./scripts/dev/orcan-preview start
+make dev-doctor
+make dev-smoke
+make dev-stop
+```
+
+The preview fixture is kept under `$run_root` and the tagged image stays in Docker after
+`dev-stop`. If interrupted after startup, run `make dev-stop` with the same
+selectors. `dev-smoke` requires a healthy running preview and performs no
+build, so a failed smoke can be rerun against the same image. `dev-test` is an
+optional lifecycle test with its own named stack and a prerequisite on the
+default `orcan:dev-ux` tag. If it reports SKIP, no real smoke ran.
+
+| Intent | Preview | Public product builder |
+| --- | --- | --- |
+| Reuse an existing artifact | `orcan-preview start` starts the selected tag and builds only if missing | `orcan build` reuses a completed image on matching build inputs |
+| Explicit rebuild with layer cache | `orcan-preview build` builds without starting or recreating a container | `orcan build --force` bypasses Orcan's reuse check |
+| Rebuild without cached layers | `orcan-preview build --no-cache` | `orcan build --no-cache` |
+
+Use the preview commands from `scripts/dev/`. The public builder also updates
+the default and version tags, even when a custom image is selected. Use it on
+a separate Docker daemon/context if those aliases must stay untouched.
+`--no-cache` asks Docker to bypass cached build layers. It does not delete
+cache data or guarantee new base image pulls.
+
+### Diagnose build failures
+
+Run `./bin/orcan build --check-space`, `docker context show`,
+`docker buildx inspect` and
+`docker info --format '{{.Name}} {{.DockerRootDir}} {{.Driver}}'` on the same
+client used to build. Identify the selected builder, driver and worker. If
+you have access to that daemon host, check available blocks and inodes with
+`df -h` and `df -i` on the Docker root and the actual worker content and
+snapshot locations. A client-side source filesystem measurement or an
+unknown daemon result does not establish available builder space. On a
+containerd-backed worker, the snapshot and content stores may occupy a
+different filesystem from Docker's reported root.
+
+Classify `no space left on device` as a capacity failure and record the
+failing build step, builder, and observed filesystem or unknown. A passing
+preflight does not predict peak compile or snapshot use. Keep the working
+artifact and caches, and defer a cold rebuild to a worker with enough
+capacity. Diagnose a compiler, test or dependency failure at the reported
+step separately.
+
 ## Host checks (fast — CI)
 
 Install `uv` before running host tests. `make test-host` automatically loads

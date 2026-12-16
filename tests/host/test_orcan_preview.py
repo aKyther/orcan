@@ -123,6 +123,7 @@ exit 0
         for command in (
             "start",
             "restart",
+            "build",
             "rebuild",
             "stop",
             "status",
@@ -137,6 +138,26 @@ exit 0
             "check",
         ):
             self.assertIn(command, result.stdout)
+
+    def test_build_only_delegates_to_docker_without_starting_preview(self) -> None:
+        for args in ([], ["--no-cache"]):
+            with self.subTest(args=args), tempfile.TemporaryDirectory() as tmp:
+                env, log = self.fake_docker_env(tmp)
+                result = subprocess.run(
+                    [str(PREVIEW), "build", *args],
+                    cwd=ROOT,
+                    env={**env, "ORCAN_PREVIEW_IMAGE": "orcan:isolated-build"},
+                    check=False,
+                    text=True,
+                    capture_output=True,
+                    timeout=10,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                calls = log.read_text(encoding="utf-8").splitlines()
+                self.assertEqual(len(calls), 1)
+                self.assertTrue(calls[0].startswith("build --tag orcan:isolated-build "))
+                self.assertEqual("--no-cache" in calls[0], bool(args))
+                self.assertFalse((Path(tmp) / "state").exists())
 
     def test_checklist_covers_the_core_manual_flow(self) -> None:
         result = self.run_preview("checklist")

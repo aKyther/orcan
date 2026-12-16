@@ -62,6 +62,7 @@ installed Orcan config, image tag, container, tmux server, or agent data.
 Commands:
   start [--port PORT|auto]       start; build only when the image is missing
   restart [--port PORT|auto]     refresh current cockpit source and recreate
+  build [--no-cache]             build the isolated image without starting it
   rebuild [--no-cache]           explicit image rebuild, then recreate
   stop                            stop the preview stack (keep image/cache)
   status                         show preview container, image, and URL
@@ -392,6 +393,18 @@ cmd_restart() {
     print_ready
 }
 
+cmd_build() {
+    local no_cache=0
+    case "${*}" in
+        "") ;;
+        --no-cache) no_cache=1 ;;
+        *) die "usage: orcan-preview build [--no-cache]" ;;
+    esac
+    assert_isolation
+    require_command "${DOCKER_BIN}"
+    build_image "${no_cache}"
+}
+
 cmd_rebuild() {
     local no_cache=0
     while (( $# )); do
@@ -563,6 +576,7 @@ case "${command}" in start|restart|rebuild|stop|reset) acquire_operation_lock "$
 case "${command}" in
     start) cmd_start "$@" ;;
     restart) cmd_restart "$@" ;;
+    build) cmd_build "$@" ;;
     rebuild) cmd_rebuild "$@" ;;
     status) cmd_status ;;
     url) preview_url ;;
