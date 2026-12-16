@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Show scratch and existing-project paths up front, and explain which project selection modes edit the original folder.
 - Start new single-project tmux sessions in the project folder and preserve the current directory when reattaching.
 - Show a readiness verdict and next command in `orcan doctor`, and introduce `orcan setup` as the first-session recovery command.
+- Tell workspace agents to deliver explicit requests for named-agent handoffs in the same turn.
 - Cache Python bytecode outside checkouts for host `orcan sync` and managed Python tools.
 - Speed up `orcan sync` by reading image agent labels and avoiding redundant host settings and ownership-policy processes.
 - Let `orcan sync` regenerate runtime JSON after an interrupted write.
