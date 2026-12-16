@@ -262,12 +262,17 @@ def lock_path(root, category, key):
     return root / f"{category}-{stripe}.lock"
 
 
-def prune_expired(root):
+def prune_expired(root, server):
     for path in root.glob("*.json"):
         if not IDENTIFIER.fullmatch(path.stem):
             continue
         with lock(lock_path(root, "request", path.stem)):
-            if time.time() - json.loads(path.read_text())["created"] >= LIFETIME:
+            record = json.loads(path.read_text())
+            active_reservation = record["server"] == server and "ambiguous" in (
+                record["request_delivery"],
+                record.get("result_delivery"),
+            )
+            if not active_reservation and time.time() - record["created"] >= LIFETIME:
                 path.unlink()
 
 
@@ -282,9 +287,31 @@ def public(record, *, result=False):
     return view
 
 
+def destination_reserved(root, server, target):
+    for path in root.glob("*.json"):
+        try:
+            candidate = json.loads(path.read_text())
+        except FileNotFoundError:
+            continue
+        if candidate["server"] != server:
+            continue
+        if candidate["request_delivery"] == "ambiguous" and same(
+            candidate["reviewer"], target
+        ):
+            return True
+        destination = candidate.get("return_to", candidate["author"])
+        if candidate.get("result_delivery") == "ambiguous" and same(
+            destination, target
+        ):
+            return True
+    return False
+
+
 def deliver(server, record, field, target, payload, path, send, save):
     guard = lock_path(path.parent, "pane", server.nonce + target["pane"])
     with lock(guard):
+        if destination_reserved(path.parent, server.nonce, target):
+            return
         try:
             server.ready(target)
         except (ValueError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
@@ -321,7 +348,11 @@ def run(args, send, resolve_revision, git, save):
                 continue
             if (
                 record["server"] == server.nonce
-                and time.time() - record["created"] < LIFETIME
+                and (
+                    time.time() - record["created"] < LIFETIME
+                    or "ambiguous"
+                    in (record["request_delivery"], record.get("result_delivery"))
+                )
                 and any(
                     same(server.sender, record[key]) for key in ("author", "reviewer")
                 )
@@ -337,7 +368,10 @@ def run(args, send, resolve_revision, git, save):
         record = json.loads(path.read_text())
         if record["server"] != server.nonce:
             raise ValueError("Request belongs to a different tmux server lifetime")
-        if time.time() - record["created"] >= LIFETIME:
+        if time.time() - record["created"] >= LIFETIME and "ambiguous" not in (
+            record["request_delivery"],
+            record.get("result_delivery"),
+        ):
             raise ValueError("Tracked review request expired")
         author = same(server.sender, record["author"])
         key = getattr(args, "author_key", None)
@@ -349,9 +383,9 @@ def run(args, send, resolve_revision, git, save):
         if not (author or respondent):
             raise ValueError("This pane is not a participant in the request")
         if args.action == "reply":
-            if not respondent or record["request_delivery"] == "pending":
+            if not respondent or record["request_delivery"] != "submitted":
                 raise ValueError(
-                    "Only the selected reviewer can reply to a delivered request"
+                    "Only the selected reviewer can reply to a submitted request"
                 )
             if "result" in record:
                 raise ValueError("A result is already saved; use status or retry")
@@ -389,14 +423,16 @@ def request(server, root, args, send, resolve_revision, git, save):
         "request_delivery": "pending",
     }
     with lock(root / "index.lock"):
-        prune_expired(root)
+        prune_expired(root, server.nonce)
         if len(list(root.glob("*.json"))) >= LIMIT:
             raise ValueError(
                 "Tracked review storage is full; requests expire after seven days"
             )
         save(path, record)
     with lock(lock_path(root, "request", identifier)):
-        deliver_request(server, record, path, send, save)
+        record = json.loads(path.read_text())
+        if record["request_delivery"] == "pending":
+            deliver_request(server, record, path, send, save)
     print(json.dumps({**public(record), "author_key": key}))
 
 

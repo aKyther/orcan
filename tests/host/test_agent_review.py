@@ -764,10 +764,18 @@ def test_tracked_review_cross_session_stable_reply_and_ambiguous_retry(tmp_path,
         status = invoke_from(reviewer, "status", request_id, "--result")
         assert json.loads(status.stdout)["result"] == "APPROVE fixture"
         assert invoke_from(reviewer, "reply", request_id, "--text", "APPROVE twice").returncode == 1
+        competing = invoke_from(
+            wrong, "request", "--session", "workspace-a", "--to", "return renamed",
+            "--base", "review-base", "--text", "Competing draft",
+        )
+        assert competing.returncode == 0, competing.stderr
+        assert json.loads(competing.stdout)["request_delivery"] == "pending"
+        assert not inbox.exists()
         tmux("send-keys", "-t", author, "Enter")
         wait(inbox)
         delivered = inbox.read_bytes()
         assert delivered.endswith(b"APPROVE fixture\x1b[201~\r")
+        assert b"Competing draft" not in delivered
         marked = invoke_from(reviewer, "retry", request_id, "--mark-submitted")
         assert json.loads(marked.stdout)["result_delivery"] == "submitted"
         assert invoke_from(reviewer, "retry", request_id).returncode == 1
@@ -827,3 +835,38 @@ def test_tracked_review_cross_session_stable_reply_and_ambiguous_retry(tmp_path,
 
     finally:
         tmux("kill-server")
+
+
+def test_tracked_request_does_not_repeat_a_retry_that_won_initial_delivery(tmp_path, monkeypatch, capsys):
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+    from orcan import review_routes, review
+
+    author = {"pane": "%0", "pid": "10", "start": "1", "tty": "/dev/pts/1"}
+    recipient = {"pane": "%1", "pid": "11", "start": "2", "tty": "/dev/pts/2"}
+    requests = []
+    server = SimpleNamespace(
+        nonce="server", sender=author, command=[], select=lambda *_: recipient,
+        ready=lambda _: None,
+    )
+    args = SimpleNamespace(to="reviewer", session=None, text="Review fixture", base="base", revision="head")
+    original_lock = review_routes.lock
+
+    def send(_command, _pane, payload, _guard):
+        requests.append(payload)
+
+    @contextmanager
+    def interleave(path):
+        with original_lock(path):
+            if path.name.startswith("request-"):
+                record_path, = tmp_path.glob("*.json")
+                record = json.loads(record_path.read_text())
+                retry_args = SimpleNamespace(session=None, to=None, confirmed_unsent=False, mark_submitted=False)
+                review_routes.retry(server, retry_args, True, record, record_path, send, review.save_state)
+            yield
+
+    monkeypatch.setattr(review_routes, "lock", interleave)
+    review_routes.request(server, tmp_path, args, send, lambda _repo, ref: ref,
+                          lambda *_: str(tmp_path), review.save_state)
+    assert len(requests) == 1
+    assert json.loads(capsys.readouterr().out)["request_delivery"] == "submitted"
