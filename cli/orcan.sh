@@ -30,7 +30,7 @@ if [[ "${1:-}" == "--instance" ]]; then
 fi
 
 # Reports and startup previews must not create configuration directories.
-if [[ "${1:-}" == setup ]]; then
+if [[ "${1:-}" == setup || ( "${1:-}" == studio && "${2:-}" == settings && "${3:-}" == terminal-layout-* ) ]]; then
     export ORCAN_READ_ONLY=1 PYTHONDONTWRITEBYTECODE=1
 elif [[ "${1:-}" == up || "${1:-}" == build ]]; then
     for _orcan_argument in "${@:2}"; do

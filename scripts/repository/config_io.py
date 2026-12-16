@@ -16,6 +16,10 @@ from typing import Any, NoReturn
 JSON_NAME = "orcan.config.json"
 
 
+class ConfigConflictError(ValueError):
+    """The authored configuration changed since it was read."""
+
+
 class ConfigSnapshot(dict):
     """JSON data plus an out-of-band revision; never written into user config."""
 
@@ -141,7 +145,7 @@ def _dump_locked(path: Path, data: dict[str, Any], expected: bytes | None) -> No
             os.fsync(stream.fileno())
         actual = path.read_bytes() if path.exists() else b""
         if expected is not None and actual != expected:
-            raise ValueError("configuration changed; reload before applying")
+            raise ConfigConflictError("configuration changed; reload before applying")
         os.replace(pending, path)
         if isinstance(data, ConfigSnapshot):
             data.revision = path.read_bytes()

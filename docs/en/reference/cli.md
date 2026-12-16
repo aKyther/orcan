@@ -100,9 +100,15 @@ the effective ordered `initial_window_names`, and `activation` with
 the saved layout and its activation rule. Existing tmux sessions have their
 own window state. Clients can treat an absent field as unavailable.
 
-A future Studio count editor should expose count changes in count mode and
-offer an explicit layout change before replacing a named list. The probe
-field does not add a settings write capability.
+Orcan reports `context.configuration.terminal_layout_editor.revision` when
+it supports planning and saving this layout. Use that opaque revision with
+`orcan studio settings terminal-layout-plan --revision=REV --layout-json=JSON`.
+The draft is `{"mode":"preset"}`, `{"mode":"named","names":[...]}` or
+`{"mode":"count"}`. Count mode restores the saved count and prefix.
+Apply the exact reviewed draft with `terminal-layout-apply`, the same
+revision, the returned `--review=TOKEN`, and `--yes`. A structured
+`conflict` requires a fresh read and review. Saving changes authored
+settings only. Use Sync to prepare the layout for fresh sessions.
 
 ### Browser terminal address
 

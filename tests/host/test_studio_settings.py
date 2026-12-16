@@ -154,3 +154,52 @@ def test_detach_removes_membership_but_keeps_files(
     config = json.loads((home / "orcan.config.json").read_text(encoding="utf-8"))
     assert config["workspaces"][0]["projects"] == []
     assert (project / ".git").exists()
+
+
+def test_terminal_layout_review_rejects_stale_and_preserves_fallback(tmp_path):
+    from ._scripts_loader import load_script
+
+    home = tmp_path / "home"
+    home.mkdir()
+    config = home / "orcan.config.json"
+    initial = {"workspaces": [], "tmux": {"initial_windows": 2, "window_prefix": "work", "history_limit": 30000}}
+    config.write_text(json.dumps(initial))
+    probe = load_script("studio-probe.py")
+
+    def snapshot():
+        return probe.context_snapshot(config, home / "sandbox", home / "index.json")["configuration"]
+
+    def arguments(snapshot, draft):
+        return ("--revision", snapshot["terminal_layout_editor"]["revision"], "--layout-json", json.dumps(draft))
+
+    seen = snapshot()
+    assert seen["terminal_layout"]["initial_window_names"] == ["work-1", "work-2"]
+    config.write_text(json.dumps(initial, indent=2))
+    preset = {"mode": "preset"}
+    assert run_settings(home, "terminal-layout-plan", *arguments(seen, preset))["code"] == "conflict"
+
+    args = arguments(snapshot(), preset)
+    plan = run_settings(home, "terminal-layout-plan", *args)["plan"]
+    assert plan["layout"]["initial_window_names"] == ["assistant", "coder", "reviewer"]
+    assert plan["actions"] == ["orcan sync"]
+    approve = ("--review", plan["review"], "--yes")
+    assert not run_settings(home, "terminal-layout-apply", *args, "--review", plan["review"])["ok"]
+    wrong = arguments(snapshot(), {"mode": "named", "names": ["other"]})
+    assert not run_settings(home, "terminal-layout-apply", *wrong, *approve)["ok"]
+
+    config.write_text(json.dumps(initial | {"_comment": "Intervening CLI edit"}))
+    assert run_settings(home, "terminal-layout-apply", *args, *approve)["code"] == "conflict"
+    assert json.loads(config.read_text())["tmux"] == initial["tmux"]
+
+    args = arguments(snapshot(), {"mode": "named", "names": ["QA, literal #;", "coder"]})
+    plan = run_settings(home, "terminal-layout-plan", *args)["plan"]
+    assert run_settings(home, "terminal-layout-apply", *args, "--review", plan["review"], "--yes")["ok"]
+    assert snapshot()["terminal_layout"]["initial_window_names"] == ["QA, literal #;", "coder"]
+    invalid = arguments(snapshot(), {"mode": "named", "names": ["duplicate", "duplicate"]})
+    assert run_settings(home, "terminal-layout-plan", *invalid)["code"] == "invalid"
+
+    args = arguments(snapshot(), {"mode": "count"})
+    plan = run_settings(home, "terminal-layout-plan", *args)["plan"]
+    assert run_settings(home, "terminal-layout-apply", *args, "--review", plan["review"], "--yes")["ok"]
+    assert json.loads(config.read_text()) == initial | {"_comment": "Intervening CLI edit"}
+    assert not (home / "mounts/runtime-config.json").exists()
