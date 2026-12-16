@@ -137,18 +137,22 @@ scheduling time to recreate the instance.
    resolve to the recorded IDs. Keep evidence for cached, cold, and reduced
    builds with the profiles they actually exercised.
 2. Save work and finish active jobs. Back up the authored configuration and
-   the instance's private diagnostics state. Stop the selected instance
-   before copying the whole diagnostics state directory so the snapshot
-   includes any SQLite sidecars. Keep the backup private. An older image
-   may reject a newer diagnostics schema. Restore the matching state
-   snapshot or give the rollback image a separate state directory.
-3. In `orcan settings` for the selected instance, choose the verified image
-   and enable **Diagnostics dashboard**. Enable **Collect local interactive
-   agent usage** separately if needed. Save, run `orcan sync`, and inspect
-   `orcan up --plan` for the image, instance and loopback port. Recreate
-   with the selected settings. Use plain `orcan up` after stopping if the
-   prior launch options differ from the new selections.
-4. Check `orcan plugins doctor --plugin diagnostics` inside the instance.
+   the private state under `ORCAN_DATA/diagnostics/named/NAME` or
+   `ORCAN_DATA/diagnostics/unnamed` for the unnamed instance. Stop the
+   selected instance with `orcan --instance NAME down` before copying the
+   whole state directory so the snapshot includes any SQLite sidecars.
+   Keep the backup private. An older image may reject a newer diagnostics
+   schema. Restore the matching state snapshot or give the rollback image a
+   separate state directory.
+3. Open `orcan --instance NAME settings`, choose the verified image, and
+   enable **Diagnostics dashboard**. Enable **Collect local interactive
+   agent usage** separately if needed. Save, run `orcan --instance NAME sync`,
+   and inspect `orcan --instance NAME up --plan` for the image, instance and
+   loopback port. After the stop, use `orcan --instance NAME up` to apply the
+   selected settings. Use the same selector throughout. For the unnamed
+   instance, omit `--instance NAME` throughout.
+4. From the host, run
+   `orcan --instance NAME plugins doctor --plugin diagnostics`.
    Verify the dashboard opens on its recorded loopback URL and shows a
    fresh sample and runtime marker. With interactive collection enabled,
    open **Messages and measured input** and check its interactive readiness.
