@@ -71,8 +71,8 @@ For a terminal and runtime smoke without SDK coverage, use a fresh set of
 the preview selectors above and build a Codex-only image with the optional
 JVM, Go and Rust tools disabled. This still uses the repository Dockerfile.
 The reduced profile leaves more room for image export on a constrained
-worker. Run the same `start`, `dev-doctor`, `dev-smoke` and `dev-stop`
-commands after the build.
+worker. After the build, verify the tag in the current Docker context before
+starting the preview.
 
 ```bash
 revision=$(git rev-parse HEAD)
@@ -88,8 +88,18 @@ docker build --tag "$ORCAN_PREVIEW_IMAGE" \
 ```
 
 An interrupted export can leave a tag visible in `docker image inspect`.
-Record the build exit status and use the isolated startup and PTY smoke to
-verify that the tagged artifact actually runs.
+Record the build exit status, then use the isolated startup and PTY smoke
+to verify that the tagged artifact runs. If inspection fails, stop this lane.
+The preview's normal missing-image fallback would build with the optional
+SDKs enabled.
+
+```bash
+docker image inspect "$ORCAN_PREVIEW_IMAGE" --format '{{.Id}}' &&
+    uv run --no-project ./scripts/dev/orcan-preview start --port auto
+```
+
+Once the preview is running, use the same `dev-doctor`, `dev-smoke` and
+`dev-stop` commands as above.
 
 ### Diagnose build failures
 
