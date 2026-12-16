@@ -58,6 +58,9 @@ def register(commands):
     )
     reply.add_argument("id")
     reply.add_argument("--text", required=True)
+    reply.add_argument(
+        "--revision", help="Reviewed commit SHA; if supplied, it must match the request"
+    )
     status = commands.add_parser(
         "status", help="Show a tracked request and its delivery state"
     )
@@ -399,7 +402,10 @@ def run(args, send, resolve_revision, git, save):
     path = root / (args.id + ".json")
     # Keep the request inode replaceable without moving its lock.
     with lock(lock_path(root, "request", args.id)):
-        record = json.loads(path.read_text())
+        try:
+            record = json.loads(path.read_text())
+        except FileNotFoundError:
+            raise ValueError("Unknown tracked review request") from None
         if record["server"] != server.nonce:
             raise ValueError("Request belongs to a different tmux server lifetime")
         if time.time() - record["created"] >= LIFETIME and "ambiguous" not in (
@@ -421,9 +427,17 @@ def run(args, send, resolve_revision, git, save):
                 raise ValueError(
                     "Only the selected reviewer can reply to a submitted request"
                 )
+            if args.revision is not None and args.revision != record["revision"]:
+                raise ValueError("Result revision does not match the tracked request")
+            result = text(args.text)
             if "result" in record:
-                raise ValueError("A result is already saved; use status or retry")
-            record["result"] = text(args.text)
+                if result != record["result"]:
+                    raise ValueError(
+                        "A different result is already saved; use status or retry"
+                    )
+                print(json.dumps(public(record)))
+                return
+            record["result"] = result
             record["returned"] = time.time()
             record["request_delivery"] = "submitted"
             record["result_delivery"] = "pending"

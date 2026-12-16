@@ -209,13 +209,15 @@ orcan-review request --session workspace-b --to reviewer --base origin/main --re
 
 Submission returns after delivery. The sender can continue working. The
 reviewer receives the committed revision, scope, request ID, and a reply
-command. From the selected pane, the reviewer publishes the completed result:
+command. The request ID fixes the reviewed revision. Replaying the same
+accepted text returns its status without sending it again. From the selected pane, the reviewer publishes the completed result:
 
 ```bash
 orcan-review reply REQUEST_ID --text "APPROVE. Focused checks passed independently."
 ```
 
-Use `orcan-review status REQUEST_ID` for the two delivery states, and add
+Use `message` for a handoff without a tracked return address. Use
+`orcan-review status REQUEST_ID` for the two delivery states, and add
 `--result` to read the saved answer. Use bare `status` to list requests in
 which the current pane participates. A submitted request awaits a result.
 A saved result can be pending even when the review is complete. Submitted

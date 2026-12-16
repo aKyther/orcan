@@ -744,6 +744,10 @@ def test_tracked_review_cross_session_stable_reply_and_ambiguous_retry(tmp_path,
         assert not wrong_inbox.exists() and not model_calls.exists()
         assert invoke_from(wrong, "reply", request_id, "--text", "Wrong").returncode == 1
 
+        wrong_revision = invoke_from(reviewer, "reply", request_id, "--revision", "0" * 40, "--text", "Wrong")
+        assert wrong_revision.returncode == 1 and "does not match" in wrong_revision.stderr
+        unknown = invoke_from(reviewer, "reply", "f" * 32, "--text", "Unknown")
+        assert unknown.returncode == 1 and "Unknown tracked review request" in unknown.stderr
         tmux("rename-window", "-t", "workspace-a:coder", "return renamed")
         tmux("move-window", "-s", "workspace-a:return renamed", "-t", "workspace-a:5")
         wrapper = executable_bin / "tmux"
@@ -761,6 +765,10 @@ def test_tracked_review_cross_session_stable_reply_and_ambiguous_retry(tmp_path,
         assert json.loads(response.stdout)["result_delivery"] == "ambiguous"
         assert not inbox.exists()
         assert invoke_from(reviewer, "retry", request_id).returncode == 1
+        replay = invoke_from(reviewer, "reply", request_id, "--text", "APPROVE fixture")
+        assert replay.returncode == 0
+        assert json.loads(replay.stdout)["result_delivery"] == "ambiguous"
+        assert not inbox.exists()
         status = invoke_from(reviewer, "status", request_id, "--result")
         assert json.loads(status.stdout)["result"] == "APPROVE fixture"
         assert invoke_from(reviewer, "reply", request_id, "--text", "APPROVE twice").returncode == 1
