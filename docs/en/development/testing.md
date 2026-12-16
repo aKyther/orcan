@@ -28,7 +28,7 @@ to one run.
 ```bash
 mkdir -p "$PWD/.orcan-dev-ux"
 run_root=$(mktemp -d "$PWD/.orcan-dev-ux/workflow.XXXXXX")
-run_id=${run_root##*.}
+run_id=$(printf '%s' "${run_root##*.}" | tr '[:upper:]' '[:lower:]')
 export ORCAN_PREVIEW_ROOT="$run_root"
 export ORCAN_PREVIEW_IMAGE="orcan:verify-$run_id"
 export ORCAN_PREVIEW_INSTANCE="verify-$run_id"
