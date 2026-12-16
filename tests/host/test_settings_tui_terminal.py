@@ -16,8 +16,20 @@ from pathlib import Path
 
 import pytest
 
+from ._scripts_loader import load_script
+
 pytestmark=pytest.mark.integration
 ROOT=Path(__file__).resolve().parents[2]
+tui = load_script("settings_tui.py")
+
+
+def select_row(master, model, page, key, *, action=b"\n"):
+    """Drive a freshly opened page using its logical rows, before drawing."""
+    indices = [
+        index for index, row in enumerate(tui.rows(model, page)) if row[0] == key
+    ]
+    assert len(indices) == 1, (page, key, indices)
+    os.write(master, b"j" * indices[0] + action)
 
 
 # Exercise each editor's save flow. Cancel and the alternate save shortcut
@@ -48,6 +60,7 @@ def test_settings_terminal_selection_review_save_and_cancel(tmp_path,save,save_k
         path.write_bytes(before)
         env['CONFIG'] = path.name
         env['ORCAN_CONFIG_FILE'] = str(tmp_path / 'orcan.config.json')
+    model = tui.SettingsModel(path, home=tmp_path)
     original_data_root = str(tmp_path / 'old-data')
     new_data_root = str(tmp_path / 'new-data')
     env['ORCAN_DATA'] = original_data_root
@@ -81,22 +94,19 @@ def test_settings_terminal_selection_review_save_and_cancel(tmp_path,save,save_k
 
     try:
         until(b'Orcan settings')
+        select_row(master, model, 'home', section)
         if section=='plugins':
-            os.write(master,b'jjj\n')
             until(b'background executor')
-            os.write(master,b'jjjjj ')  # Redis row; toggle on.
+            select_row(master, model, 'plugins', 'redis', action=b' ')
         elif section=='agents':
-            os.write(master,b'j\n')
             until(b'Image contents only')
             os.write(master,b' ')  # Claude row; select it for the image.
         elif section=='storage':
-            os.write(master,b'jjjjj\n')
             until(b'Artifact storage host path')
             os.write(master,b'\n')
             until(b'Confirm')
             os.write(master,b'/mnt/remote storage\n')
         elif section == 'paths':
-            os.write(master, b'jjjjjj\n')
             until(b'Data root')
             os.write(master, b'\n')
             until(b'Confirm')
@@ -106,13 +116,10 @@ def test_settings_terminal_selection_review_save_and_cancel(tmp_path,save,save_k
             os.write(master, b'j\n\n')
             os.write(master, b'\x7f' * len(original_data_root) + new_data_root.encode() + b'\n')
         elif section == 'agent-review':
-            os.write(master, b'j' * 10 + b'\n')
             until(b'Maximum rounds per cycle')
             os.write(master, b'jjj\n')
             until(b'Confirm')
             os.write(master, b'\x7f5\njj\n\x7f2\nj\n\x7f\x7f\x7f320\n')
-        else:
-            os.write(master, b'jjjjjjj\n')
         until(b'unsaved')
         if save:
             os.write(master,b'r')
@@ -187,9 +194,11 @@ def test_ssh_help_returns_to_the_same_plugin_without_writing(tmp_path):
     path=tmp_path/'orcan.config.json'
     path.write_text('{"workspaces":[]}')
     before=path.read_bytes()
+    model = tui.SettingsModel(path, home=tmp_path)
     master,slave=pty.openpty()
     fcntl.ioctl(slave,termios.TIOCSWINSZ,struct.pack('HHHH',28,100,0,0))
     env={**os.environ,'TERM':'xterm-256color','ORCAN_HOME':str(tmp_path),'ORCAN_CONFIG_FILE':str(path),'CONFIG':str(path)}
+    env['ORCAN_DATA'] = str(tmp_path / 'data')
     proc=subprocess.Popen([str(ROOT/'bin/orcan'),'settings'],cwd=ROOT,env=env,stdin=slave,stdout=slave,stderr=slave,close_fds=True)
     os.close(slave)
     output=bytearray()
@@ -205,11 +214,11 @@ def test_ssh_help_returns_to_the_same_plugin_without_writing(tmp_path):
         raise AssertionError('Missing terminal guidance: '+repr(needle)+': '+repr(bytes(output[-1200:])))
     try:
         until(b'Orcan settings')
-        os.write(master,b'jjj\n')
+        select_row(master, model, 'home', 'plugins')
         until(b'background executor')
-        os.write(master,b'jjjjjj\n')
+        select_row(master, model, 'plugins', 'ssh')
         until(b'Setup help and examples')
-        os.write(master,b'j\n')
+        select_row(master, model, 'plugin:ssh', 'help:plugin:ssh')
         until(b'SSH_AUTH_SOCK')
         os.write(master,b'\x1b\x1b ')
         until(b'unsaved')
