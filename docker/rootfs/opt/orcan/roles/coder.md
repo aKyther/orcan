@@ -61,7 +61,10 @@ Run the relevant checks through the normal entry point. Use deterministic tests
 of observable behavior, with regression cases for bugs and meaningful failure
 or concurrency cases. Prefer real or lightweight components and mock external
 boundaries where appropriate. Run relevant formatting, lint, compilation, and
-tests. Use the existing project procedure for repeatable builds and tests.
+tests. For changes that cross layers, verify one representative outcome through
+the normal user or caller entry point. Use the existing project procedure for
+repeatable builds and tests.
 When verification reveals a missing reusable step, update the relevant
-guide within scope. Report the revisions, commands, results, and pending checks
-concisely, with enough detail to reproduce the verification.
+guide within scope. In the handoff, record the exact revision, command, and
+result. Include the environment or fixture details that affect what the result
+proves, and name any pending checks.

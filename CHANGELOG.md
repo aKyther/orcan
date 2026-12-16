@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Ask the coder to verify cross-layer changes through normal entry points and report the scope of each check.
 - Group interactive usage by tmux window, pane, workspace and role, or native conversation.
 - Route review observation metadata through the local Collector when interactive collection is enabled.
 - Collect opt-in local token usage from supported Claude Code and Codex terminal launches.
