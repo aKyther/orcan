@@ -242,6 +242,7 @@ def test_file_profile_blocks_unsafe_start_before_compose(shell, tmp_path, blocke
 
 def test_host_profile_uses_selected_config_and_cleans_up_on_sigterm():
     import os
+    import shutil
     import signal
     import tempfile
     import time
@@ -252,9 +253,10 @@ def test_host_profile_uses_selected_config_and_cleans_up_on_sigterm():
         tools = fixture / "bin"
         tools.mkdir()
         gh = tools / "gh"
-        gh.write_text("""#!/usr/bin/env python3
+        gh.write_text('''#!/usr/bin/env python3
 import json
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -266,16 +268,38 @@ assert os.environ["DBUS_SESSION_BUS_ADDRESS"] == "unix:path=/dev/null"
 git = Path(os.environ["GIT_CONFIG_GLOBAL"])
 git.write_text("fixture changes only")
 receipt = Path(os.environ["FIXTURE_RESULT"])
+if "tty" in sys.argv[1:]:
+    assert os.isatty(0) and os.tcgetpgrp(0) == os.getpgrp()
+    assert input("fixture prompt: ") == "typed answer"
+child = None
+if "wait" in sys.argv[1:]:
+    child = subprocess.Popen([sys.executable, "-c", """
+import os
+import signal
+import sys
+import time
+from pathlib import Path
+marker = Path(os.environ["FIXTURE_RESULT"])
+def terminate(_signum, _frame):
+    marker.with_suffix(".terminated").touch()
+    sys.exit(0)
+signal.signal(signal.SIGTERM, terminate)
+marker.with_suffix(".ready").touch()
+time.sleep(60)
+"""])
+    while not receipt.with_suffix(".ready").exists():
+        time.sleep(0.01)
 pending = receipt.with_suffix(".tmp")
 pending.write_text(json.dumps({
     "args": sys.argv[1:], "pid": os.getpid(),
     "profile": os.environ["GH_CONFIG_DIR"], "git": str(git),
+    "child": child.pid if child else None,
 }))
 pending.replace(receipt)
 if "wait" in sys.argv[1:]:
     time.sleep(60)
 raise SystemExit(37)
-""")
+''')
         gh.chmod(0o755)
         homes = fixture / "config/instances"
         for name, enabled in (("chosen", True), ("disabled", False)):
@@ -313,6 +337,15 @@ raise SystemExit(37)
         assert not Path(result["git"]).exists()
         receipt.unlink()
 
+        if script := shutil.which("script"):
+            interactive = subprocess.run(
+                [script, "-qefc", shlex.join(command("chosen", "tty")), "/dev/null"],
+                env=allowed, input=b"typed answer\n", capture_output=True, timeout=10,
+            )
+            assert interactive.returncode == 37, interactive.stdout + interactive.stderr
+            assert b"fixture prompt:" in interactive.stdout
+            receipt.unlink()
+
         with subprocess.Popen(command("chosen", "wait"), env=allowed) as parent:
             try:
                 for _ in range(100):
@@ -325,6 +358,10 @@ raise SystemExit(37)
                 assert not Path(result["git"]).exists()
                 with pytest.raises(ProcessLookupError):
                     os.kill(result["pid"], 0)
+                assert receipt.with_suffix(".terminated").exists()
+                stat_file = Path(f"/proc/{result['child']}/stat")
+                if stat_file.exists():
+                    assert stat_file.read_text().split(") ", 1)[1][0] == "Z"
             finally:
                 if parent.poll() is None:
                     parent.kill()

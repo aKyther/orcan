@@ -9,6 +9,8 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 MOUNT = "/run/orcan/github-profile"
@@ -120,6 +122,52 @@ def profile_environment(path: Path) -> dict[str, str]:
     return environment
 
 
+@contextmanager
+def foreground_group(group: int):
+    """Give an interactive gh its own foreground group without losing its tty."""
+    parent = os.getpgrp()
+    terminal = None
+    for candidate in (0, 1, 2):
+        try:
+            if os.tcgetpgrp(candidate) == parent:
+                terminal = candidate
+                break
+        except OSError:
+            continue
+    if terminal is not None:
+        try:
+            os.tcsetpgrp(terminal, group)
+        except OSError:
+            terminal = None
+        else:
+            # A prompt can try to read before the parent hands over the tty.
+            with suppress(ProcessLookupError):
+                os.killpg(group, signal.SIGCONT)
+    try:
+        yield
+    finally:
+        if terminal is not None:
+            mask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTTOU})
+            try:
+                with suppress(OSError):
+                    os.tcsetpgrp(terminal, parent)
+            finally:
+                signal.pthread_sigmask(signal.SIG_SETMASK, mask)
+
+
+def stop_group(process: subprocess.Popen, signum: int) -> None:
+    """Signal only the child's group, including Git and SSH subprocesses."""
+    with suppress(ProcessLookupError):
+        os.killpg(process.pid, signum)
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            process.poll()
+            os.killpg(process.pid, 0)
+            time.sleep(0.05)
+        os.killpg(process.pid, signal.SIGKILL)
+    process.wait()
+
+
 def launch(executable: str, arguments: list[str], path: Path) -> int:
     environment = profile_environment(path)
     os.umask(0o077)
@@ -140,20 +188,31 @@ def launch(executable: str, arguments: list[str], path: Path) -> int:
             signum: signal.signal(signum, request_stop)
             for signum in (signal.SIGTERM, signal.SIGINT)
         }
+        # Older Linux hosts may still use Python 3.10. The CLI launches
+        # from a single-threaded interpreter in either version.
+        group_options = (
+            {"process_group": 0}
+            if sys.version_info >= (3, 11)
+            else {"preexec_fn": os.setpgrp}
+        )
         try:
-            with subprocess.Popen([executable, *arguments], env=environment) as process:
+            with (
+                subprocess.Popen(
+                    [executable, *arguments],
+                    env=environment,
+                    **group_options,
+                ) as process,
+                foreground_group(process.pid),
+            ):
                 while not interrupted:
                     try:
                         status = process.wait(timeout=0.25)
                     except subprocess.TimeoutExpired:
                         continue
+                    if status < 0:
+                        stop_group(process, -status)
                     return status if status >= 0 else 128 - status
-                process.send_signal(interrupted)
-                try:
-                    process.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait()
+                stop_group(process, interrupted)
                 return 128 + interrupted
         finally:
             for signum, handler in handlers.items():
