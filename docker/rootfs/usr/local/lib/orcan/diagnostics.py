@@ -380,6 +380,8 @@ def recent(db, limit=120):
         )
     }
     # Keep absent usage distinguishable from measured zero in every query path.
+    for row in result["review_events"]:
+        row["kind"] = observation_kind(row)
     result["schema"] = SCHEMA_VERSION
     return result
 
@@ -467,12 +469,19 @@ def compare_window(
         submission_delays = [duration(row) for row in submitted]
         calls = [row for row in events if row["calls"] is not None]
         by_usage_id = {
-            row["event_id"]: row for row in events if row["kind"] == "model_usage"
+            (row["run_id"], row["request_id"], row["event_id"]): row
+            for row in events
+            if row["kind"] == "model_usage"
         }
         usage = [
             row
             for call in calls
-            for row in [by_usage_id.get(call["event_id"] + ":usage", call)]
+            for row in [
+                by_usage_id.get(
+                    (call["run_id"], call["request_id"], call["event_id"] + ":usage"),
+                    call,
+                )
+            ]
             if row["input_tokens"] is not None and row["output_tokens"] is not None
         ]
         expected = anchor["reviewer_count"] or 1
@@ -622,6 +631,16 @@ def emit_review_event(event: ReviewEvent) -> None:
         return
 
 
+def observation_kind(row):
+    # Older writers called operator confirmation an observed request submit.
+    if (
+        row["kind"] == "request_submitted"
+        and row["event_id"] == row["request_id"] + ":confirmed-submitted"
+    ):
+        return "request_confirmed"
+    return row["kind"]
+
+
 def activity_window(db, start, end, *, workspace=None, tab_id=None, invocation=None):
     """Summarize observed messages and exact managed launches, independently."""
     rows = db.execute(
@@ -631,7 +650,7 @@ def activity_window(db, start, end, *, workspace=None, tab_id=None, invocation=N
     points = []
     attempts = retries = 0
     for row in rows:
-        kind = row["kind"]
+        kind = observation_kind(row)
         if workspace is not None and row["workspace"] != workspace:
             continue
         if tab_id is not None and row["tab_id"] != tab_id:
@@ -655,8 +674,8 @@ def activity_window(db, start, end, *, workspace=None, tab_id=None, invocation=N
         elif kind == "model_called":
             usage = db.execute(
                 "SELECT input_tokens, output_tokens, cached_input_tokens, cache_write_tokens "
-                "FROM review_events WHERE event_id = ? AND run_id = ? AND kind = 'model_usage'",
-                (row["event_id"] + ":usage", row["run_id"]),
+                "FROM review_events WHERE event_id = ? AND run_id = ? AND request_id = ? AND kind = 'model_usage'",
+                (row["event_id"] + ":usage", row["run_id"], row["request_id"]),
             ).fetchone()
             observed = usage if usage else row
             input_tokens, cached = (

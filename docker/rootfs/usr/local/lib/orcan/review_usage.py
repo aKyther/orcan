@@ -37,7 +37,7 @@ def read_usage(client, output):
                 row
                 for row in rows
                 if isinstance(row, dict)
-                and row.get("type") in {"turn.completed", "turn.failed"}
+                and row.get("type") in ("turn.completed", "turn.failed")
             ]
             if len(terminal) != 1 or terminal[0]["type"] != "turn.completed":
                 return None, {}
@@ -48,13 +48,13 @@ def read_usage(client, output):
             envelope = json.loads(output)
             if not isinstance(envelope, dict) or envelope.get("type") != "result":
                 return None, {}
-            if isinstance(envelope.get("result"), str):
-                verdict = envelope["result"].encode("utf-8")
             if (
                 envelope.get("subtype") != "success"
                 or envelope.get("is_error") is not False
             ):
-                return verdict, {}
+                return None, {}
+            if isinstance(envelope.get("result"), str):
+                verdict = envelope["result"].encode("utf-8")
             usage = envelope.get("usage")
             cached = "cache_read_input_tokens"
             written = "cache_creation_input_tokens"

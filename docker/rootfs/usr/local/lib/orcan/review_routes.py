@@ -820,7 +820,10 @@ def retry(server, args, author, record, path, send, save):
         save(path, record)
         kind = "delivery_confirmed" if result else "request_confirmed"
         observe(
-            record, kind, "confirmed-submitted", attempt=record.get(field + "_attempts")
+            record,
+            kind,
+            f"{field}:confirmed:{record.get(field + '_attempts')}",
+            attempt=record.get(field + "_attempts"),
         )
         return
     record[field] = "pending"

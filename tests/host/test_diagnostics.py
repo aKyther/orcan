@@ -380,6 +380,7 @@ def test_activity_counts_submissions_without_assuming_causality(tmp_path):
             attempt=2,
         )
         record("manual", 14, "delivery_confirmed", "r", attempt=1)
+        record("r:confirmed-submitted", 15, "request_submitted", "r", attempt=1)
         record("first-call", 100, "model_called", "r")
         record(
             "first-call:usage",
@@ -443,3 +444,64 @@ def test_usage_ignores_failed_or_multiple_terminal_events():
     assert review_usage.read_usage("codex", good.replace(b"10", b"true")) == (None, {})
     incomplete = b'{"type":"result","subtype":"success","is_error":false,"result":"APPROVE","usage":{"input_tokens":2,"output_tokens":1}}'
     assert review_usage.read_usage("claude", incomplete) == (b"APPROVE", {})
+
+
+def test_usage_never_uses_an_error_envelope_as_a_verdict():
+    from orcan import review_usage
+
+    error = b'{"type":"result","subtype":"error","is_error":true,"result":"APPROVE"}'
+    assert review_usage.read_usage("claude", error) == (None, {})
+
+
+def test_concurrent_usage_records_stay_bound_to_their_launch(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    root = tmp_path / "concurrent"
+    with diagnostics.connect(root) as db:
+        diagnostics.remember_run(db, diagnostics.Runtime("runtime", 1))
+    ready = Barrier(2)
+
+    def producer(name, tokens):
+        ready.wait(timeout=5)
+        with diagnostics.connect(root) as db:
+            diagnostics.remember_event(
+                db,
+                "runtime",
+                diagnostics.ReviewEvent(
+                    name,
+                    5,
+                    "model_called",
+                    name,
+                    "managed",
+                    tab_id=name,
+                    calls=1,
+                ),
+            )
+            diagnostics.remember_event(
+                db,
+                "runtime",
+                diagnostics.ReviewEvent(
+                    name + ":usage",
+                    6,
+                    "model_usage",
+                    name,
+                    "managed",
+                    tab_id=name,
+                    input_tokens=tokens,
+                    output_tokens=1,
+                ),
+            )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(producer, "a", 19)
+        second = pool.submit(producer, "b", 150)
+        first.result(timeout=5)
+        second.result(timeout=5)
+    with diagnostics.connect(root, readonly=True) as db:
+        assert diagnostics.activity_window(db, 0, 10, tab_id="a")["input_tokens"] == 19
+        assert (
+            diagnostics.activity_window(db, 0, 10, invocation="b")["input_tokens"]
+            == 150
+        )
+        assert diagnostics.activity_window(db, 0, 10)["invocations_with_usage"] == 2

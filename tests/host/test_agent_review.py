@@ -84,6 +84,7 @@ def invoke(tmp_path, checkout, executable_bin):
             "if '--output-last-message' in sys.argv:\n"
             "    Path(sys.argv[sys.argv.index('--output-last-message') + 1]).write_text(answer)\n"
             "    if '--json' in sys.argv and 'FAKE_USAGE' in os.environ:\n"
+            "        print(json.dumps({'type': []}))\n"
             "        print(json.dumps({'type':'turn.completed','usage':json.loads(os.environ['FAKE_USAGE'])}))\n"
             "    else:\n"
             "        print('Codex progress output is not the final verdict')\n"
@@ -1116,3 +1117,33 @@ def test_managed_usage_envelopes_keep_verdict_and_count_one_launch(tmp_path, inv
     assert activity["new_input_tokens"] == 35
     assert launch["payload_bytes"] == len(json.loads(models.read_text())[2].encode("utf-8"))
     assert "fictional scope" not in json.dumps(events) and "Check edge case" not in json.dumps(events)
+
+
+def test_manual_confirmation_keys_do_not_collide_across_legs(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from orcan import review_routes
+
+    events = []
+    monkeypatch.setattr(review_routes, "observe", lambda record, kind, key, **facts: events.append((kind, key, facts)))
+    options = SimpleNamespace(confirmed_unsent=False, mark_submitted=True, session=None, to=None)
+    record = {"request_delivery": "ambiguous", "request_delivery_attempts": 2}
+    save = lambda *_: None
+    review_routes.retry(None, options, True, record, tmp_path, None, save)
+    record.update(result="fixture only", result_delivery="ambiguous", result_delivery_attempts=1)
+    review_routes.retry(None, options, True, record, tmp_path, None, save)
+    assert events == [
+        ("request_confirmed", "request_delivery:confirmed:2", {"attempt": 2}),
+        ("delivery_confirmed", "result_delivery:confirmed:1", {"attempt": 1}),
+    ]
+
+
+def test_unavailable_diagnostics_does_not_change_managed_verdict(tmp_path, invoke):
+    call, models = invoke
+    result = call(
+        "start", "--base", "review-base", ORCAN_DIAGNOSTICS_ENABLED="1",
+        ORCAN_DIAGNOSTICS_STATE=str(tmp_path / "missing-parent" / "diagnostics"),
+        FAKE_VERDICT="APPROVE",
+    )
+    assert result.returncode == 0, result.stderr
+    assert "APPROVE" in result.stdout
+    assert len(models.read_text().splitlines()) == 1
