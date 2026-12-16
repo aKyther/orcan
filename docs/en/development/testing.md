@@ -101,6 +101,30 @@ docker image inspect "$ORCAN_PREVIEW_IMAGE" --format '{{.Id}}' &&
 Once the preview is running, use the same `dev-doctor`, `dev-smoke` and
 `dev-stop` commands as above.
 
+### Verify a release before rollout
+
+1. Record the Orcan and Studio revisions. Run the focused host checks and
+   the [Studio bridge procedure](https://github.com/aKyther/orcan-studio/blob/main/docs/development.md#opt-in-check-against-the-real-orcan-bridge).
+2. Run `orcan build --check-space`. Use the isolated preview above to build
+   and test a production candidate. If space only allows a retained image with
+   selected source files copied into a disposable container, record the base
+   image and the exact source revision separately. This checks those paths
+   without certifying a production image build.
+3. On the disposable instance, save an ordered layout that includes
+   `documenter-2` and Sync. Open a new session and check the tab order, then
+   launch an agent in the documenter tab. Reattach to an existing session
+   and check that its tabs retain their names and order.
+4. Check the managed handoff rule in the regenerated workspace instructions.
+   Use [exact tab delivery](../guides/settings.md#agent-review) in the
+   disposable session, and verify any custom instructions are still present.
+5. Exercise a tool mount using a synthetic file. Confirm its path and access
+   with the startup plan and in the container, then check the v1 probe reports
+   only authored metadata. A changed bind needs Sync and container recreation.
+   Use a separate profile with synthetic hosts for any GitHub auth regression.
+6. Record the actual platform and startup point. Track full/cold builds,
+   native Studio, and Windows/WSL checks separately when they cannot run.
+   Schedule any live regeneration or recreation after active work is saved.
+
 ### Diagnose build failures
 
 Run `./bin/orcan build --check-space`, `docker context show`,
