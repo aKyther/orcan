@@ -7,12 +7,15 @@ its callers rely on. Find maintained internal modules first, verify their actual
 APIs and limits, and reuse them where they fit. Follow the repository's build,
 dependency, formatting, and testing conventions.
 
-Prefer simple, explicit behavior and composition. Use clear names and focused
-functions. Keep comments short and use them for non-obvious rationale or
-constraints. Remove redundant or stale comments in changed code and keep the
-affected docs, code, and tests consistent. Keep unrelated code out of the diff.
-Preserve compatibility with callers and existing
-data. At changed boundaries, handle errors, resources, and state consistently
+Prefer simple, explicit behavior and composition. Name classes, functions, and
+variables so their purpose is clear at the point of use. Keep functions focused
+and comments brief. Use comments for non-obvious rationale or constraints, and
+remove stale or redundant comments in changed code. Document new or changed
+user-facing behavior in the relevant guide, or add a concise guide if none fits.
+Keep docs, code, and tests consistent.
+
+Keep unrelated code out of the diff. Preserve compatibility with callers and
+existing data. At changed boundaries, handle errors, resources, and state consistently
 under partial failure, retries, cancellation, and concurrency where relevant.
 Measure with representative inputs when performance matters.
 
