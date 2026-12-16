@@ -240,41 +240,94 @@ def test_file_profile_blocks_unsafe_start_before_compose(shell, tmp_path, blocke
         assert fixture.stat().st_mode & 0o777 == 0o644
 
 
-def test_host_profile_invocation_preserves_ordinary_host_environment(tmp_path, monkeypatch):
-    from ._orcan_lib_loader import load_orcan_module
-    from ._scripts_loader import load_script
+def test_host_profile_uses_selected_config_and_cleans_up_on_sigterm():
+    import os
+    import signal
+    import tempfile
+    import time
 
-    profile_module = load_orcan_module("github_profile")
-    cli = load_script("github-cli.py")
-    config = tmp_path / "orcan.config.json"
-    config.write_text(json.dumps({"plugins": {"github": {"enabled": True, "file_profile": True}}}))
-    directory = cli.prepare(tmp_path)
-    monkeypatch.setenv("GH_CONFIG_DIR", str(tmp_path / "ordinary-profile"))
-    monkeypatch.setenv("GH_TOKEN", "fixture-ambient")
-    monkeypatch.setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/fixture/ambient")
-    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "ordinary-gitconfig"))
-    monkeypatch.setattr(cli.shutil, "which", lambda _: "/fixture/gh")
-    calls = []
+    root = Path(__file__).resolve().parents[2]
+    with tempfile.TemporaryDirectory(prefix=".orcan-gh-cli-test-", dir=root) as temporary:
+        fixture = Path(temporary)
+        tools = fixture / "bin"
+        tools.mkdir()
+        gh = tools / "gh"
+        gh.write_text("""#!/usr/bin/env python3
+import json
+import os
+import sys
+import time
+from pathlib import Path
+if sys.argv[1:] == ["--version"]:
+    print("gh version 2.96.0")
+    raise SystemExit(0)
+assert "GH_TOKEN" not in os.environ
+assert os.environ["DBUS_SESSION_BUS_ADDRESS"] == "unix:path=/dev/null"
+git = Path(os.environ["GIT_CONFIG_GLOBAL"])
+git.write_text("fixture changes only")
+receipt = Path(os.environ["FIXTURE_RESULT"])
+pending = receipt.with_suffix(".tmp")
+pending.write_text(json.dumps({
+    "args": sys.argv[1:], "pid": os.getpid(),
+    "profile": os.environ["GH_CONFIG_DIR"], "git": str(git),
+}))
+pending.replace(receipt)
+if "wait" in sys.argv[1:]:
+    time.sleep(60)
+raise SystemExit(37)
+""")
+        gh.chmod(0o755)
+        homes = fixture / "config/instances"
+        for name, enabled in (("chosen", True), ("disabled", False)):
+            home = homes / name
+            home.mkdir(parents=True)
+            (home / "auth").mkdir(mode=0o700)
+            (home / "auth/github").mkdir(mode=0o700)
+            (home / "orcan.config.json").write_text(json.dumps({
+                "plugins": {"github": {"enabled": enabled, "file_profile": enabled}},
+            }))
+        receipt = fixture / "receipt.json"
+        environment = {
+            "PATH": f"{tools}:{os.environ['PATH']}", "HOME": str(fixture),
+            "ORCAN_INSTANCES_ROOT": str(homes.parent), "ORCAN_DATA": str(fixture / "data"),
+            "FIXTURE_RESULT": str(receipt), "GH_TOKEN": "fixture-ambient",
+        }
 
-    def run(args, *, env, **kwargs):
-        calls.append((args, env))
-        if args[-1] == "--version":
-            return subprocess.CompletedProcess(args, 0, "gh version 2.96.0\n")
-        git_config = Path(env["GIT_CONFIG_GLOBAL"])
-        git_config.write_text("fixture changes only")
-        return subprocess.CompletedProcess(args, 37)
+        def command(name, *args):
+            return [str(root / "bin/orcan"), "--instance", name, "gh", *args]
 
-    monkeypatch.setattr(cli.subprocess, "run", run)
-    monkeypatch.setattr(profile_module.os, "umask", lambda _: None)
-    assert cli.main([str(config), str(tmp_path), "api", "--hostname", "github.com"]) == 37
-    arguments, environment = calls[-1]
-    assert arguments == ["/fixture/gh", "api", "--hostname", "github.com"]
-    assert environment["GH_CONFIG_DIR"] == str(directory)
-    assert "GH_TOKEN" not in environment
-    assert environment["DBUS_SESSION_BUS_ADDRESS"] == "unix:path=/dev/null"
-    assert not Path(environment["GIT_CONFIG_GLOBAL"]).exists()
-    assert not (tmp_path / "ordinary-gitconfig").exists()
+        denied = subprocess.run(
+            command("disabled", "api"),
+            env=environment | {"CONFIG": str(homes / "chosen/orcan.config.json")},
+            capture_output=True, timeout=10,
+        )
+        assert denied.returncode != 0
+        assert not receipt.exists()
+        allowed = environment | {"CONFIG": str(homes / "disabled/orcan.config.json")}
+        normal = subprocess.run(command("chosen", "api", "spaced arg"), env=allowed,
+                                capture_output=True, timeout=10)
+        assert normal.returncode == 37, normal.stderr
+        result = json.loads(receipt.read_text())
+        assert result["args"] == ["api", "spaced arg"]
+        assert result["profile"] == str(homes / "chosen/auth/github")
+        assert not Path(result["git"]).exists()
+        receipt.unlink()
 
+        with subprocess.Popen(command("chosen", "wait"), env=allowed) as parent:
+            try:
+                for _ in range(100):
+                    if receipt.exists():
+                        break
+                    time.sleep(0.05)
+                result = json.loads(receipt.read_text())
+                parent.send_signal(signal.SIGTERM)
+                assert parent.wait(timeout=10) == 143
+                assert not Path(result["git"]).exists()
+                with pytest.raises(ProcessLookupError):
+                    os.kill(result["pid"], 0)
+            finally:
+                if parent.poll() is None:
+                    parent.kill()
 
 def test_configured_basic_terminal_auth_fails_before_compose_without_credential(shell, tmp_path):
     (tmp_path / "orcan.config.json").write_text(json.dumps({"plugins": {"ttyd": {"enabled": True, "authentication": "basic"}}}))

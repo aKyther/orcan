@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import stat
 import subprocess
 import sys
@@ -129,13 +130,34 @@ def launch(executable: str, arguments: list[str], path: Path) -> int:
             environment.pop(key, None)
         environment["GIT_CONFIG_NOSYSTEM"] = "1"
         environment["GIT_CONFIG_GLOBAL"] = str(Path(directory) / "config")
+        interrupted = 0
+
+        def request_stop(signum, _frame):
+            nonlocal interrupted
+            interrupted = signum
+
+        handlers = {
+            signum: signal.signal(signum, request_stop)
+            for signum in (signal.SIGTERM, signal.SIGINT)
+        }
         try:
-            result = subprocess.run(
-                [executable, *arguments], env=environment, check=False
-            )
-        except KeyboardInterrupt:
-            return 130
-        return result.returncode if result.returncode >= 0 else 128 - result.returncode
+            with subprocess.Popen([executable, *arguments], env=environment) as process:
+                while not interrupted:
+                    try:
+                        status = process.wait(timeout=0.25)
+                    except subprocess.TimeoutExpired:
+                        continue
+                    return status if status >= 0 else 128 - status
+                process.send_signal(interrupted)
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+                return 128 + interrupted
+        finally:
+            for signum, handler in handlers.items():
+                signal.signal(signum, handler)
 
 
 def overlay(home: Path, runtime: str, mounted_roots: list[str]) -> dict:

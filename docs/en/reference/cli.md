@@ -295,7 +295,8 @@ orcan --instance NAME gh api --hostname github.com /user
 ```
 
 This uses that instance's existing file profile, even while its container
-is stopped. Complete sign-in inside Orcan first. A regular host `gh` command
+is stopped. The selected instance's saved settings govern access. Complete
+sign-in inside Orcan first. A regular host `gh` command
 continues to use its usual configuration and credential backend.
 
 ### GitLab access
