@@ -105,11 +105,12 @@ Once the preview is running, use the same `dev-doctor`, `dev-smoke` and
 
 1. Record the Orcan and Studio revisions. Run the focused host checks and
    the [Studio bridge procedure](https://github.com/aKyther/orcan-studio/blob/main/docs/development.md#opt-in-check-against-the-real-orcan-bridge).
-2. Run `orcan build --check-space`. Use the isolated preview above to build
-   and test a production candidate. If space only allows a retained image with
-   selected source files copied into a disposable container, record the base
-   image and the exact source revision separately. This checks those paths
-   without certifying a production image build.
+2. Run `orcan build --check-space`. Use the isolated preview above to check
+   the source revision. To certify a production image, build and test the
+   chosen production profile and tag on a worker with sufficient capacity.
+   If your check uses a retained image with selected source files copied into
+   a disposable container, record the base image and source revision separately.
+   That evidence covers the exercised paths on the retained image.
 3. On the disposable instance, save an ordered layout that includes
    `documenter-2` and Sync. Open a new session and check the tab order, then
    launch an agent in the documenter tab. Reattach to an existing session
