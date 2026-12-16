@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Track independent reviewers for one committed revision with partial group progress.
 - Refine the documenter profile and define how it requests a project contract check from the reviewer.
 - Track same-server review requests with a saved return address and explicit result retry.
 - Let Studio plan and save host tool config mounts through an Orcan-owned settings review.

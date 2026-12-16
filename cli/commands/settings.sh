@@ -9,7 +9,7 @@ orcan_cmd_settings() {
     case "${1:-}" in
         --help|-h)
             printf 'usage: orcan settings [--cli]\n'
-            printf '       orcan settings review {start,next,answer,close,memory,message,request,reply,status,retry} --help\n'
+            printf '       orcan settings review {start,next,answer,close,memory,message,request,reply,status,retry,request-group,group-status} --help\n'
             printf '  TUI: workspaces, startup plugins, installed agent CLIs, container and tmux settings.\n'
             printf '  Review and explicitly save one orcan.config.json. No build/start happens on save.\n'
             printf '  --cli: use the sequential settings wizard instead.\n'

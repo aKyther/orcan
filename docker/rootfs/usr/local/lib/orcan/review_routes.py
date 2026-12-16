@@ -15,7 +15,7 @@ import time
 import uuid
 from pathlib import Path
 
-ACTIONS = {"request", "reply", "status", "retry"}
+ACTIONS = {"request", "reply", "status", "retry", "request-group", "group-status"}
 NONCE = "@orcan-review-server-id"
 IDENTIFIER = re.compile(r"[a-f0-9]{32}")
 PANE = re.compile(r"%[0-9]+")
@@ -33,6 +33,26 @@ def register(commands):
     request.add_argument("--to", required=True)
     request.add_argument("--session", help="Exact session name on this tmux server")
     request.add_argument("--text", required=True, help="Review scope and verification")
+    group = commands.add_parser(
+        "request-group", help="Send separately scoped tracked reviews"
+    )
+    group.add_argument("--base", required=True, help="Local Git base ref")
+    group.add_argument("--revision", default="HEAD")
+    group.add_argument(
+        "--reviewer",
+        action="append",
+        nargs=3,
+        required=True,
+        metavar=("SESSION", "WINDOW", "SCOPE"),
+    )
+    group_status = commands.add_parser(
+        "group-status", help="Show expected and returned reviews"
+    )
+    group_status.add_argument("id", nargs="?")
+    group_status.add_argument(
+        "--results", action="store_true", help="Include saved scopes and results"
+    )
+    group_status.add_argument("--author-key", help="Original requester's recovery key")
     reply = commands.add_parser(
         "reply", help="Save and deliver the result of a tracked review"
     )
@@ -291,6 +311,8 @@ def public(record, *, result=False):
 
 def destination_reserved(root, server, target):
     for path in root.glob("*.json"):
+        if not IDENTIFIER.fullmatch(path.stem):
+            continue
         try:
             candidate = json.loads(path.read_text())
         except FileNotFoundError:
@@ -316,7 +338,7 @@ def deliver(server, record, field, target, payload, path, send, save):
             return
         try:
             server.ready(target)
-        except (ValueError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        except (ValueError, OSError, subprocess.SubprocessError):
             return
         record[field] = "ambiguous"
         save(path, record)
@@ -336,6 +358,12 @@ def deliver(server, record, field, target, payload, path, send, save):
 def run(args, send, resolve_revision, git, save):
     server = Server()
     root = private_root()
+    if args.action == "request-group":
+        request_group(server, root, args, send, resolve_revision, git, save)
+        return
+    if args.action == "group-status":
+        group_status(server, root, args, save)
+        return
     if args.action == "request":
         request(server, root, args, send, resolve_revision, git, save)
         return
@@ -344,6 +372,8 @@ def run(args, send, resolve_revision, git, save):
             raise ValueError("Select a tracked request ID to read its result")
         views = []
         for path in sorted(root.glob("*.json")):
+            if not IDENTIFIER.fullmatch(path.stem):
+                continue
             try:
                 record = json.loads(path.read_text())
             except FileNotFoundError:
@@ -425,8 +455,16 @@ def request(server, root, args, send, resolve_revision, git, save):
         "request_delivery": "pending",
     }
     with lock(root / "index.lock"):
+        recover_groups(root, save)
         prune_expired(root)
-        if len(list(root.glob("*.json"))) >= LIMIT:
+        prune_groups(root)
+        if (
+            sum(
+                IDENTIFIER.fullmatch(path.stem) is not None
+                for path in root.glob("*.json")
+            )
+            >= LIMIT
+        ):
             raise ValueError(
                 "Tracked review storage is full; requests expire after seven days"
             )
@@ -436,6 +474,148 @@ def request(server, root, args, send, resolve_revision, git, save):
         if record["request_delivery"] == "pending":
             deliver_request(server, record, path, send, save)
     print(json.dumps({**public(record), "author_key": key}))
+
+
+def group_path(root, identifier):
+    return root / ("group-" + identifier + ".json")
+
+
+def recover_groups(root, save):
+    # The atomically published parent is a creation journal until every child
+    # exists. Recovery creates missing records only; it never sends a message.
+    for path in root.glob("group-*.json"):
+        group = json.loads(path.read_text())
+        if children := group.pop("initial_children", []):
+            for child in children:
+                destination = root / (child["id"] + ".json")
+                if not destination.exists():
+                    save(destination, child)
+            save(path, group)
+
+
+def prune_groups(root):
+    for path in root.glob("group-*.json"):
+        group = json.loads(path.read_text())
+        if not any((root / (child + ".json")).exists() for child in group["children"]):
+            path.unlink()
+
+
+def request_group(server, root, args, send, resolve_revision, git, save):
+    if not 2 <= len(args.reviewer) <= 8:
+        raise ValueError("Choose between two and eight explicit reviewers")
+    recipients = []
+    for session, window, scope in args.reviewer:
+        route = server.select(window, session)
+        if any(same(route, peer) for peer, _ in recipients):
+            raise ValueError("Choose a distinct pane for each reviewer")
+        recipients.append((route, text(scope)))
+    checkout = Path(git(Path.cwd(), "rev-parse", "--show-toplevel")).resolve()
+    identifier, key = uuid.uuid4().hex, uuid.uuid4().hex
+    common = {
+        "server": server.nonce,
+        "author": server.sender,
+        "base": resolve_revision(checkout, args.base),
+        "revision": resolve_revision(checkout, args.revision),
+        "created": time.time(),
+        "author_key": hashlib.sha256(key.encode()).hexdigest(),
+    }
+    children = [
+        {
+            **common,
+            "id": uuid.uuid4().hex,
+            "group_id": identifier,
+            "reviewer": route,
+            "scope": scope,
+            "request_delivery": "pending",
+            "reviewer_count": len(recipients),
+        }
+        for route, scope in recipients
+    ]
+    group = {
+        **common,
+        "id": identifier,
+        "children": [child["id"] for child in children],
+    }
+    with lock(root / "index.lock"):
+        recover_groups(root, save)
+        prune_expired(root)
+        prune_groups(root)
+        records = sum(
+            IDENTIFIER.fullmatch(path.stem) is not None for path in root.glob("*.json")
+        )
+        if records + len(children) > LIMIT:
+            raise ValueError(
+                "Tracked review storage is full; requests expire after seven days"
+            )
+        save(group_path(root, identifier), {**group, "initial_children": children})
+        recover_groups(root, save)
+    for child in group["children"]:
+        path = root / (child + ".json")
+        with lock(lock_path(root, "request", child)):
+            record = json.loads(path.read_text())
+            if record["request_delivery"] == "pending":
+                deliver_request(server, record, path, send, save)
+    print(json.dumps({**group_view(root, group), "author_key": key}))
+
+
+def group_view(root, group, *, results=False):
+    reviews = []
+    for identifier in group["children"]:
+        try:
+            child = json.loads((root / (identifier + ".json")).read_text())
+        except FileNotFoundError:
+            reviews.append({"id": identifier, "request_delivery": "expired"})
+            continue
+        view = public(child, result=results)
+        if results:
+            view["scope"] = child["scope"]
+        reviews.append(view)
+    return {
+        "id": group["id"],
+        "base": group["base"],
+        "revision": group["revision"],
+        "author": group["author"],
+        "created": group["created"],
+        "expected": len(reviews),
+        "returned": sum("returned" in child for child in reviews),
+        "submitted": sum(
+            child.get("result_delivery") == "submitted" for child in reviews
+        ),
+        "reviews": reviews,
+    }
+
+
+def group_status(server, root, args, save):
+    if args.id is None and (args.results or args.author_key):
+        raise ValueError("Select one group to show its saved scopes and results")
+    with lock(root / "index.lock"):
+        recover_groups(root, save)
+    if args.id is None:
+        groups = [json.loads(path.read_text()) for path in root.glob("group-*.json")]
+        print(
+            json.dumps(
+                [
+                    group_view(root, group)
+                    for group in groups
+                    if group["server"] == server.nonce
+                    and same(server.sender, group["author"])
+                ]
+            )
+        )
+        return
+    if not IDENTIFIER.fullmatch(args.id):
+        raise ValueError("Invalid tracked review group ID")
+    group = json.loads(group_path(root, args.id).read_text())
+    key = args.author_key
+    authorized = same(server.sender, group["author"]) or (
+        key is not None
+        and hmac.compare_digest(
+            hashlib.sha256(key.encode()).hexdigest(), group["author_key"]
+        )
+    )
+    if group["server"] != server.nonce or not authorized:
+        raise ValueError("Only the requester on this server can inspect the group")
+    print(json.dumps(group_view(root, group, results=args.results)))
 
 
 def deliver_request(server, record, path, send, save):

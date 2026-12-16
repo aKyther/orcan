@@ -241,6 +241,25 @@ Ordinary records expire after seven days and are removed when a new request
 is created. Ambiguous deliveries keep their reservation until explicitly
 resolved so another request cannot submit an earlier draft.
 
+### Track several independent reviews
+
+Start a group with one revision and a separate scope for each exact
+session and window. Each pane receives its own request and reply command.
+
+```bash
+orcan-review request-group --base origin/main --revision HEAD \
+  --reviewer workspace-b reviewer "Check settings validation" \
+  --reviewer workspace-c reviewer "Check delivery and recovery examples"
+orcan-review group-status GROUP_ID --results
+```
+
+Group status shows expected reviewers, returned results, and results
+submitted to the return pane. A slow or unavailable reviewer leaves their
+own request pending. Retry one child by its request ID. A retry leaves
+other requests alone. The author reads the individual results and decides
+how to act on them. Review rounds apply to a managed client, while group
+size counts explicitly chosen in-session reviewers.
+
 ### Start a separate managed review
 
 Open **Agent review** in `orcan settings` to choose Claude Code or Codex, set

@@ -885,3 +885,114 @@ def test_expiry_keeps_ambiguous_pane_reservations_from_other_servers(tmp_path):
     assert not second.exists()
     assert review_routes.destination_reserved(tmp_path, "first", route)
     assert not review_routes.destination_reserved(tmp_path, "second", route)
+
+
+def test_review_group_reports_partial_scoped_results_and_serializes_returns(tmp_path, invoke, executable_bin):
+    from concurrent.futures import ThreadPoolExecutor
+
+    call, models = invoke
+    socket = tmp_path / "group.sock"
+    endpoint = [shutil.which("tmux"), "-S", str(socket)]
+    receiver, script = fake_review_receiver(tmp_path, executable_bin)
+    script.write_text(
+        script.read_text().replace(
+            "while not data.endswith(b'\\x1b[201~\\r'):\n    data.extend(os.read(0, 4096))\n"
+            "Path(sys.argv[2]).write_bytes(data)",
+            "while True:\n"
+            "    data.extend(os.read(0, 4096))\n"
+            "    if data.endswith(b'\\x1b[201~\\r'):\n"
+            "        with Path(sys.argv[2]).open('ab') as out: out.write(data)\n"
+            "        data.clear()",
+        )
+    )
+
+    def tmux(*args):
+        return subprocess.check_output([*endpoint, *args], text=True, timeout=5).strip()
+
+    def wait_for(path, needle=b""):
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            if path.exists() and needle in path.read_bytes():
+                return path.read_bytes()
+            time.sleep(0.02)
+        pytest.fail(f"Fixture did not receive expected input at {path.name}")
+
+    def agent(session, name):
+        ready, output = tmp_path / f"{session}.ready", tmp_path / f"{session}.input"
+        pane = tmux("-f", "/dev/null", "new-session", "-dP", "-F", "#{pane_id}", "-s", session,
+                    "-n", name, str(receiver), str(script), str(ready), str(output))
+        wait_for(ready)
+        return pane, output
+
+    home = tmp_path / "home"
+    home.mkdir()
+    author, inbox = agent("source", "coder")
+    try:
+        first, first_inbox = agent("one", "reviewer")
+        second, second_inbox = agent("two", "reviewer")
+        offline, offline_inbox = agent("offline", "reviewer")
+        server_pid = tmux("display-message", "-p", "#{pid}")
+
+        def command(pane, *args):
+            result = call(*args, HOME=str(home), ORCAN_DATA=str(home / "data"),
+                          TMUX=f"{socket},{server_pid},0", TMUX_PANE=pane)
+            assert result.returncode == 0, result.stderr
+            return json.loads(result.stdout)
+
+        def group():
+            return command(
+                author, "request-group", "--base", "review-base",
+                "--reviewer", "one", "reviewer", "Check parsing",
+                "--reviewer", "two", "reviewer", "Check public help",
+                "--reviewer", "offline", "reviewer", "Check release notes",
+            )
+
+        tmux("copy-mode", "-t", offline)
+        requested = group()
+        one, two, blocked = [row["id"] for row in requested["reviews"]]
+        group_id = requested["id"]
+        assert requested["expected"] == 3 and requested["returned"] == 0
+        assert requested["reviews"][2]["request_delivery"] == "pending"
+        wait_for(first_inbox, b"Check parsing")
+        wait_for(second_inbox, b"Check public help")
+        assert not offline_inbox.exists()
+
+        tmux("rename-window", "-t", "source:coder", "return")
+        assert command(second, "reply", two, "--text", "Second result")["result_delivery"] == "submitted"
+        partial = command(author, "group-status", group_id, "--results")
+        assert partial["returned"] == partial["submitted"] == 1
+        assert partial["reviews"][1]["result"] == "Second result"
+        assert partial["reviews"][1]["scope"] == "Check public help"
+        assert partial["reviews"][1]["reviewer"]["pane"] == second
+        assert command(first, "reply", one, "--text", "First result")["result_delivery"] == "submitted"
+        progress = command(author, "group-status", group_id, "--results")
+        assert progress["returned"] == 2 and progress["expected"] == 3
+        assert all(child["revision"] == progress["revision"] for child in progress["reviews"])
+        assert [child["group_id"] for child in progress["reviews"]] == [group_id] * 3
+
+        tmux("send-keys", "-t", offline, "-X", "cancel")
+        assert command(author, "retry", blocked)["request_delivery"] == "submitted"
+        wait_for(offline_inbox, b"Check release notes")
+        assert first_inbox.read_bytes().count(b"Check parsing") == 1
+        assert second_inbox.read_bytes().count(b"Check public help") == 1
+
+        next_group = group()
+        with ThreadPoolExecutor(max_workers=2) as workers:
+            results = list(workers.map(
+                lambda peer: command(peer[0], "reply", peer[1], "--text", peer[2]),
+                [(first, next_group["reviews"][0]["id"], "Concurrent one"),
+                 (second, next_group["reviews"][1]["id"], "Concurrent two")],
+            ))
+        assert [row["result_delivery"] for row in results] == ["submitted", "submitted"]
+        for message in (b"Concurrent one", b"Concurrent two"):
+            wait_for(inbox, message + b"\x1b[201~\r")
+        frames = inbox.read_bytes().split(b"\x1b[201~\r")
+        assert len(frames) == 5
+        assert each_complete(frames[:-1])
+        assert not models.exists()
+    finally:
+        tmux("kill-server")
+
+
+def each_complete(frames):
+    return all(frame.count(b"\x1b[200~") == 1 and frame.count(b"Review ") == 1 for frame in frames)
