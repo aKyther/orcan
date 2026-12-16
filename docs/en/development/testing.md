@@ -126,6 +126,57 @@ Once the preview is running, use the same `dev-doctor`, `dev-smoke` and
    native Studio, and Windows/WSL checks separately when they cannot run.
    Schedule any live regeneration or recreation after active work is saved.
 
+### Roll out diagnostics and establish a pair baseline
+
+Use this checklist on the Orcan host after approving the selected build and
+scheduling time to recreate the instance.
+
+1. Record the source revision, image tag and ID, platform, installed client
+   versions, and tool profile. Keep the current image under a dedicated
+   rollback tag before changing the configured image. Verify that both tags
+   resolve to the recorded IDs. Keep evidence for cached, cold, and reduced
+   builds with the profiles they actually exercised.
+2. Save work and finish active jobs. Back up the authored configuration and
+   the instance's private diagnostics state. Stop the selected instance
+   before copying the whole diagnostics state directory so the snapshot
+   includes any SQLite sidecars. Keep the backup private. An older image
+   may reject a newer diagnostics schema. Restore the matching state
+   snapshot or give the rollback image a separate state directory.
+3. In `orcan settings` for the selected instance, choose the verified image
+   and enable **Diagnostics dashboard**. Enable **Collect local interactive
+   agent usage** separately if needed. Save, run `orcan sync`, and inspect
+   `orcan up --plan` for the image, instance and loopback port. Recreate
+   with the selected settings. Use plain `orcan up` after stopping if the
+   prior launch options differ from the new selections.
+4. Check `orcan plugins doctor --plugin diagnostics` inside the instance.
+   Verify the dashboard opens on its recorded loopback URL and shows a
+   fresh sample and runtime marker. With interactive collection enabled,
+   open **Messages and measured input** and check its interactive readiness.
+   After an authorized user signs in with their own account, have them start
+   one fresh or resumed terminal client for each enabled provider and run
+   one small interaction. Check for an observed client, pane and conversation.
+   Keep the isolated synthetic test results separate from these real-account
+   observations.
+
+Start the first baseline at the recorded deployment marker after the
+readiness check. Use a seven-day UTC window for one configured workspace,
+one coder and one reviewer. Keep the request mode and reviewer count fixed.
+Record the start and end, runtime version and image, reviewed revisions,
+result count, comparable time to first result, known time to delivery,
+failed or pending attempts, and explicit retries. A manually confirmed
+submission has unknown delivery time. Use the same filters and window
+length for a later version, and retain sample counts so low-volume weeks
+are visible.
+
+Record which managed invocations reported usage and which interactive
+launches produced measurements. Inspect interactive observations by
+conversation or pane and treat each grouping as a view of the same data.
+Keep cache reads and new input separate, keep missing counts and timings
+unknown, and record any collection outage. A retry of a saved result is
+a delivery attempt. Message bytes and interactive token observations
+measure separate activity. A release fixture with synthetic usage does
+not establish a real-use baseline.
+
 ### Diagnose build failures
 
 Run `./bin/orcan build --check-space`, `docker context show`,

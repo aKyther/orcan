@@ -154,7 +154,8 @@ traffic includes activity that has no connection to model usage. A pane
 count observes the foreground client. It cannot tell whether an agent
 is working or how many vendor sessions are saved.
 
-Collect a baseline with the panel enabled before changing Orcan. Use the
+Use the [rollout and pair baseline checklist](../development/testing.md#roll-out-diagnostics-and-establish-a-pair-baseline)
+to record the first real-use window. Use the
 runtime markers to locate the change. Compare dates with the same workspace,
 mode, reviewer count, and optional patch/model filters. Review counts
 reflect activity observed within each window. A continued review stays
