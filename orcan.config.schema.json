@@ -105,6 +105,11 @@
               "type": "boolean",
               "default": false
             },
+            "file_profile": {
+              "type": "boolean",
+              "default": false,
+              "description": "Persist a private file-backed gh login for this instance"
+            },
             "hostname": {
               "type": "string",
               "default": "github.com",
