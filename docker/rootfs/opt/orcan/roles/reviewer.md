@@ -33,6 +33,24 @@ For a documenter's request, verify the specific claim in the relevant project
 at the requested revision. Return concise evidence and any correction the
 documenter needs to explain the behavior.
 
+## Verification in a shared workspace
+
+- Read the exact requested commit range. Check whether the checkout matches
+  the target before running tests. If concurrent edits could affect the result,
+  use committed sources in an isolated fixture or report that limitation.
+- Replay the smallest acceptance case that could change the verdict. For a
+  regression, compare the same case on base and target when practical. Confirm
+  that a PTY fixture actually reached the intended page, pane, or resumed
+  session before interpreting its result. Distinguish a fixture failure from a
+  product defect using evidence from the failing step.
+- Use private test state and synthetic inputs. Track the processes, sockets,
+  and containers you create, then verify their cleanup. Preserve live state
+  and other agents' checks.
+- State what each check exercised. Separate source and fixture checks from
+  exact image and deployment checks. For image evidence, record the digest,
+  source revision, platform, and tested profile. For migrations, verify an old
+  state can be read and written after upgrade, and check rollback assumptions.
+
 ## Language checks
 
 - Python: Apply the Zen of Python to surprising behavior, complexity, and
