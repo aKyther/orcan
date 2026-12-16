@@ -341,3 +341,32 @@ def test_diagnostics_default_plan_and_explicit_overlap_refusal():
         }}, [])
     with pytest.raises(ValueError, match="must be one of"):
         planner.plan({"plugins": {"diagnostics": {"enabled": True, "bind": "0.0.0.0"}}}, [])
+
+
+@pytest.mark.integration
+def test_diagnostics_default_and_named_namespaces_are_distinct(tmp_path):
+    root = Path(__file__).resolve().parents[2]
+    hook = root / "plugins/diagnostics/runtime.sh"
+    names = []
+    for selected in ("", "default", "example"):
+        result = subprocess.run(
+            ["bash", "-c", '''
+                source "$1"
+                docker() { echo 1; }
+                orcan_host_python() { printf '%s\n' "$2"; }
+                orcan_plugin_diagnostics_prepare
+                printf '%s\n' "$ORCAN_DIAGNOSTICS_NAMESPACE"
+            ''', "fixture", str(hook)],
+            env=os.environ | {
+                "ORCAN_NAMED_INSTANCE": selected,
+                "ORCAN_DATA": str(tmp_path),
+                "ORCAN_ROOT": str(root),
+            },
+            check=True, capture_output=True, text=True,
+        )
+        names.append(result.stdout.splitlines())
+    assert names == [
+        [str(tmp_path / "diagnostics/unnamed"), "unnamed"],
+        [str(tmp_path / "diagnostics/named/default"), "named-default"],
+        [str(tmp_path / "diagnostics/named/example"), "named-example"],
+    ]

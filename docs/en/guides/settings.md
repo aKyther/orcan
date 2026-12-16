@@ -140,7 +140,8 @@ Use `orcan plugins doctor --plugin diagnostics` for readiness and
 `orcan plugins diagnostics` for the same read-only JSON snapshot as the panel.
 For a remote host, use an explicit local SSH port forward to its loopback
 endpoint. Use a user-controlled local machine because the dashboard
-does not require authentication.
+does not require authentication. The HTTP listener is reachable to peers
+on the container network.
 
 Orcan samples about once per minute even when the panel is closed. CPU is
 measured in cores, memory in bytes (shown as MiB), and network traffic in
@@ -153,7 +154,10 @@ is working or how many vendor sessions are saved.
 Collect a baseline with the panel enabled before changing Orcan. Use the
 runtime markers to locate the change. Compare dates with the same workspace,
 mode, reviewer count, and optional patch/model filters. Review counts
-reflect activity observed within each window. Check coverage before
+reflect activity observed within each window. A continued review stays
+in the cohort of its starting runtime, with its later runtimes listed
+on the review row. Duration needs a comparable clock in one runtime.
+An operator-confirmed submission has no observed delivery timestamp. Check coverage before
 interpreting the median or slow cases. Open the review rows to see the
 revision and runtime run behind each observation.
 
@@ -164,8 +168,9 @@ and displays usage only when real measurements are available. Tracked
 terminal delivery does not measure hosted model usage. Orcan does not
 estimate token counts, costs, or charges from network traffic.
 
-History uses a private, per-instance SQLite database under
-`ORCAN_DATA/instances/<instance>/diagnostics`. It survives recreation.
+History uses a private SQLite database under `ORCAN_DATA/diagnostics`.
+The unnamed instance and named instances use separate paths. History
+survives recreation.
 Records are kept for up to 14 days while the sampler runs, subject to row
 limits. The dashboard stores review metadata and timestamps. Review text,
 patches, tokens used for authentication, and provider output stay outside

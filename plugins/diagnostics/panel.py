@@ -112,23 +112,33 @@ def collect(stop, health):
     before = previous = None
     while not stop.is_set():
         started = time.monotonic()
-        current = read_instance_counters()
-        observed = time.time()
-        sample = diagnostics.resource_sample(
-            observed, None if previous is None else started - previous, before, current
-        )
         try:
+            current = read_instance_counters()
+            observed = time.time()
+            sample = diagnostics.resource_sample(
+                observed,
+                None if previous is None else started - previous,
+                before,
+                current,
+            )
             runtime = diagnostics.current_runtime()
+            observation = replace(sample, **inventory())
             with diagnostics.connect(STATE) as db:
                 diagnostics.remember_run(db, runtime)
-                diagnostics.remember_sample(
-                    db, runtime.id, replace(sample, **inventory())
-                )
+                diagnostics.remember_sample(db, runtime.id, observation)
                 diagnostics.retain(db, observed)
             health["ready"] = True
             health["sample_at"] = observed
+            health["last_success"] = time.monotonic()
             previous, before = started, current
-        except (OSError, sqlite3.Error, ValueError, StopIteration):
+        except (
+            OSError,
+            sqlite3.Error,
+            ValueError,
+            StopIteration,
+            IndexError,
+            RuntimeError,
+        ):
             health["ready"] = False
             previous = before = None
         stop.wait(max(0, INTERVAL - (time.monotonic() - started)))
@@ -143,10 +153,11 @@ async def lifespan(app):
     )
     with os.fdopen(lease, "r+") as handle:
         fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        health = {"ready": False, "sample_at": None}
+        health = {"ready": False, "sample_at": None, "last_success": None}
         app.state.health = health
         finished = threading.Event()
         sampler = threading.Thread(target=collect, args=(finished, health), daemon=True)
+        app.state.sampler = sampler
         sampler.start()
         try:
             yield
@@ -174,9 +185,21 @@ def index():
     )
 
 
+def sampler_status():
+    state = app.state.health.copy()
+    last_success = state.pop("last_success")
+    state["ready"] = bool(
+        state["ready"]
+        and app.state.sampler.is_alive()
+        and last_success is not None
+        and time.monotonic() - last_success <= 3 * INTERVAL
+    )
+    return state
+
+
 @app.get("/health")
 def health():
-    status = app.state.health.copy()
+    status = sampler_status()
     if not status["ready"]:
         raise HTTPException(503, "Sampler unavailable")
     return status
@@ -189,7 +212,7 @@ def snapshot():
             report = diagnostics.recent(db)
     except (OSError, sqlite3.Error, ValueError):
         raise HTTPException(503, "Diagnostics history unavailable") from None
-    return report | {"sampler": app.state.health.copy()}
+    return report | {"sampler": sampler_status()}
 
 
 @app.get("/v1/compare")

@@ -8,7 +8,13 @@ orcan_plugin_diagnostics_prepare() {
         orcan_warn 'Diagnostics require an image built with dashboard support.'
         return 1
     fi
-    export ORCAN_DIAGNOSTICS_HOST_STATE="${ORCAN_DATA}/instances/${ORCAN_NAMED_INSTANCE:-default}/diagnostics"
+    if [[ -n "${ORCAN_NAMED_INSTANCE:-}" ]]; then
+        export ORCAN_DIAGNOSTICS_NAMESPACE="named-${ORCAN_NAMED_INSTANCE}"
+        export ORCAN_DIAGNOSTICS_HOST_STATE="${ORCAN_DATA}/diagnostics/named/${ORCAN_NAMED_INSTANCE}"
+    else
+        export ORCAN_DIAGNOSTICS_NAMESPACE="unnamed"
+        export ORCAN_DIAGNOSTICS_HOST_STATE="${ORCAN_DATA}/diagnostics/unnamed"
+    fi
     orcan_host_python "${ORCAN_ROOT}/plugins/diagnostics/prepare.py" "${ORCAN_DIAGNOSTICS_HOST_STATE}"
 }
 
