@@ -84,21 +84,27 @@ def discover_config(root: Path) -> Path | None:
     return None
 
 
+def snapshot_config(path: Path, revision: bytes) -> ConfigSnapshot:
+    try:
+        data = json.loads(revision)
+    except (UnicodeError, json.JSONDecodeError) as exc:
+        raise ValueError(f"invalid JSON in {path}: {exc}") from exc
+    if data is None:
+        data = {}
+    if not isinstance(data, dict):
+        raise ValueError(f"config root must be an object: {path}")
+    return ConfigSnapshot(data, path, revision)
+
+
 def load_config(path: Path) -> dict[str, Any]:
     if path.suffix.lower() in {".yaml", ".yml"}:
         die(f"YAML config is not supported ({path.name}). Use {JSON_NAME}.")
     if not is_json_path(path):
         die(f"unsupported config extension (use .json): {path}")
     try:
-        revision = path.read_bytes()
-        data = json.loads(revision)
-    except json.JSONDecodeError as exc:
-        die(f"invalid JSON in {path}: {exc}")
-    if data is None:
-        data = {}
-    if not isinstance(data, dict):
-        die(f"config root must be an object: {path}")
-    return ConfigSnapshot(data, path, revision)
+        return snapshot_config(path, path.read_bytes())
+    except ValueError as exc:
+        die(str(exc))
 
 
 def load_config_or_create(path: Path) -> dict[str, Any]:

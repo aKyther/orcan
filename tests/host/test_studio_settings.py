@@ -187,6 +187,10 @@ def test_terminal_layout_review_rejects_stale_and_preserves_fallback(tmp_path):
     wrong = arguments(snapshot(), {"mode": "named", "names": ["other"]})
     assert not run_settings(home, "terminal-layout-apply", *wrong, *approve)["ok"]
 
+    config.write_text("{")
+    assert run_settings(home, "terminal-layout-apply", *args, *approve)["code"] == "conflict"
+    assert config.read_text() == "{"
+
     config.write_text(json.dumps(initial | {"_comment": "Intervening CLI edit"}))
     assert run_settings(home, "terminal-layout-apply", *args, *approve)["code"] == "conflict"
     assert json.loads(config.read_text())["tmux"] == initial["tmux"]
@@ -203,3 +207,15 @@ def test_terminal_layout_review_rejects_stale_and_preserves_fallback(tmp_path):
     assert run_settings(home, "terminal-layout-apply", *args, "--review", plan["review"], "--yes")["ok"]
     assert json.loads(config.read_text()) == initial | {"_comment": "Intervening CLI edit"}
     assert not (home / "mounts/runtime-config.json").exists()
+
+
+@pytest.mark.parametrize("old_layout", [None, []])
+def test_legacy_terminal_defaults_are_reported_without_write_capability(tmp_path, old_layout):
+    from ._scripts_loader import load_script
+
+    config = tmp_path / "orcan.config.json"
+    config.write_text(json.dumps({"tmux": old_layout}))
+    probe = load_script("studio-probe.py")
+    report = probe.context_snapshot(config, tmp_path, tmp_path / "index.json")["configuration"]
+    assert report["terminal_layout"]["initial_window_names"] == ["tab-1"]
+    assert "terminal_layout_editor" not in report

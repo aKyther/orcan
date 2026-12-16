@@ -298,10 +298,9 @@ def context_snapshot(
             "revision": hashlib.sha256(raw).hexdigest()
             if config_path.is_file()
             else None,
-            **({
-                "terminal_layout": terminal_layout,
-                "terminal_layout_editor": {"revision": layout_revision(config_path, source_bytes)},
-            } if terminal_layout is not None else {}),
+            **({"terminal_layout": terminal_layout} if terminal_layout is not None else {}),
+            **({"terminal_layout_editor": {"revision": layout_revision(config_path, source_bytes)}}
+               if terminal_layout is not None and isinstance(config.get("tmux", {}), dict) else {}),
         },
         "paths": {
             "workspace_metadata_root": str(workspace_index.parent),

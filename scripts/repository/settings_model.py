@@ -6,7 +6,7 @@ import copy
 import io
 from pathlib import Path
 
-from config_io import dump_config, load_config
+from config_io import ConfigSnapshot, dump_config, load_config
 from defaults import PROCESS_DEFAULTS, RESOURCE_DEFAULTS, TMUX_DEFAULTS
 from host_config import HOST_PATH_FIELDS, host_environment, host_paths
 from orcan.image_profile import (
@@ -42,10 +42,11 @@ def validate_host(data, home):
 
 
 class SettingsModel:
-    def __init__(self, path: Path, *, home: Path | None = None):
+    def __init__(self, path: Path, *, home: Path | None = None, snapshot: ConfigSnapshot | None = None):
         self.path = path.resolve()
         self.home = home if home is not None else self.path.parent
-        snapshot = load_config(self.path)
+        if snapshot is None:
+            snapshot = load_config(self.path)
         self.revision = snapshot.revision
         self.original = copy.deepcopy(dict(snapshot))
         self.data = copy.deepcopy(self.original)

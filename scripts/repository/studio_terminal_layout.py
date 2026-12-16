@@ -1,4 +1,5 @@
 """Orcan-owned view and guarded write contract for initial terminal layout."""
+
 from __future__ import annotations
 
 import argparse
@@ -6,13 +7,21 @@ import hashlib
 import json
 from pathlib import Path
 
-from config_io import ConfigConflictError
+from config_io import ConfigConflictError, snapshot_config
 from settings_model import SettingsModel
-from orcan.tmux_layout import NAMES_FIELD, ROLE_PRESET, resolve, validate_names, window_names
+from orcan.tmux_layout import (
+    NAMES_FIELD,
+    ROLE_PRESET,
+    resolve,
+    validate_names,
+    window_names,
+)
 
 
 def revision(path: Path, source: bytes) -> str:
-    return hashlib.sha256(path.resolve().as_posix().encode() + b"\0" + source).hexdigest()
+    return hashlib.sha256(
+        path.resolve().as_posix().encode() + b"\0" + source
+    ).hexdigest()
 
 
 def describe(config: dict) -> dict:
@@ -25,24 +34,43 @@ def describe(config: dict) -> dict:
 
 
 def plan_or_apply(args: argparse.Namespace) -> dict:
-    model = SettingsModel(args.config, home=args.home)
-    current = revision(model.path, model.revision)
+    path = args.config.resolve()
+    source = path.read_bytes()
+    current = revision(path, source)
     if current != args.revision:
-        raise ConfigConflictError("Configuration changed. Refresh and review your draft again.")
+        raise ConfigConflictError(
+            "Configuration changed. Refresh and review your draft again."
+        )
+    snapshot = snapshot_config(path, source)
+    if not isinstance(snapshot.get("tmux", {}), dict):
+        raise ValueError("This terminal configuration needs repair in Orcan Settings")
+    model = SettingsModel(path, home=args.home, snapshot=snapshot)
     draft = json.loads(args.layout_json)
     if draft == {"mode": "count"}:
         names = None
     elif draft == {"mode": "preset"}:
         names = list(ROLE_PRESET)
-    elif isinstance(draft, dict) and draft.keys() == {"mode", "names"} and draft["mode"] == "named":
+    elif (
+        isinstance(draft, dict)
+        and draft.keys() == {"mode", "names"}
+        and draft["mode"] == "named"
+    ):
         names = validate_names(draft["names"])
     else:
-        raise ValueError("Choose count and prefix, the preset, or an ordered list of names")
+        raise ValueError(
+            "Choose count and prefix, the preset, or an ordered list of names"
+        )
     model.set_tmux(NAMES_FIELD, names)
     model.validate()
-    normalized = json.dumps(draft, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    normalized = json.dumps(
+        draft, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    )
     review = hashlib.sha256(f"{current}\0{normalized}".encode()).hexdigest()
-    result = {"layout": describe(model.data), "actions": model.next_actions(), "review": review}
+    result = {
+        "layout": describe(model.data),
+        "actions": model.next_actions(),
+        "review": review,
+    }
     if args.mode == "terminal-layout-apply":
         if not args.yes or args.review != review:
             raise ValueError("Saving requires explicit approval of the current review")
@@ -54,7 +82,9 @@ def plan_or_apply(args: argparse.Namespace) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("terminal-layout-plan", "terminal-layout-apply"))
+    parser.add_argument(
+        "mode", choices=("terminal-layout-plan", "terminal-layout-apply")
+    )
     parser.add_argument("--home", required=True, type=Path)
     parser.add_argument("--config", required=True, type=Path)
     parser.add_argument("--revision", required=True)
