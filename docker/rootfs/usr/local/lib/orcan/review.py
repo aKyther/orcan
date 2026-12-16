@@ -14,6 +14,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 import uuid
 from pathlib import Path
 
@@ -119,7 +120,7 @@ def review_prompt(state, head, notes, patch, question_limit):
     ).encode() + patch
 
 
-def run_client(state, prompt, executable, *, lock_fd=None):
+def run_client(state, prompt, executable, *, lock_fd=None, on_launch=None):
     with tempfile.TemporaryDirectory(prefix="orcan-review-") as directory, tempfile.TemporaryFile() as diagnostics:
         final_message = Path(directory) / "verdict.txt"
         if state["client"] == "claude":
@@ -142,6 +143,8 @@ def run_client(state, prompt, executable, *, lock_fd=None):
             command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=diagnostics,
             cwd=directory, start_new_session=True, pass_fds=(lock_fd,) if lock_fd is not None else (),
         ) as process:
+            if on_launch is not None:
+                on_launch()
             try:
                 output, _ = process.communicate(prompt, timeout=TIMEOUT_SECONDS)
             except (subprocess.TimeoutExpired, KeyboardInterrupt):
@@ -331,8 +334,33 @@ def run_round(args, settings, root, path, lock_fd):
         raise ValueError(f"{state['client']} is unavailable on PATH")
 
     state["claude_budget_usd"] = min(state["claude_budget_usd"], settings["claude_budget_usd"])
+    diagnostics = None
+    if os.environ.get("ORCAN_DIAGNOSTICS_ENABLED") == "1":
+        from orcan.diagnostics import ID, ReviewEvent, emit_review_event
+
+        if not continuing_question or not state.get("diagnostics_id"):
+            state["diagnostics_id"] = uuid.uuid4().hex
+            state["diagnostics_started"] = time.time()
+            state["diagnostics_patch_bytes"] = len(patch)
+        review_id = state["diagnostics_id"]
+        workspace = os.environ.get("ORCAN_WORKSPACE_NAME", "")
+        call_id = uuid.uuid4().hex
+
+        def diagnostics(kind, key, *, calls=None, captured=None):
+            model = state["model"]
+            emit_review_event(ReviewEvent(
+                event_id=f"{review_id}:{key}", captured=time.time() if captured is None else captured,
+                kind=kind, request_id=review_id, mode="managed",
+                workspace=workspace if ID.fullmatch(workspace) else None,
+                reviewer_count=1, base_sha=base, revision=head,
+                patch_bytes=state["diagnostics_patch_bytes"],
+                model=model if ID.fullmatch(model) else None, calls=calls,
+            ))
+
     state["status"] = "running"
     save_state(path, state)
+    if diagnostics:
+        diagnostics("review_started", "start", captured=state["diagnostics_started"])
     summary = f"Review {state['round']}/{limit} · {state['client']} · {state['model']} · {head[:12]}"
     if question_limit:
         summary += f" · question replies {state['questions_used']}/{question_limit}"
@@ -341,6 +369,7 @@ def run_round(args, settings, root, path, lock_fd):
         answer = run_client(
             state, review_prompt(state, head, notes, patch, question_limit), executable,
             lock_fd=lock_fd,
+            on_launch=(lambda: diagnostics("model_called", call_id, calls=1)) if diagnostics else None,
         )
         answer, trailer = review_memory.split_trailer(answer)
         verdict, _, details = answer.partition("\n")
@@ -354,6 +383,8 @@ def run_round(args, settings, root, path, lock_fd):
     except BaseException:
         state["status"] = "failed"
         save_state(path, state)
+        if diagnostics:
+            diagnostics("review_failed", f"failed:{call_id}")
         raise
     if verdict == "QUESTION":
         state.update(status="awaiting_answer", pending_head=head, pending_notes=notes, pending_question=details)
@@ -378,6 +409,8 @@ def run_round(args, settings, root, path, lock_fd):
     for key in ("pending_head", "pending_notes", "exchanges"):
         state.pop(key, None)
     save_state(path, state)
+    if diagnostics:
+        diagnostics("result_saved", "result")
     print(answer, flush=True)
     if state["status"] == "exhausted":
         print("Review round limit reached", flush=True)
@@ -386,7 +419,16 @@ def run_round(args, settings, root, path, lock_fd):
         print(hint, flush=True)
         answer += "\n" + hint
     if pane:
-        send_text(args.reply_to, pane, f"{summary} · {state['status']}\n{answer}")
+        if diagnostics:
+            diagnostics("delivery_attempted", "attempt")
+        try:
+            send_text(args.reply_to, pane, f"{summary} · {state['status']}\n{answer}")
+        except (ValueError, OSError, subprocess.SubprocessError):
+            if diagnostics:
+                diagnostics("delivery_ambiguous", "unconfirmed")
+            raise
+        if diagnostics:
+            diagnostics("delivery_submitted", "submitted")
 
 
 def resolve_revision(root, revision):

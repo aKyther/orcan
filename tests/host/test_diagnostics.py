@@ -3,8 +3,7 @@
 import sqlite3
 
 import pytest
-
-from orcan import diagnostics as diagnostics
+from orcan import diagnostics
 
 
 def test_private_storage_reopen_retention_and_unknown_usage(tmp_path):
@@ -81,9 +80,8 @@ def test_refuses_linked_state_and_arbitrary_event_content(tmp_path):
     state.mkdir(mode=0o700)
     alias = tmp_path / "alias"
     alias.symlink_to(state)
-    with pytest.raises(ValueError, match="private"):
-        with diagnostics.connect(alias):
-            pytest.fail("A symlinked state directory was accepted")
+    with pytest.raises(ValueError, match="private"), diagnostics.connect(alias):
+        pytest.fail("A symlinked state directory was accepted")
 
     with diagnostics.connect(state) as db:
         diagnostics.remember_run(db, diagnostics.Runtime("run", 60))
@@ -138,6 +136,72 @@ def test_rejects_hardlinked_database_across_instances(tmp_path):
     alias.mkdir(mode=0o700)
     (alias / "observations.sqlite").hardlink_to(original / "observations.sqlite")
     for readonly in (True, False):
-        with pytest.raises(ValueError, match="private"):
-            with diagnostics.connect(alias, readonly=readonly):
-                pytest.fail("A hardlinked database was accepted")
+        with (
+            pytest.raises(ValueError, match="private"),
+            diagnostics.connect(alias, readonly=readonly),
+        ):
+            pytest.fail("A hardlinked database was accepted")
+
+
+def test_compare_applies_identical_filters_and_preserves_sparse_coverage(tmp_path):
+    with diagnostics.connect(tmp_path / "instance") as db:
+        diagnostics.remember_run(db, diagnostics.Runtime("before", 1, "5.0.127"))
+        diagnostics.remember_run(db, diagnostics.Runtime("after", 100, "5.0.128"))
+        for run, when, tool, latency, fails in (
+            ("before", 10, "tracked", 4, True),
+            ("after", 110, "tracked", 2, False),
+            ("after", 120, "tracked", 9, True),
+            ("after", 130, "managed", 1, False),
+        ):
+            identifier = f"request:{when}"
+
+            def note(key, at, run=run, identifier=identifier, tool=tool, **data):
+                diagnostics.remember_event(
+                    db,
+                    run,
+                    diagnostics.ReviewEvent(
+                        f"{identifier}:{key}:{at}",
+                        at,
+                        key,
+                        identifier,
+                        tool,
+                        workspace="fixture",
+                        reviewer_count=1,
+                        **data,
+                    ),
+                )
+
+            note("review_started", when)
+            note("result_saved", when + latency)
+            note("delivery_attempted", when + latency + 1)
+            if fails:
+                note("delivery_pending", when + latency + 1)
+                note("delivery_attempted", when + latency + 2)
+            else:
+                note("delivery_submitted", when + latency + 1)
+            if tool == "managed":
+                note("model_called", when, calls=1, input_tokens=8, output_tokens=2)
+
+        before = diagnostics.compare_window(
+            db, 0, 100, workspace="fixture", mode="tracked"
+        )
+        after = diagnostics.compare_window(
+            db, 100, 200, workspace="fixture", mode="tracked"
+        )
+        assert before["median_first_result_seconds"] == 4
+        assert before["median_delivery_seconds"] is None
+        assert before["delivery_attempts"] == 2 and before["delivery_failures"] == 1
+        assert after["sample_count"] == 2
+        assert after["median_first_result_seconds"] == 5.5
+        assert after["slowest_first_result_seconds"] == 9
+        assert after["median_delivery_seconds"] == 3 and after["delivery_samples"] == 1
+        assert after["observed_calls"] is None and after["calls_with_tokens"] == 0
+        assert (
+            diagnostics.compare_window(db, 100, 200, mode="managed")[
+                "calls_with_tokens"
+            ]
+            == 1
+        )
+        assert (
+            diagnostics.compare_window(db, 100, 200, min_patch=1)["sample_count"] == 0
+        )

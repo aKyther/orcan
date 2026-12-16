@@ -336,14 +336,45 @@ def destination_reserved(root, server, target):
     return False
 
 
+def observe(record, kind, event_key, captured=None):
+    if os.environ.get("ORCAN_DIAGNOSTICS_ENABLED") != "1":
+        return
+    from orcan.diagnostics import ID, ReviewEvent, emit_review_event
+
+    name = record["author"]["session_name"]
+    emit_review_event(
+        ReviewEvent(
+            event_id=f"{record['id']}:{event_key}",
+            captured=time.time() if captured is None else captured,
+            kind=kind,
+            request_id=record["id"],
+            group_id=record.get("group_id"),
+            workspace=name if ID.fullmatch(name) else None,
+            mode="tracked",
+            reviewer_count=record.get("reviewer_count", 1),
+            base_sha=record["base"],
+            revision=record["revision"],
+        )
+    )
+
+
 def deliver(server, record, field, target, payload, path, send, save):
     guard = lock_path(path.parent, "pane", server.nonce + target["pane"])
     with lock(guard):
+        result = field == "result_delivery"
+        prefix = "delivery" if result else "request"
+        count = field + "_attempts"
+        number = record.get(count, 0) + 1
+        record[count] = number
+        save(path, record)
+        observe(record, prefix + "_attempted", f"{prefix}:attempt:{number}")
         if destination_reserved(path.parent, server.nonce, target):
+            observe(record, prefix + "_pending", f"{prefix}:pending:{number}")
             return
         try:
             server.ready(target)
         except (ValueError, OSError, subprocess.SubprocessError):
+            observe(record, prefix + "_pending", f"{prefix}:pending:{number}")
             return
         record[field] = "ambiguous"
         save(path, record)
@@ -355,9 +386,11 @@ def deliver(server, record, field, target, payload, path, send, save):
                 lambda command: server.send(target, command),
             )
         except (ValueError, OSError, subprocess.SubprocessError):
+            observe(record, prefix + "_ambiguous", f"{prefix}:ambiguous:{number}")
             return
         record[field] = "submitted"
         save(path, record)
+        observe(record, prefix + "_submitted", f"{prefix}:submitted:{number}")
 
 
 def run(args, send, resolve_revision, git, save):
@@ -442,6 +475,7 @@ def run(args, send, resolve_revision, git, save):
             record["request_delivery"] = "submitted"
             record["result_delivery"] = "pending"
             save(path, record)
+            observe(record, "result_saved", "result", record["returned"])
             deliver_result(server, record, path, send, save)
         elif args.action == "retry":
             retry(server, args, author, record, path, send, save)
@@ -485,6 +519,7 @@ def request(server, root, args, send, resolve_revision, git, save):
                 "Tracked review storage is full; requests expire after seven days"
             )
         save(path, record)
+    observe(record, "review_started", "start", record["created"])
     with lock(lock_path(root, "request", identifier)):
         record = json.loads(path.read_text())
         if record["request_delivery"] == "pending":
@@ -590,6 +625,7 @@ def request_group(server, root, args, send, resolve_revision, git, save):
         path = root / (child + ".json")
         with lock(lock_path(root, "request", child)):
             record = json.loads(path.read_text())
+            observe(record, "review_started", "start", record["created"])
             if record["request_delivery"] == "pending":
                 deliver_request(server, record, path, send, save)
     print(json.dumps({**group_view(root, group), "author_key": key}))
@@ -717,6 +753,8 @@ def retry(server, args, author, record, path, send, save):
             raise ValueError("Only an uncertain delivery can be marked submitted")
         record[field] = "submitted"
         save(path, record)
+        kind = "delivery_submitted" if result else "request_submitted"
+        observe(record, kind, "confirmed-submitted")
         return
     record[field] = "pending"
     save(path, record)

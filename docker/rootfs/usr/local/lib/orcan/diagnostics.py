@@ -18,7 +18,11 @@ MAX_EVENTS = 25_000
 MAX_RUNS = 2_000
 EVENTS = {
     "review_started",
+    "model_called",
     "request_submitted",
+    "request_attempted",
+    "request_pending",
+    "request_ambiguous",
     "result_saved",
     "delivery_attempted",
     "delivery_submitted",
@@ -328,3 +332,181 @@ def recent(db, limit=120):
     # Keep absent usage distinguishable from measured zero in every query path.
     result["schema"] = SCHEMA_VERSION
     return result
+
+
+def current_runtime(
+    proc: Path = Path("/proc"), version_file: Path = Path("/etc/orcan/version")
+) -> Runtime:
+    import hashlib
+
+    boot = (proc / "sys/kernel/random/boot_id").read_text().strip()
+    start = int((proc / "1/stat").read_text().rsplit(")", 1)[1].split()[19])
+    namespace = (proc / "1/ns/pid").stat().st_ino
+    boot_time = next(
+        int(line.split()[1])
+        for line in (proc / "stat").read_text().splitlines()
+        if line.startswith("btime ")
+    )
+    run_id = hashlib.sha256(f"{boot}:{namespace}:{start}".encode()).hexdigest()[:32]
+    try:
+        version = version_file.read_text().strip()
+    except OSError:
+        version = None
+    return Runtime(run_id, boot_time + start / os.sysconf("SC_CLK_TCK"), version)
+
+
+def compare_window(
+    db,
+    start,
+    end,
+    *,
+    workspace=None,
+    mode=None,
+    reviewers=None,
+    min_patch=None,
+    max_patch=None,
+    model=None,
+):
+    """Compare request cohorts by start time, never fill missing usage with zeros."""
+    from statistics import median
+
+    tasks = {}
+    for row in db.execute(
+        "SELECT e.*, r.version FROM review_events e JOIN runs r ON r.id=e.run_id "
+        "WHERE e.captured < ? ORDER BY e.captured",
+        (end,),
+    ):
+        key = (row["run_id"], row["group_id"] or row["request_id"])
+        tasks.setdefault(key, []).append(row)
+    runs = []
+    for (run_id, task_id), events in tasks.items():
+        anchor = next((row for row in events if row["kind"] == "review_started"), None)
+        if anchor is None or anchor["captured"] < start:
+            continue
+        if any(
+            value is not None and anchor[key] != value
+            for key, value in (
+                ("workspace", workspace),
+                ("mode", mode),
+                ("reviewer_count", reviewers),
+            )
+        ):
+            continue
+        patch = anchor["patch_bytes"]
+        if min_patch is not None and (patch is None or patch < min_patch):
+            continue
+        if max_patch is not None and (patch is None or patch > max_patch):
+            continue
+        if model is not None and not any(row["model"] == model for row in events):
+            continue
+        results = {
+            row["request_id"]: row["captured"]
+            for row in events
+            if row["kind"] == "result_saved"
+        }
+        delivered = {
+            row["request_id"]: row["captured"]
+            for row in events
+            if row["kind"] == "delivery_submitted"
+        }
+        calls = [row for row in events if row["calls"] is not None]
+        usage = [
+            row
+            for row in calls
+            if row["input_tokens"] is not None and row["output_tokens"] is not None
+        ]
+        expected = anchor["reviewer_count"] or 1
+        attempts = [row for row in events if row["kind"] == "delivery_attempted"]
+        runs.append(
+            {
+                "task_id": task_id,
+                "run_id": run_id,
+                "version": anchor["version"],
+                "revision": anchor["revision"],
+                "workspace": anchor["workspace"],
+                "mode": anchor["mode"],
+                "started": anchor["captured"],
+                "complete": len(results) >= expected,
+                "first_result_seconds": min(results.values()) - anchor["captured"]
+                if results
+                else None,
+                "delivery_seconds": max(delivered.values()) - anchor["captured"]
+                if len(delivered) >= expected
+                else None,
+                "delivery_attempts": len(attempts),
+                "delivery_retries": len(attempts)
+                - len({row["request_id"] for row in attempts}),
+                "delivery_failures": sum(
+                    row["kind"] in {"delivery_pending", "delivery_ambiguous"}
+                    for row in events
+                ),
+                "calls": sum(row["calls"] for row in calls) if calls else None,
+                "calls_with_tokens": sum(row["calls"] for row in usage),
+                "input_tokens": sum(row["input_tokens"] for row in usage)
+                if usage
+                else None,
+                "output_tokens": sum(row["output_tokens"] for row in usage)
+                if usage
+                else None,
+            }
+        )
+    result_times = [
+        run["first_result_seconds"]
+        for run in runs
+        if run["first_result_seconds"] is not None
+    ]
+    delivery_times = [
+        run["delivery_seconds"] for run in runs if run["delivery_seconds"] is not None
+    ]
+    called = [run for run in runs if run["complete"] and run["calls"] is not None]
+    recorded_calls = [run["calls"] for run in runs if run["calls"] is not None]
+    fully_measured = [
+        run
+        for run in called
+        if run["calls"] > 0 and run["calls_with_tokens"] == run["calls"]
+    ]
+    attempts = sum(run["delivery_attempts"] for run in runs)
+    failures = sum(run["delivery_failures"] for run in runs)
+    return {
+        "sample_count": len(runs),
+        "completed": sum(run["complete"] for run in runs),
+        "first_result_samples": len(result_times),
+        "delivery_samples": len(delivery_times),
+        "median_first_result_seconds": median(result_times) if result_times else None,
+        "median_delivery_seconds": median(delivery_times) if delivery_times else None,
+        "slowest_first_result_seconds": max(result_times, default=None),
+        "delivery_attempts": attempts,
+        "delivery_retries": sum(run["delivery_retries"] for run in runs),
+        "delivery_failures": failures,
+        "delivery_failure_percent": 100 * failures / attempts if attempts else None,
+        "completed_with_full_usage": len(fully_measured),
+        "tokens_per_measured_review": (
+            sum(run["input_tokens"] + run["output_tokens"] for run in fully_measured)
+            / len(fully_measured)
+            if fully_measured
+            else None
+        ),
+        "calls_per_completed_review": sum(run["calls"] for run in called) / len(called)
+        if called
+        else None,
+        "completed_with_calls": len(called),
+        "observed_calls": sum(recorded_calls) if recorded_calls else None,
+        "calls_with_tokens": sum(run["calls_with_tokens"] for run in runs),
+        "reviews": sorted(runs, key=lambda run: run["started"], reverse=True)[:100],
+    }
+
+
+def emit_review_event(event: ReviewEvent) -> None:
+    """An unavailable optional observer must never change review execution or delivery."""
+    state = os.environ.get("ORCAN_DIAGNOSTICS_STATE")
+    if not state or os.environ.get("ORCAN_DIAGNOSTICS_ENABLED") != "1":
+        return
+    try:
+        runtime = current_runtime()
+        with connect(Path(state)) as db:
+            remember_run(db, runtime)
+            remember_event(db, runtime.id, event)
+            retain(db, event.captured)
+    except (OSError, sqlite3.Error, ValueError, StopIteration):
+        # No raw DB error, prompt, or provider result is sent to diagnostics logs.
+        return
