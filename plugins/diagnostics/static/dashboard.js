@@ -103,10 +103,10 @@ async function refresh() {
     updateCharts([...snapshot.samples].reverse());
     const rows = snapshot.review_events.map(event => [
       date(event.captured), event.kind.replaceAll("_", " "), event.request_id, event.workspace,
-      event.revision, event.run_id,
+      event.group_id, event.attempt, event.payload_bytes, event.tab_id, event.agent ?? event.model, event.revision, event.run_id,
     ]);
     byId("timeline").replaceChildren(rows.length
-      ? table(["Time", "Event", "Request", "Workspace", "Revision", "Run"], rows)
+      ? table(["Time", "Event", "Request", "Workspace", "Group", "Attempt", "UTF-8 bytes", "Pane ID", "Client / model", "Revision", "Run"], rows)
       : "No recorded review activity.");
   } catch {
     byId("status").textContent = "Diagnostics snapshot unavailable.";
@@ -169,6 +169,50 @@ form.addEventListener("submit", async event => {
     }
   } catch {
     output.textContent = "Comparison unavailable.";
+  }
+});
+
+const activity = byId("activity");
+activity.elements.start.value = windowLabel(now - 3600);
+activity.elements.end.value = windowLabel(now + 60);
+let activityChart;
+activity.addEventListener("submit", async event => {
+  event.preventDefault();
+  const output = byId("activity-summary");
+  const params = new URLSearchParams();
+  for (const [key, value] of new FormData(activity)) {
+    if (value) params.set(key, key === "start" || key === "end" ? new Date(value).valueOf() / 1000 : value);
+  }
+  try {
+    const response = await fetch(`/v1/activity?${params}`);
+    if (!response.ok) throw new Error();
+    const report = await response.json();
+    output.textContent = [
+      `${report.submitted_messages} submitted messages`,
+      `${number(report.payload_bytes)} bytes across ${report.messages_with_bytes} measured messages`,
+      `${report.attempts} recorded attempts, ${report.observed_retries} observed retries`,
+      `${report.invocations_with_usage} of ${report.managed_invocations} managed invocations reported usage`,
+      `input ${number(report.input_tokens)}, cached ${number(report.cached_input_tokens)}, new ${number(report.new_input_tokens)}, output ${number(report.output_tokens)} tokens`,
+      ...(report.point_count > report.points.length ? [`Chart shows the latest ${report.points.length} observations`] : []),
+    ].join(" · ");
+    if (!globalThis.Chart) return;
+    activityChart ??= chart("activity-chart", [
+      { label: "Message bytes", yAxisID: "bytes", borderColor: "#035eaf", showLine: false },
+      { label: "Submitted message", yAxisID: "count", borderColor: "#17633d", showLine: false },
+      { label: "Measured input tokens", yAxisID: "tokens", borderColor: "#7931a2", showLine: false },
+    ], {
+      bytes: { beginAtZero: true }, count: { display: false, min: 0, max: 1.5 },
+      tokens: { position: "right", beginAtZero: true, grid: { drawOnChartArea: false } },
+    });
+    const dots = (kind, read) => report.points.filter(point => point.kind === kind).map(point => ({
+      x: point.captured * 1000, y: read(point),
+    }));
+    activityChart.data.datasets[0].data = dots("message", point => point.payload_bytes);
+    activityChart.data.datasets[1].data = dots("message", () => 1);
+    activityChart.data.datasets[2].data = dots("managed_invocation", point => point.input_tokens);
+    activityChart.update();
+  } catch {
+    output.textContent = "Activity unavailable.";
   }
 });
 

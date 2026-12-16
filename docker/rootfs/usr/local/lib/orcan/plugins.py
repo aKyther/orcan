@@ -25,6 +25,12 @@ def listening(port: int) -> bool:
         return False
 
 
+def diagnostics_open(route):
+    from urllib.request import ProxyHandler, build_opener
+
+    return build_opener(ProxyHandler({})).open("http://127.0.0.1:8766/" + route, timeout=5)
+
+
 def check(name: str) -> dict:
     if name == "redis":
         name = "executor"  # Compatibility alias for the original broker-based name.
@@ -67,8 +73,7 @@ def check(name: str) -> dict:
         enabled = os.environ.get("ORCAN_DIAGNOSTICS_ENABLED") == "1"
         if enabled:
             try:
-                from urllib.request import urlopen
-                with urlopen("http://127.0.0.1:8766/health", timeout=2) as response:
+                with diagnostics_open("health") as response:
                     ready = response.status == 200
             except OSError:
                 pass
@@ -171,13 +176,27 @@ def main(argv=None):
         "command", choices=["list", "doctor", "diagnostics", "validate", "help", "schema"], default="list", nargs="?"
     )
     parser.add_argument("--plugin", choices=sorted(IDS), action="append")
+    parser.add_argument("--start", help="Diagnostics activity start in Unix seconds")
+    parser.add_argument("--end", help="Diagnostics activity end in Unix seconds")
+    parser.add_argument("--workspace", help="Filter diagnostics activity by workspace")
+    parser.add_argument("--tab-id", help="Filter diagnostics activity by opaque pane ID")
+    parser.add_argument("--invocation", help="Filter diagnostics activity by managed invocation ID")
     args = parser.parse_args(argv)
+    filters = {name: getattr(args, name) for name in ("start", "end", "workspace", "tab_id", "invocation")
+               if getattr(args, name) is not None}
+    if filters and args.command != "diagnostics":
+        parser.error("Activity filters require the diagnostics command")
     if args.command == "diagnostics":
-        from urllib.request import urlopen
+        from urllib.parse import urlencode
         if os.environ.get("ORCAN_DIAGNOSTICS_ENABLED") != "1":
             raise ValueError("Diagnostics are disabled")
+        route = "snapshot"
+        if filters:
+            if args.start is None or args.end is None:
+                parser.error("Activity requires both --start and --end")
+            route = "activity?" + urlencode(filters)
         try:
-            with urlopen("http://127.0.0.1:8766/v1/snapshot", timeout=5) as response:
+            with diagnostics_open("v1/" + route) as response:
                 print(response.read(4 * 1024 * 1024).decode())
         except OSError:
             raise ValueError("Diagnostics snapshot unavailable") from None

@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Show submitted message bytes and observed managed-review token usage in diagnostics.
 - Configure the diagnostics sampling interval in Settings, with a 30-second default and a 5-second minimum.
 - Add a local diagnostics dashboard for workspace activity, review delivery, and resource observations.
 - Ask the coder to document user-facing changes and use clear names with brief rationale comments.

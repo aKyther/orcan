@@ -21,6 +21,18 @@
     <h2>Review activity</h2>
     <p>Tracked delivery observes tmux submission. It cannot measure hosted model usage.</p>
     <div id="timeline"></div>
+    <h2>Messages and measured input</h2>
+    <p>Message size is measured in UTF-8 bytes. Managed invocation usage is a separate observation.</p>
+    <form id="activity">
+      <label>Start <input type="datetime-local" name="start" required></label>
+      <label>End <input type="datetime-local" name="end" required></label>
+      <label>Workspace <input name="workspace"></label>
+      <label>Pane ID <input name="tab_id"></label>
+      <label>Managed invocation ID <input name="invocation"></label>
+      <button>Show activity</button>
+    </form>
+    <p id="activity-summary" aria-live="polite"></p>
+    <div class="chart"><canvas id="activity-chart" aria-label="Message submissions, UTF-8 bytes and measured input tokens over time"></canvas></div>
     <h2>Compare two time windows</h2>
     <form id="compare">
       <label>Before start <input type="datetime-local" name="before_start" required></label>

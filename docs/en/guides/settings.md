@@ -171,6 +171,34 @@ and displays usage only when real measurements are available. Tracked
 terminal delivery does not measure hosted model usage. Orcan does not
 estimate token counts, costs, or charges from network traffic.
 
+### Measure messages and managed usage
+
+Use **Messages and measured input** to choose a time window and optionally
+filter by workspace, opaque pane ID, or exact managed invocation ID. Use
+`orcan plugins diagnostics --start UNIX_SECONDS --end UNIX_SECONDS` for the
+same JSON. Add `--workspace`, `--tab-id`, or `--invocation` for narrower views.
+The timeline shows group, attempt, and measured size for recent events.
+
+A message counts after Orcan observes successful paste and Enter. UTF-8 bytes
+measure the rendered text, including Orcan's headings and excluding tmux
+framing and Enter. Pending, ambiguous, and manually confirmed deliveries
+remain separate. A plain resend is a new submission. Retrying a tracked
+result reuses it, and replaying the same accepted reply adds no submission.
+Managed prompt bytes measure the exact stdin passed to the client. Git
+patch bytes describe the patch only.
+
+Usage belongs to a managed invocation launched within the window. It comes
+from structured results on the verified Codex 0.177.4 and Claude Code 2.1.347
+adapters. Cached input is shown separately. New input is total input with
+cache reads subtracted when both are reported. For Claude, total input
+includes cache reads and cache creation. Missing counters and other client
+versions remain unavailable. Interactive session context, content typed
+directly into panes, and provider charges are outside this measurement.
+Time alignment does not identify which message caused a model call.
+
+See the [Codex non-interactive JSON format](https://learn.chatgpt.com/docs/non-interactive-mode)
+and the [Claude Code structured output format](https://code.claude.com/docs/en/headless).
+
 History uses a private SQLite database under `ORCAN_DATA/diagnostics`.
 The unnamed instance and named instances use separate paths. History
 survives recreation.

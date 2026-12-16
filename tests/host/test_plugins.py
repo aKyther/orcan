@@ -1,3 +1,4 @@
+import json
 import sys
 from pathlib import Path
 from unittest.mock import Mock
@@ -69,3 +70,19 @@ def test_tmux_history_limit_uses_configured_value_without_user_server(tmp_path):
         assert result.stdout.strip() == "5000"
     finally:
         subprocess.run([*command, "kill-server"], check=False, capture_output=True)
+
+
+def test_diagnostics_activity_cli_requests_encoded_loopback_query(monkeypatch, capsys):
+    import io
+
+    requested = []
+
+    def fixture(route):
+        requested.append(route)
+        return io.BytesIO(b'{"submitted_messages": 1}')
+
+    monkeypatch.setenv("ORCAN_DIAGNOSTICS_ENABLED", "1")
+    monkeypatch.setattr(plugins, "diagnostics_open", fixture)
+    assert plugins.main(["diagnostics", "--start", "10", "--end", "20", "--workspace", "test & query"]) == 0
+    assert requested == ["v1/activity?start=10&end=20&workspace=test+%26+query"]
+    assert json.loads(capsys.readouterr().out) == {"submitted_messages": 1}

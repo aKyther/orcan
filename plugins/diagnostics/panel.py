@@ -258,6 +258,30 @@ def compare(
         raise HTTPException(503, "Diagnostics history unavailable") from None
 
 
+@app.get("/v1/activity")
+def activity(
+    start: float = Query(ge=0),
+    end: float = Query(ge=0),
+    workspace: str | None = Query(default=None, max_length=96),
+    tab_id: str | None = Query(default=None, max_length=96),
+    invocation: str | None = Query(default=None, max_length=96),
+):
+    if not start < end:
+        raise HTTPException(400, "Choose an activity window in order")
+    try:
+        with diagnostics.connect(STATE, readonly=True) as db:
+            return diagnostics.activity_window(
+                db,
+                start,
+                end,
+                workspace=workspace,
+                tab_id=tab_id,
+                invocation=invocation,
+            )
+    except (OSError, sqlite3.Error, ValueError):
+        raise HTTPException(503, "Diagnostics history unavailable") from None
+
+
 if __name__ == "__main__":
     if len(sys.argv) == 2 and sys.argv[1] == "snapshot":
         with diagnostics.connect(STATE, readonly=True) as db:
