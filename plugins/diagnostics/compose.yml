@@ -4,6 +4,7 @@ services:
     environment:
       ORCAN_DIAGNOSTICS_ENABLED: "1"
       ORCAN_DIAGNOSTICS_PRIVATE_CGROUP: "1"
+      ORCAN_DIAGNOSTICS_INTERACTIVE_USAGE: "${ORCAN_DIAGNOSTICS_INTERACTIVE_USAGE:-0}"
       ORCAN_DIAGNOSTICS_STATE: /var/lib/orcan-diagnostics
       ORCAN_DIAGNOSTICS_SAMPLE_INTERVAL: "${ORCAN_DIAGNOSTICS_SAMPLE_INTERVAL:-30}"
       ORCAN_SUPERVISOR_STATE_D: /home/developer/.local/share/orcan/history/supervisor/diagnostics-${ORCAN_DIAGNOSTICS_NAMESPACE:?Run through orcan up}

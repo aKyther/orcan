@@ -11,7 +11,7 @@ import stat
 from dataclasses import dataclass
 from pathlib import Path
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 RETENTION_SECONDS = 14 * 86400
 MAX_SAMPLES = 43_200
 MAX_EVENTS = 25_000
@@ -38,6 +38,21 @@ MODES = {"tracked", "managed", "message"}
 ID = re.compile(r"[a-zA-Z0-9._:-]{1,96}")
 SHA = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS usage_identity (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), salt BLOB NOT NULL);
+CREATE TABLE IF NOT EXISTS usage_launches (
+    id TEXT NOT NULL PRIMARY KEY, captured REAL NOT NULL, agent TEXT NOT NULL,
+    workspace TEXT NOT NULL, tab_id TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS usage_observations (
+    id TEXT NOT NULL PRIMARY KEY, launch_id TEXT NOT NULL REFERENCES usage_launches(id) ON DELETE CASCADE,
+    captured REAL NOT NULL, session_id TEXT NOT NULL, model TEXT,
+    category TEXT NOT NULL, tokens INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS usage_watermarks (
+    id TEXT NOT NULL PRIMARY KEY, launch_id TEXT NOT NULL REFERENCES usage_launches(id) ON DELETE CASCADE,
+    ended INTEGER NOT NULL, value INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS usage_by_time ON usage_observations(captured);
 CREATE TABLE IF NOT EXISTS runs (
     id TEXT NOT NULL PRIMARY KEY, version TEXT, source_revision TEXT, image_id TEXT, started REAL NOT NULL
 );
@@ -174,13 +189,15 @@ def connect(directory: Path, *, readonly=False):
             version = db.execute("PRAGMA user_version").fetchone()[0]
             if version == 0:
                 db.execute("PRAGMA journal_mode=WAL")
-            if version in (0, 1, 2):
+            if version in (0, 1, 2, 3):
                 with db:
                     db.execute("BEGIN IMMEDIATE")
                     version = db.execute("PRAGMA user_version").fetchone()[0]
-                    if version == 0:
+                    if version in (0, 1, 2, 3):
                         for statement in SCHEMA.split(";"):
-                            if statement.strip():
+                            if statement.strip() and (
+                                version == 0 or "usage_" in statement
+                            ):
                                 db.execute(statement)
                     elif version == 1:
                         db.execute(
@@ -200,7 +217,7 @@ def connect(directory: Path, *, readonly=False):
                             db.execute(
                                 f"ALTER TABLE review_events ADD COLUMN {column} {sql_type}"
                             )
-                    if version in (0, 1, 2):
+                    if version in (0, 1, 2, 3):
                         db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
         with db:
             if readonly:
@@ -289,6 +306,8 @@ def retain(db, now: float):
         ("samples", MAX_SAMPLES),
         ("review_events", MAX_EVENTS),
         ("runs", MAX_RUNS),
+        ("usage_launches", MAX_EVENTS),
+        ("usage_observations", MAX_EVENTS),
     ):
         column = "started" if table == "runs" else "captured"
         # Retention is decided by immutable timestamps, never by client queries.

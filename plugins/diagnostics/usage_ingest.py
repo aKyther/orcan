@@ -1,0 +1,210 @@
+"""Private Collector sink and same-user launch registration."""
+
+import contextlib
+import json
+import os
+import secrets
+import socket
+import socketserver
+import sqlite3
+import stat
+import threading
+import time
+from dataclasses import dataclass, field
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+from orcan import diagnostics
+from orcan import interactive_usage as usage
+
+MAX_BODY = 1024 * 1024
+MAX_LAUNCHES = 256
+MAX_TRACES = 1024
+COLLECTOR_PORT = 14317
+INGEST_PORT = 14318
+REGISTRY = "usage-launch.sock"
+
+
+@dataclass
+class Launch:
+    id: str
+    agent: str
+    started_ns: int
+    anchors: dict = field(default_factory=dict)
+    pending: dict = field(default_factory=dict)
+
+
+def collector_ready():
+    try:
+        with socket.create_connection(("127.0.0.1", COLLECTOR_PORT), timeout=0.15):
+            return True
+    except OSError:
+        return False
+
+
+class Registration(socketserver.StreamRequestHandler):
+    def handle(self):
+        self.connection.settimeout(1)
+        try:
+            request = json.loads(self.rfile.readline(512))
+            agent, workspace, tab_id = (
+                request[key] for key in ("agent", "workspace", "tab_id")
+            )
+            if agent not in usage.VERSIONS or not collector_ready():
+                return
+            workspace = diagnostics.required_id(workspace)
+            tab_id = diagnostics.required_id(tab_id)
+            now = time.time()
+            launch = Launch(secrets.token_hex(16), agent, time.time_ns())
+            capability = secrets.token_hex(24)
+            sink = self.server.sink
+            with sink.lock:
+                for key, old in list(sink.launches.items()):
+                    if now - old.started_ns / 1e9 >= diagnostics.RETENTION_SECONDS:
+                        del sink.launches[key]
+                if len(sink.launches) >= MAX_LAUNCHES:
+                    return
+                with diagnostics.connect(sink.state) as db:
+                    db.execute(
+                        "INSERT INTO usage_launches VALUES (?, ?, ?, ?, ?)",
+                        (launch.id, now, agent, workspace, tab_id),
+                    )
+                sink.launches[capability] = launch
+            self.wfile.write(capability.encode() + b"\n")
+        except (OSError, ValueError, TypeError, KeyError, sqlite3.Error):
+            return
+
+
+def codex_observations(launch, envelope):
+    touched = set()
+    for trace, found in usage.codex_spans(envelope):
+        if isinstance(found, str):
+            launch.anchors.setdefault(trace, found)
+            if launch.anchors[trace] != found:
+                launch.anchors[trace] = None
+        else:
+            pending = launch.pending.setdefault(trace, {})
+            if len(pending) < 32:
+                pending.setdefault(found.span, found)
+        touched.add(trace)
+    for trace in touched & launch.anchors.keys():
+        anchor = launch.anchors[trace]
+        completed = launch.pending.pop(trace, {})
+        if anchor:
+            yield from ((anchor, found) for found in completed.values())
+    for collection in (launch.anchors, launch.pending):
+        while len(collection) > MAX_TRACES:
+            collection.pop(next(iter(collection)))
+
+
+class Ingest(BaseHTTPRequestHandler):
+    def setup(self):
+        self.request.settimeout(2)
+        super().setup()
+
+    def log_message(self, *_):
+        pass
+
+    def send_error(self, code, message=None, explain=None):
+        self.send_response(code)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def do_POST(self):
+        if self.path not in ("/v1/metrics", "/v1/traces"):
+            self.send_error(404)
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if (
+                not 0 < length <= MAX_BODY
+                or self.headers.get_content_type() != "application/json"
+                or self.headers.get("Content-Encoding", "identity") != "identity"
+            ):
+                self.send_error(400)
+                return
+            deadline = time.monotonic() + 2
+            data = bytearray()
+            while len(data) < length and time.monotonic() < deadline:
+                chunk = self.rfile.read1(min(65536, length - len(data)))
+                if not chunk:
+                    break
+                data.extend(chunk)
+            if len(data) != length:
+                self.send_error(400)
+                return
+            self.server.sink.ingest(self.path, json.loads(data))
+        except (OSError, ValueError, TypeError, RecursionError, sqlite3.Error):
+            self.send_error(503)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", "2")
+        self.end_headers()
+        self.wfile.write(b"{}")
+
+
+class Sink:
+    def __init__(self, state):
+        self.state = state
+        self.launches = {}
+        self.lock = threading.Lock()
+
+    def ingest(self, route, payload):
+        metric = route == "/v1/metrics"
+        key = "resourceMetrics" if metric else "resourceSpans"
+        context_key = "orcan.launch" if metric else "env"
+        now = time.time()
+        with self.lock:
+            for resource in usage.children(payload, key):
+                capability = usage.attributes(
+                    resource.get("resource"), {context_key}
+                ).get(context_key)
+                if not isinstance(capability, str):
+                    continue
+                launch = self.launches.get(capability)
+                if (
+                    not launch
+                    or launch.agent != ("claude" if metric else "codex")
+                    or now - launch.started_ns / 1e9 >= diagnostics.RETENTION_SECONDS
+                ):
+                    continue
+                envelope = {key: [resource]}
+                if metric:
+                    observations = (
+                        (point.session, point)
+                        for point in usage.claude_counters(envelope)
+                    )
+                else:
+                    observations = codex_observations(launch, envelope)
+                observations = list(observations)
+                if observations:
+                    with diagnostics.connect(self.state) as db:
+                        db.execute("BEGIN IMMEDIATE")
+                        usage.store_observations(db, launch, observations, now)
+                        diagnostics.retain(db, now)
+
+
+@contextlib.contextmanager
+def serve(state):
+    address = state / REGISTRY
+    if address.is_socket() and address.lstat().st_uid == os.getuid():
+        address.unlink()
+    sink = Sink(state)
+    with (
+        HTTPServer(("127.0.0.1", INGEST_PORT), Ingest) as http,
+        socketserver.UnixStreamServer(str(address), Registration) as registry,
+    ):
+        try:
+            address.chmod(stat.S_IRUSR | stat.S_IWUSR)
+            threads = []
+            for server in (registry, http):
+                server.sink = sink
+                thread = threading.Thread(target=server.serve_forever, daemon=True)
+                thread.start()
+                threads.append((thread, server))
+            yield sink
+        finally:
+            for thread, server in threads:
+                server.shutdown()
+                thread.join(timeout=3)
+            address.unlink()

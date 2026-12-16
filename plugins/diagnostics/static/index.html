@@ -29,10 +29,13 @@
       <label>Workspace <input name="workspace"></label>
       <label>Pane ID <input name="tab_id"></label>
       <label>Managed invocation ID <input name="invocation"></label>
+      <label>Interactive session ID <input name="session_id"></label>
       <button>Show activity</button>
     </form>
     <p id="activity-summary" aria-live="polite"></p>
     <div class="chart" id="activity-chart-region" hidden><canvas id="activity-chart" aria-label="Message submissions, UTF-8 bytes and measured input tokens over time"></canvas></div>
+    <h2>Interactive agent usage</h2>
+    <div id="interactive-usage" aria-live="polite">Choose a time window above.</div>
     <h2>Compare two time windows</h2>
     <form id="compare">
       <label>Before start <input type="datetime-local" name="before_start" required></label>

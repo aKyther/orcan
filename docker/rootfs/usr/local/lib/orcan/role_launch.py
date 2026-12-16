@@ -51,7 +51,9 @@ CLAUDE_SWITCHES = {
 }
 
 
-def launch_options(client: str, args: list[str]) -> tuple[int, list[str], Path, list[str]] | None:
+def launch_options(
+    client: str, args: list[str]
+) -> tuple[int, list[str], Path, list[str]] | None:
     """Recognize local interactive invocations, leaving other CLI modes alone."""
     commands = CODEX_COMMANDS if client == "codex" else CLAUDE_COMMANDS
     values = CODEX_VALUES if client == "codex" else dict.fromkeys(CLAUDE_VALUES)
@@ -65,7 +67,11 @@ def launch_options(client: str, args: list[str]) -> tuple[int, list[str], Path, 
         arg = args[index]
         index += 1
         if arg == "--":
-            return (index - 1, probe_args, cwd, args) if positionals + len(args) - index <= 1 else None
+            return (
+                (index - 1, probe_args, cwd, args)
+                if positionals + len(args) - index <= 1
+                else None
+            )
         if not arg.startswith("-"):
             if positionals or arg in commands:
                 return None
@@ -94,28 +100,43 @@ def launch_options(client: str, args: list[str]) -> tuple[int, list[str], Path, 
     return len(args), probe_args, cwd, args
 
 
-def codex_instructions(program: str, args: list[str], cwd: Path) -> str:
-    """Ask the local Codex config loader for the existing developer instructions."""
+def codex_config(program: str, args: list[str], cwd: Path, *, check_requirements=False):
+    """Resolve Codex settings without launching an agent turn."""
     requests = (
-        {"id": 0, "method": "initialize", "params": {"clientInfo": {"name": "orcan", "version": "1"}}},
+        {
+            "id": 0,
+            "method": "initialize",
+            "params": {"clientInfo": {"name": "orcan", "version": "1"}},
+        },
         {"method": "initialized"},
         {"id": 1, "method": "config/read", "params": {"includeLayers": False}},
     )
+    if check_requirements:
+        requests += ({"id": 2, "method": "configRequirements/read"},)
     with subprocess.Popen(
         [program, *args, "app-server", "--listen", "stdio://"],
-        cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        cwd=cwd,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
         start_new_session=True,
     ) as process:
         try:
             assert process.stdin is not None and process.stdout is not None
-            process.stdin.write(b"".join(json.dumps(item).encode() + b"\n" for item in requests))
+            process.stdin.write(
+                b"".join(json.dumps(item).encode() + b"\n" for item in requests)
+            )
             process.stdin.flush()
             with selectors.DefaultSelector() as selector:
                 selector.register(process.stdout, selectors.EVENT_READ)
                 deadline = time.monotonic() + 5
                 pending = b""
                 consumed = 0
-                while (remaining := deadline - time.monotonic()) > 0 and selector.select(remaining):
+                config = None
+                unmanaged = not check_requirements
+                while (
+                    remaining := deadline - time.monotonic()
+                ) > 0 and selector.select(remaining):
                     chunk = os.read(process.stdout.fileno(), 65536)
                     consumed += len(chunk)
                     if not chunk or consumed > 4 * 1024 * 1024:
@@ -124,23 +145,37 @@ def codex_instructions(program: str, args: list[str], cwd: Path) -> str:
                     pending = lines.pop()
                     for line in lines:
                         response = json.loads(line)
-                        if not isinstance(response, dict) or response.get("id") != 1:
+                        if not isinstance(response, dict):
                             continue
                         result = response.get("result")
-                        config = result.get("config") if isinstance(result, dict) else None
-                        if not isinstance(config, dict):
-                            raise TypeError("Codex did not return its effective configuration")
-                        if "developer_instructions" not in config:
-                            raise ValueError("Codex did not expose developer instructions")
-                        previous = config["developer_instructions"]
-                        if previous is not None and not isinstance(previous, str):
-                            raise TypeError("Codex returned invalid developer instructions")
-                        return previous or ""
+                        if not isinstance(result, dict):
+                            continue
+                        if response.get("id") == 1:
+                            config = result.get("config")
+                        elif response.get("id") == 2:
+                            unmanaged = (
+                                "requirements" in result
+                                and result["requirements"] is None
+                            )
+                            if not unmanaged:
+                                raise ValueError("Codex has managed requirements")
+                        if isinstance(config, dict) and unmanaged:
+                            return config
         finally:
             # The npm Codex launcher runs the native app server as a child.
             with contextlib.suppress(ProcessLookupError):
                 os.killpg(process.pid, signal.SIGKILL)
-    raise ValueError("Could not read Codex developer instructions")
+    raise ValueError("Could not read effective Codex configuration")
+
+
+def codex_instructions(program: str, args: list[str], cwd: Path) -> str:
+    config = codex_config(program, args, cwd)
+    if "developer_instructions" not in config:
+        raise ValueError("Codex did not expose developer instructions")
+    previous = config["developer_instructions"]
+    if previous is not None and not isinstance(previous, str):
+        raise ValueError("Codex returned invalid developer instructions")
+    return previous or ""
 
 
 def role_arguments(client: str, text: str, previous: str = "") -> list[str]:
@@ -171,7 +206,14 @@ def main(client: str, args: list[str]) -> None:
         print(f"Orcan: {client} is not available on PATH", file=sys.stderr)
         raise SystemExit(127)
     pane = os.environ.get("TMUX_PANE", "")
-    if os.environ.get("TMUX") and PANE_ID.fullmatch(pane) and os.isatty(0) and os.isatty(1):
+    if (
+        os.environ.get("TMUX")
+        and PANE_ID.fullmatch(pane)
+        and os.isatty(0)
+        and os.isatty(1)
+    ):
+        original_args = args.copy()
+        options = None
         try:
             options = launch_options(client, args)
             if options is not None:
@@ -195,5 +237,12 @@ def main(client: str, args: list[str]) -> None:
                     args = [*args[:position], *extra, *args[position:]]
                     print(f"Orcan role: {identifier}", file=sys.stderr)
         except (OSError, TypeError, ValueError, subprocess.SubprocessError):
-            print(f"Orcan could not load the tab role for {client}; starting normally", file=sys.stderr)
+            print(
+                f"Orcan could not load the tab role for {client}; starting normally",
+                file=sys.stderr,
+            )
+        if os.environ.get("ORCAN_DIAGNOSTICS_INTERACTIVE_USAGE") == "1":
+            from orcan.usage_launch import launch_telemetry
+
+            args = launch_telemetry(client, program, original_args, args, options)
     os.execv(program, [program, *args])

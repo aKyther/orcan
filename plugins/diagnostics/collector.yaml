@@ -1,0 +1,73 @@
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 127.0.0.1:14317
+        max_request_body_size: 1048576
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 64
+    spike_limit_mib: 16
+  filter/usage:
+    error_mode: propagate
+    metrics:
+      metric:
+        - 'name != "claude_code.token.usage"'
+    traces:
+      span:
+        - 'name != "handle_responses" and name != "run_turn"'
+      spanevent:
+        - 'true'
+  transform/usage:
+    error_mode: propagate
+    metric_statements:
+      - context: resource
+        statements:
+          - 'keep_keys(attributes, ["orcan.launch"])'
+      - context: scope
+        statements:
+          - 'keep_keys(attributes, [])'
+      - context: datapoint
+        statements:
+          - 'keep_keys(attributes, ["session.id", "model", "type"])'
+    trace_statements:
+      - context: resource
+        statements:
+          - 'keep_keys(attributes, ["env"])'
+      - context: scope
+        statements:
+          - 'keep_keys(attributes, [])'
+      - context: span
+        statements:
+          - 'keep_keys(attributes, ["conversation.id", "gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens", "gen_ai.usage.cache_read.input_tokens", "gen_ai.usage.cache_write.input_tokens"])'
+          - 'set(status.message, "")'
+          - 'set(trace_state, "")'
+
+exporters:
+  otlp_http/usage:
+    endpoint: http://127.0.0.1:14318
+    encoding: json
+    compression: none
+    timeout: 3s
+    retry_on_failure:
+      enabled: false
+    sending_queue:
+      enabled: false
+
+service:
+  telemetry:
+    logs:
+      level: fatal
+    metrics:
+      level: none
+  pipelines:
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, filter/usage, transform/usage]
+      exporters: [otlp_http/usage]
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, filter/usage, transform/usage]
+      exporters: [otlp_http/usage]

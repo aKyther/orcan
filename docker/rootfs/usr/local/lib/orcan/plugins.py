@@ -181,8 +181,9 @@ def main(argv=None):
     parser.add_argument("--workspace", help="Filter diagnostics activity by workspace")
     parser.add_argument("--tab-id", help="Filter diagnostics activity by opaque pane ID")
     parser.add_argument("--invocation", help="Filter diagnostics activity by managed invocation ID")
+    parser.add_argument("--session-id", help="Filter interactive usage by opaque session ID")
     args = parser.parse_args(argv)
-    filters = {name: getattr(args, name) for name in ("start", "end", "workspace", "tab_id", "invocation")
+    filters = {name: getattr(args, name) for name in ("start", "end", "workspace", "tab_id", "invocation", "session_id")
                if getattr(args, name) is not None}
     if filters and args.command != "diagnostics":
         parser.error("Activity filters require the diagnostics command")

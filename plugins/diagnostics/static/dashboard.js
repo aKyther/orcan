@@ -182,6 +182,8 @@ activity.addEventListener("submit", async event => {
   const generation = ++activityGeneration;
   const output = byId("activity-summary");
   const chartRegion = byId("activity-chart-region");
+  const interactive = byId("interactive-usage");
+  interactive.textContent = "Loading interactive usage…";
   output.textContent = "Loading activity…";
   chartRegion.hidden = true;
   const params = new URLSearchParams();
@@ -201,6 +203,19 @@ activity.addEventListener("submit", async event => {
       `input ${number(report.input_tokens)}, cached ${number(report.cached_input_tokens)}, new ${number(report.new_input_tokens)}, output ${number(report.output_tokens)} tokens`,
       ...(report.point_count > report.points.length ? [`Chart shows the latest ${report.points.length} observations`] : []),
     ].join(" · ");
+    const usage = report.interactive_usage;
+    if (usage?.observations?.length) {
+      interactive.textContent = `${usage.launches_with_usage} launches reported usage; ${number(usage.registered_launches_in_window)} launches registered in this window. Observations may arrive after launch.`;
+      interactive.append(table(
+        ["Client", "Workspace", "Pane ID", "Session ID", "Launch ID", "Model", "Token category", "Observed tokens"],
+        usage.observations.map(row => [row.agent, row.workspace, row.tab_id, row.session_id,
+          row.id, row.model, row.category, number(row.tokens)]),
+      ));
+    } else {
+      interactive.textContent = usage?.enabled
+        ? (usage.ready ? "No interactive usage observed for these filters." : "Interactive receiver unavailable.")
+        : "Interactive collection disabled.";
+    }
     if (!globalThis.Chart) return;
     activityChart ??= chart("activity-chart", [
       { label: "Message bytes", yAxisID: "bytes", borderColor: "#035eaf", showLine: false },
@@ -223,6 +238,7 @@ activity.addEventListener("submit", async event => {
     if (generation !== activityGeneration) return;
     chartRegion.hidden = true;
     output.textContent = "Activity unavailable.";
+    interactive.textContent = "Interactive usage unavailable.";
   }
 });
 

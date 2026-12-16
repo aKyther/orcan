@@ -296,7 +296,7 @@ def test_schema_migration_keeps_history(tmp_path, old_version):
         sqlite.close()
     path.chmod(0o600)
     with diagnostics.connect(root) as db:
-        assert diagnostics.recent(db)["schema"] == 3
+        assert diagnostics.recent(db)["schema"] == 4
         assert diagnostics.recent(db)["runs"][0]["id"] == "old"
 
 

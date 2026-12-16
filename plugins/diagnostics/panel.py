@@ -19,10 +19,12 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 sys.path.append("/usr/local/lib")
-from orcan import diagnostics, workspaces
+import usage_ingest
+from orcan import diagnostics, interactive_usage, workspaces
 
 ROOT = Path(__file__).parent
 STATE = Path(os.environ.get("ORCAN_DIAGNOSTICS_STATE", "/var/lib/orcan-diagnostics"))
+INTERACTIVE_USAGE = os.environ.get("ORCAN_DIAGNOSTICS_INTERACTIVE_USAGE") == "1"
 INTERVAL = int(os.environ.get("ORCAN_DIAGNOSTICS_SAMPLE_INTERVAL", "30"))
 if not 5 <= INTERVAL <= 3600:
     raise ValueError("Diagnostics sampling interval must be between 5 and 3600 seconds")
@@ -163,7 +165,16 @@ async def lifespan(app):
         app.state.sampler = sampler
         sampler.start()
         try:
-            yield
+            with contextlib.ExitStack() as stack:
+                app.state.usage_sink = None
+                if INTERACTIVE_USAGE:
+                    try:
+                        app.state.usage_sink = stack.enter_context(
+                            usage_ingest.serve(STATE)
+                        )
+                    except OSError:
+                        pass
+                yield
         finally:
             finished.set()
             sampler.join(timeout=8)
@@ -265,12 +276,13 @@ def activity(
     workspace: str | None = Query(default=None, max_length=96),
     tab_id: str | None = Query(default=None, max_length=96),
     invocation: str | None = Query(default=None, max_length=96),
+    session_id: str | None = Query(default=None, max_length=96),
 ):
     if not start < end:
         raise HTTPException(400, "Choose an activity window in order")
     try:
         with diagnostics.connect(STATE, readonly=True) as db:
-            return diagnostics.activity_window(
+            report = diagnostics.activity_window(
                 db,
                 start,
                 end,
@@ -278,6 +290,24 @@ def activity(
                 tab_id=tab_id,
                 invocation=invocation,
             )
+            report["interactive_usage"] = {
+                "enabled": INTERACTIVE_USAGE,
+                "ready": getattr(app.state, "usage_sink", None) is not None
+                and usage_ingest.collector_ready(),
+                **(
+                    interactive_usage.usage_window(
+                        db,
+                        start,
+                        end,
+                        workspace=workspace,
+                        tab_id=tab_id,
+                        session_id=session_id,
+                    )
+                    if invocation is None
+                    else {}
+                ),
+            }
+            return report
     except (OSError, sqlite3.Error, ValueError):
         raise HTTPException(503, "Diagnostics history unavailable") from None
 

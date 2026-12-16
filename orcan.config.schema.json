@@ -100,6 +100,11 @@
               "maximum": 65535,
               "description": "Host port"
             },
+            "interactive_usage": {
+              "type": "boolean",
+              "default": false,
+              "description": "Collect local interactive agent usage"
+            },
             "sample_interval_seconds": {
               "type": "integer",
               "default": 30,

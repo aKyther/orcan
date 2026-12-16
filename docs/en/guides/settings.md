@@ -196,6 +196,35 @@ versions remain unavailable. Interactive session context, content typed
 directly into panes, and provider charges are outside this measurement.
 Time alignment does not identify which message caused a model call.
 
+### Collect interactive usage locally
+
+Enable **Diagnostics dashboard** and **Collect local interactive agent usage**
+under **Settings → Services**. Sync and recreate with a compatible image.
+Already-running agents keep their settings. Start `claude` or `codex` as usual
+in an Orcan workspace tab, or resume a conversation through the terminal CLI.
+Direct binary calls and unrecognized option combinations can bypass collection.
+
+Orcan bundles OpenTelemetry Collector core 0.167.0. Its HTTP listener is on
+container loopback and has no published port. Claude Code 2.1.347 uses OTLP
+metrics for new input, output, cache reads and cache creation. Codex 0.177.4
+uses its terminal completion span when it can be linked to a native
+conversation. Existing, managed and ambiguous exporter configurations take
+precedence. Orcan leaves those launches unchanged and reports collection as
+unavailable. The local receiver never forwards telemetry to an external
+destination.
+
+In **Messages and measured input**, select a window and filter by workspace,
+pane or interactive session ID. The separate interactive table shows
+registered launches, observed token categories and opaque session links.
+CLI users can add `--session-id ID` to `orcan plugins diagnostics --start UNIX
+--end UNIX`. An unobserved launch means usage is unavailable. Window
+attribution uses the recorded observation time. No raw session ID, request
+content, account identifier or credential is stored. The receiver can miss
+unflushed exports and launches opened during an outage.
+
+See the [Claude Code monitoring options](https://code.claude.com/docs/en/monitoring-usage)
+and [Codex OpenTelemetry configuration](https://learn.chatgpt.com/docs/config-file/config-advanced#observability-and-telemetry).
+
 See the [Codex non-interactive JSON format](https://learn.chatgpt.com/docs/non-interactive-mode)
 and the [Claude Code structured output format](https://code.claude.com/docs/en/headless).
 

@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Collect opt-in local token usage from supported Claude Code and Codex terminal launches.
 - Show submitted message bytes and observed managed-review token usage in diagnostics.
 - Configure the diagnostics sampling interval in Settings, with a 30-second default and a 5-second minimum.
 - Add a local diagnostics dashboard for workspace activity, review delivery, and resource observations.

@@ -28,6 +28,13 @@
       "env": "ORCAN_DIAGNOSTICS_PORT",
       "help": "Choose a free loopback host port. The executor uses 8765 by default."
     },
+    "interactive_usage": {
+      "type": "boolean",
+      "default": false,
+      "label": "Collect local interactive agent usage",
+      "env": "ORCAN_DIAGNOSTICS_INTERACTIVE_USAGE",
+      "help": "Collect supported token counters from newly launched Claude Code and Codex processes. Existing exporters take precedence. Requires recreation."
+    },
     "sample_interval_seconds": {
       "type": "integer",
       "default": 30,
