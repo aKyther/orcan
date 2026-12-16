@@ -68,6 +68,28 @@ during a conversation. Orcan uses the prompt locally for that lookup. A session
 can also load a short brief at startup. See [Brief compaction](../reference/cli.md#brief-compaction)
 for archiving and updating the handoff.
 
+### Hand off a repeatable task
+
+When a build or test procedure has been verified, update the existing project
+guide with when to use it, the commands, and what a successful run proves.
+Reuse that link or file reference in later assignments. For Orcan, see
+[Testing](../development/testing.md#local-workflow).
+
+Give the receiving agent the task, the procedure to follow, and the result
+you need back. If a saved project decision applies, include its note ID or
+source and the revision at which it was verified. Look up the note before
+including it and check that it still applies to the target checkout.
+
+For a Studio bridge assignment, point both coder and reviewer to
+`docs/development.md#opt-in-check-against-the-real-orcan-bridge` in the
+Orcan Studio checkout. Its named-tabs example shows how to specify the two
+revisions, the applicable contract, and the evidence to return. Ask the coder
+to run it and the reviewer to repeat it independently.
+
+Use the session brief to record which part of the task is complete and what
+needs to happen next. A project note can keep the verified finding and point
+to its source for future tasks.
+
 ## Bounded work under pressure
 
 Use [Terminal layout settings](daily-use.md#adjust-tmux) to choose the scrollback
