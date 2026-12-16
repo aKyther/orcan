@@ -110,10 +110,17 @@ def preview(config: Path, home: Path, arguments: list[str], saved_path: Path | N
              "purpose": "host tool configuration", "create_host_path": False}
             for mount in tool_mounts
         )
-    writable_sources = [
-        Path(mount["source"]) for mount in mounts
-        if not mount["read_only"] and Path(mount["source"]).is_absolute()
-    ] if tool_mounts else []
+    writable_sources = []
+    if tool_mounts:
+        for mount in mounts:
+            source = Path(mount["source"])
+            if not mount["read_only"] and source.is_absolute():
+                try:
+                    source = source.resolve()
+                except (OSError, RuntimeError):
+                    # An unresolvable bind can still overlap lexically.
+                    pass
+                writable_sources.append(source)
     tool_warnings = []
     for mount in tool_mounts:
         source = Path(mount["source"])

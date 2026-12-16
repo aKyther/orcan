@@ -122,3 +122,21 @@ def test_preview_warns_about_a_writable_source_alias(tmp_path):
         "Read-only tool mount example overlaps a writable mount source."
     ]
     assert report["warnings"][0] in up_plan.render(report)
+
+
+def test_preview_warns_about_a_symlinked_writable_root(tmp_path):
+    root = tmp_path / "projects"
+    source = root / "tool"
+    source.mkdir(parents=True)
+    alias = tmp_path / "projects-link"
+    alias.symlink_to(root)
+    config = tmp_path / "orcan.config.json"
+    config.write_text(json.dumps({
+        "workspaces": [],
+        "projects_root": str(alias),
+        "tool_config_mounts": [{"source": str(source), "tool": "example"}],
+    }))
+    report = up_plan.preview(config, tmp_path, [])
+    assert report["warnings"] == [
+        "Read-only tool mount example overlaps a writable mount source."
+    ]
