@@ -207,7 +207,7 @@ explicitly choose a reviewer in another session on the same tmux server.
 orcan-review request --session workspace-b --to reviewer --base origin/main --revision HEAD --text "Check startup flags. Focused CLI and docs checks passed."
 ```
 
-Submission returns after delivery. The sender can continue working. The
+Submission returns after the delivery attempt. The sender can continue working. The
 reviewer receives the committed revision, scope, request ID, and a reply
 command. The request ID fixes the reviewed revision. Replaying the same
 accepted text returns its status without sending it again. From the selected pane, the reviewer publishes the completed result:

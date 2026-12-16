@@ -642,7 +642,10 @@ def group_status(server, root, args, save):
         return
     if not IDENTIFIER.fullmatch(args.id):
         raise ValueError("Invalid tracked review group ID")
-    group = json.loads(group_path(root, args.id).read_text())
+    try:
+        group = json.loads(group_path(root, args.id).read_text())
+    except FileNotFoundError:
+        raise ValueError("Unknown tracked review group") from None
     key = args.author_key
     authorized = same(server.sender, group["author"]) or (
         key is not None
