@@ -67,6 +67,30 @@ a separate Docker daemon/context if those aliases must stay untouched.
 `--no-cache` asks Docker to bypass cached build layers. It does not delete
 cache data or guarantee new base image pulls.
 
+For a terminal and runtime smoke without SDK coverage, use a fresh set of
+the preview selectors above and build a Codex-only image with the optional
+JVM, Go and Rust tools disabled. This still uses the repository Dockerfile.
+The reduced profile leaves more room for image export on a constrained
+worker. Run the same `start`, `dev-doctor`, `dev-smoke` and `dev-stop`
+commands after the build.
+
+```bash
+revision=$(git rev-parse HEAD)
+args=(--build-arg INSTALL_CODEX=1)
+for component in CURSOR CLAUDE GEMINI COPILOT GO RUST JAVA GRADLE MAVEN KOTLIN SCALA SBT; do
+    args+=(--build-arg "INSTALL_$component=0")
+done
+docker build --tag "$ORCAN_PREVIEW_IMAGE" \
+    --label "dev.orcan.preview.commit=$revision" \
+    --build-arg "ORCAN_VERSION=$(cat VERSION)" \
+    --build-arg "USER_UID=$(id -u)" --build-arg "USER_GID=$(id -g)" \
+    "${args[@]}" .
+```
+
+An interrupted export can leave a tag visible in `docker image inspect`.
+Record the build exit status and use the isolated startup and PTY smoke to
+verify that the tagged artifact actually runs.
+
 ### Diagnose build failures
 
 Run `./bin/orcan build --check-space`, `docker context show`,
