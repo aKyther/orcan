@@ -177,7 +177,7 @@ def test_settings_terminal_selection_review_save_and_cancel(tmp_path,save,save_k
 @pytest.mark.parametrize('conflict', [False, True])
 def test_tool_mounts_terminal_draft(tmp_path, conflict):
     host_home = tmp_path / 'host'
-    for tool in ('existing', 'obsolete', 'polarion', 'untouched'):
+    for tool in ('existing', 'existing ', 'obsolete', 'polarion', 'untouched'):
         (host_home / '.config' / tool).mkdir(parents=True)
     env = os.environ | {
         'HOME': str(host_home),
@@ -196,7 +196,7 @@ def test_tool_mounts_terminal_draft(tmp_path, conflict):
     path.write_text(json.dumps({
         'workspaces': [],
         'tool_config_mounts': [
-            {'source': '~/.config/existing', 'tool': 'existing'},
+            {'source': '~/.config/existing ', 'tool': 'existing'},
             {'source': '~/.config/obsolete', 'tool': 'obsolete'},
             untouched,
         ],
@@ -218,8 +218,8 @@ def test_tool_mounts_terminal_draft(tmp_path, conflict):
         until(b'Edit obsolete')
         select_row(master, model, 'tool-mounts', 'edit:0')
         until(b'Edit tool config mount')
-        # Rename and explicitly allow writes, then apply to the draft.
-        os.write(master, b'j\n' + b'\x7f' * len('existing') + b'renamed\nj\nj\n')
+        # Confirm the existing source verbatim, then rename and allow writes.
+        os.write(master, b'\n\nj\n' + b'\x7f' * len('existing') + b'renamed\nj\nj\n')
         until(b'Edit renamed')
         os.write(master, b'k\n')
         until(b'/home/developer/.config/<tool>')
@@ -256,7 +256,7 @@ def test_tool_mounts_terminal_draft(tmp_path, conflict):
         assert proc.wait(timeout=8) == 0
         if not conflict:
             assert json.loads(path.read_text())['tool_config_mounts'] == [
-                {'source': '~/.config/existing', 'tool': 'renamed', 'access': 'rw'},
+                {'source': '~/.config/existing ', 'tool': 'renamed', 'access': 'rw'},
                 untouched,
                 {'source': '~/.config/polarion', 'tool': 'polarion'},
             ]

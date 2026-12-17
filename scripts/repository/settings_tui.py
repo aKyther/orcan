@@ -19,7 +19,6 @@ from context_tui import (
     _COLOR_INFO,
     _COLOR_WARN,
     _init_curses_session,
-    _prompt_line,
 )
 from defaults import PROCESS_DEFAULTS, RESOURCE_DEFAULTS, TMUX_DEFAULTS
 from host_config import host_paths
@@ -29,6 +28,7 @@ from orcan.review_settings import resolve_review
 from orcan.storage_config import resolve as resolve_storage
 from orcan.tmux_layout import NAMES_FIELD, ROLE_PRESET
 from settings_model import SettingsModel
+from terminal_dialog import prompt_line as _prompt_line
 from tool_config_mounts import CONFIG_ROOT
 from tool_config_mounts import resolve as resolve_tool_mounts
 
@@ -405,7 +405,7 @@ def edit_tool_mount(screen, model, index=None):
             if field == 'cancel':
                 return
             if field in ('source', 'tool'):
-                value = _prompt_line(screen, label, entry[field])
+                value = _prompt_line(screen, label, entry[field], exact=field == 'source')
                 if value is not None:
                     entry[field] = value
                     if field == 'tool':

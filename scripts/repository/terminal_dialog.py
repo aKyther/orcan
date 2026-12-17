@@ -27,13 +27,19 @@ def _clip(text: str, cells: int) -> str:
     return result
 
 
-def prompt_line(screen: Any, label: str, initial: str, *, attr: int = 0) -> str | None:
-    """Modal line editor. Empty confirmation keeps initial; cancellation returns None."""
+def prompt_line(
+    screen: Any, label: str, initial: str, *, attr: int = 0, exact: bool = False
+) -> str | None:
+    """Edit a line, preserving literal input in exact mode. Cancellation returns None."""
     buf = list(initial)
     pos = len(buf)
     offset = 0
     focus = 0  # input, confirm, cancel
     old_mouse = None
+
+    def confirmed_value() -> str:
+        value = "".join(buf)
+        return value if exact else value.strip() or initial
 
     def cursor(visible: bool) -> None:
         try:
@@ -127,11 +133,7 @@ def prompt_line(screen: Any, label: str, initial: str, *, attr: int = 0) -> str 
                 if row == 7:
                     for index, (start, title) in enumerate(buttons, 1):
                         if start <= col < start + len(title):
-                            return (
-                                ("".join(buf).strip() or initial)
-                                if index == 1
-                                else None
-                            )
+                            return confirmed_value() if index == 1 else None
                 elif row == 3 and 2 <= col < dialog_width - 2:
                     focus = 0
                     pos = offset
@@ -145,7 +147,7 @@ def prompt_line(screen: Any, label: str, initial: str, *, attr: int = 0) -> str 
                 focus = (focus + (-1 if key == curses.KEY_BTAB else 1)) % 3
                 continue
             if key in ("\n", "\r", curses.KEY_ENTER, 10, 13) or (focus and key == " "):
-                return None if focus == 2 else ("".join(buf).strip() or initial)
+                return None if focus == 2 else confirmed_value()
             if focus:
                 if key in (curses.KEY_LEFT, curses.KEY_RIGHT):
                     focus = 1 if focus == 2 else 2

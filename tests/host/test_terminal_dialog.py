@@ -22,13 +22,17 @@ import curses,json,sys,fcntl,termios
 fcntl.ioctl(0, termios.TIOCSCTTY, 0)
 from pathlib import Path
 from context_tui import _init_curses_session, _prompt_line
+from terminal_dialog import prompt_line
 
 def run(screen):
     screen.keypad(True)
     _init_curses_session()
     screen.addstr(1, 1, "Workspace editor background")
     screen.refresh()
-    value = _prompt_line(screen, sys.argv[2], sys.argv[3])
+    if sys.argv[4] == "True":
+        value = prompt_line(screen, sys.argv[2], sys.argv[3], exact=True)
+    else:
+        value = _prompt_line(screen, sys.argv[2], sys.argv[3])
     assert screen.instr(1, 1, 9).decode() == "Workspace"
     Path(sys.argv[1]).write_text(json.dumps(value))
 
@@ -41,13 +45,18 @@ def dialog(tmp_path):
     processes = []
 
     def start(
-        label="New workspace name", initial="", term="xterm-256color", fragment_size=65536
+        label="New workspace name",
+        initial="",
+        term="xterm-256color",
+        fragment_size=65536,
+        *,
+        exact=False,
     ):
         result = tmp_path / f"result-{len(processes)}.json"
         master, slave = pty.openpty()
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
         process = subprocess.Popen(
-            [sys.executable, "-c", CHILD, str(result), label, initial],
+            [sys.executable, "-c", CHILD, str(result), label, initial, str(exact)],
             stdin=slave,
             stdout=slave,
             stderr=slave,
@@ -163,6 +172,13 @@ def test_click_dialog_actions(dialog, column, expected):
     *_, finish = dialog(initial="feature")
     # SGR left-button release in the Confirm/Cancel row (terminal coordinates).
     assert finish(f"\x1b[<0;{column};15M\x1b[<0;{column};15m".encode()) == expected
+
+
+@pytest.mark.parametrize("confirm", [b"\n", b"\x1b[<0;7;15M\x1b[<0;7;15m"])
+def test_exact_input_preserves_trailing_space_on_confirmation(dialog, confirm):
+    source = "~/.config/tool "
+    *_, finish = dialog(initial=source, exact=True)
+    assert finish(confirm) == source
 
 
 def test_dialog_also_works_without_terminal_colors(dialog):
