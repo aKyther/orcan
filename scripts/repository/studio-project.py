@@ -13,9 +13,10 @@ from pathlib import Path
 from config_io import config_write_lock, dump_config, snapshot_config
 from git_worktrees import (
     ManifestEntry,
-    list_worktrees,
     managed_worktrees_root,
     manifest_upsert,
+    parse_porcelain,
+    registered_checkout_paths,
 )
 from path_guards import checked_workspace_project
 from studio_project_sources import (
@@ -25,6 +26,7 @@ from studio_project_sources import (
     branch_ref,
     git,
     github_api,
+    lock_branch_at,
     pull_request,
     remote_branches,
     resolve_remote,
@@ -109,12 +111,14 @@ def lookup(repo: Path, request: dict, enterprise: str) -> dict:
 def reported(path: Path, cfg: dict, projects: Path, root: Path) -> bool:
     if path.parent == projects and not path.name.startswith("."):
         return True
-    if (
-        path.is_relative_to(root)
-        and not path.is_relative_to(root / "instances")
-        and (path / ".git").is_file()
-    ):
-        return True
+    if path.is_relative_to(root) and not path.is_relative_to(root / "instances"):
+        registry = root / "registry.json"
+        if registry.is_file() and not registry.is_symlink():
+            data = json.loads(registry.read_bytes())
+            if isinstance(data, dict) and path in registered_checkout_paths(
+                root, data.get("worktrees")
+            ):
+                return True
     return any(
         Path(item["path"]) == path
         for workspace in cfg.get("workspaces", [])
@@ -146,6 +150,8 @@ def checkout_plan(
     mode = text(request, "mode")
     path, common, branch, oid, remote, pull = repo, "", "", "", None, None
     existing = False
+    local = ""
+    tracking_mapping: list[str] = []
     if mode == "mount":
         pass
     elif mode == "attach":
@@ -159,7 +165,7 @@ def checkout_plan(
             and not item.prunable
             and item.branch == branch
             and item.head == oid
-            for item in list_worktrees(repo)
+            for item in parse_porcelain(git(repo, "worktree", "list", "--porcelain"))
         ):
             raise Refusal(
                 "The selected directory is not a linked checkout of the reported Git repository."
@@ -204,14 +210,14 @@ def checkout_plan(
                     "diverged",
                 )
             tracking = f"refs/remotes/{remote.name}/{branch}"
-            mappings = git(
+            tracking_mapping = git(
                 repo,
                 "config",
                 "--get-all",
                 f"remote.{remote.name}.fetch",
                 required=False,
             ).splitlines()
-            if mappings not in (
+            if tracking_mapping not in (
                 [f"+refs/heads/*:refs/remotes/{remote.name}/*"],
                 [f"refs/heads/*:refs/remotes/{remote.name}/*"],
                 [f"+{ref}:{tracking}"],
@@ -262,7 +268,7 @@ def checkout_plan(
         raw_path = root / workspace / project
         if raw_path.resolve() != raw_path:
             raise Refusal("The managed checkout path crosses a symlink.")
-        trees = list_worktrees(repo)
+        trees = parse_porcelain(git(repo, "worktree", "list", "--porcelain"))
         found = next(
             (item for item in trees if item.branch == branch and not item.prunable),
             None,
@@ -312,12 +318,14 @@ def checkout_plan(
         "mode": mode,
         "repository": str(repo),
         "common": common,
+        "local_commit": local,
         "workspace": workspace,
         "project": project,
         "destination": str(path),
         "branch": branch,
         "commit": oid,
         "remote": remote,
+        "tracking_mapping": tracking_mapping,
         "pull": pull,
         "existing": existing,
     }
@@ -375,24 +383,29 @@ def create_checkout(repo: Path, plan: dict) -> None:
         finally:
             git(repo, "update-ref", "-d", temporary, required=False)
     local = git(repo, "rev-parse", "--verify", ref, required=False)
-    if local and (local != oid or plan["mode"] == "new"):
+    if local != plan["local_commit"]:
         raise Refusal("The local branch changed. Review again.", "stale")
-    destination = plan["destination"]
-    if local:
-        git(repo, "worktree", "add", "--", destination, branch, timeout=40)
-    else:
-        git(
-            repo,
-            "worktree",
-            "add",
-            "--no-track",
-            "-b",
-            branch,
-            "--",
-            destination,
-            oid,
-            timeout=40,
-        )
+    destination = Path(plan["destination"])
+    git(repo, "worktree", "add", "--detach", "--", str(destination), oid, timeout=40)
+    try:
+        if not local:
+            git(repo, "update-ref", ref, oid, "0" * len(oid))
+        with lock_branch_at(repo, ref, oid):
+            git(destination, "switch", "--no-guess", "--", branch, timeout=20)
+            assert_linked(destination, repo, plan["common"], branch, oid)
+    except (Refusal, OSError):
+        # Remove only this untouched detached checkout. Git refuses removal if
+        # another operation has started using it or written local changes.
+        if git(destination, "rev-parse", "HEAD", required=False) == oid and not git(
+            destination, "symbolic-ref", "-q", "HEAD", required=False
+        ):
+            git(repo, "worktree", "remove", "--", str(destination), required=False)
+        if destination.exists():
+            raise Refusal(
+                f"The branch handoff failed. Inspect the preserved checkout at {destination} before retrying.",
+                "checkout_in_use",
+            ) from None
+        raise
 
 
 def execute(args: argparse.Namespace) -> dict:
@@ -441,7 +454,15 @@ def execute(args: argparse.Namespace) -> dict:
         remote = plan.pop("remote")
         internal = {
             "checked": plan,
-            "url": remote.url if remote else None,
+            "remote": {
+                "name": remote.name,
+                "url": remote.url,
+                "repository": remote.github,
+                "ref": f"refs/heads/{plan['branch']}",
+                "upstream": f"refs/remotes/{remote.name}/{plan['branch']}",
+            }
+            if remote
+            else None,
             "instance": args.instance,
             "config": str(config),
             "revision": hashlib.sha256(cfg.revision).hexdigest(),
@@ -450,7 +471,11 @@ def execute(args: argparse.Namespace) -> dict:
             json.dumps(internal, sort_keys=True).encode()
         ).hexdigest()
         if args.action == "plan":
-            visible = {key: value for key, value in plan.items() if key != "common"}
+            visible = {
+                key: value
+                for key, value in plan.items()
+                if key not in ("common", "tracking_mapping", "local_commit")
+            }
             return {
                 "ok": True,
                 "plan": {
@@ -458,7 +483,11 @@ def execute(args: argparse.Namespace) -> dict:
                     "ready": True,
                     "blockers": [],
                     "review": review,
-                    "remote": remote.display if remote else None,
+                    "remote": f"{remote.name} · {remote.display}"
+                    if remote and remote.github
+                    else remote.name
+                    if remote
+                    else None,
                     "upstream": f"{remote.name}/{plan['branch']}" if remote else None,
                     "changes": [
                         f"{'Keep' if attached else 'Attach'} {destination} as {plan['project']} in {plan['workspace']}"

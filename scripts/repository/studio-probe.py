@@ -15,7 +15,8 @@ import subprocess
 from pathlib import Path
 
 from defaults import RESOURCE_DEFAULTS, TTYD_DEFAULTS
-from git_worktrees import managed_worktrees_root
+from git_worktrees import managed_worktrees_root, registered_checkout_paths
+from studio_project_sources import git_environment
 from studio_terminal_layout import describe as describe_terminal_layout, revision as layout_revision
 from tool_config_mounts import describe as describe_tool_mounts
 
@@ -45,7 +46,8 @@ def git_output(path: Path, *arguments: str) -> str | None:
     """Return a small Git fact without invoking a shell or changing repository state."""
     try:
         result = subprocess.run(
-            ["git", "-C", str(path), *arguments],
+            ["git", "-C", str(path), "-c", "core.fsmonitor=false", *arguments],
+            env=git_environment(),
             capture_output=True,
             text=True,
             timeout=3,
@@ -254,6 +256,9 @@ def context_snapshot(
     # be updated only while clean, and never gain the worktree-parent role.
     worktrees_root = managed_worktrees_root(projects_root, instance)
     registry = read_json(worktrees_root / "registry.json")
+    managed_entries.extend(
+        classify(path) for path in registered_checkout_paths(worktrees_root, registry.get("worktrees"))
+    )
     parent_counts: dict[str, int] = {}
     for entry in registry.get("worktrees") or []:
         if not isinstance(entry, dict):

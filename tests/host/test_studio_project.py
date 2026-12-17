@@ -295,6 +295,18 @@ def test_mount_local_branch_new_branch_and_attach(checkout):
         project="new",
     )
     assert git(created, "rev-parse", "HEAD") == commit
+    configured = json.loads(config.read_text())
+    configured["workspaces"] = [
+        row for row in configured["workspaces"] if row["name"] != "new"
+    ]
+    config.write_text(json.dumps(configured))
+    snapshot = load_script("studio-probe.py").context_snapshot(
+        config, repo.parent, config.parent / "workspaces" / "index.json", "fixture"
+    )
+    assert any(
+        item["path"] == created and item["kind"] == "git_worktree"
+        for item in snapshot["managed_projects"]
+    )
     attached = apply(
         mode="attach", repository=created, workspace="attach", project="attach"
     )
@@ -303,3 +315,88 @@ def test_mount_local_branch_new_branch_and_attach(checkout):
     assert {
         workspace["name"] for workspace in json.loads(config.read_text())["workspaces"]
     } == {"populated", "mount", "local", "new", "attach"}
+
+
+def test_review_pins_remote_name_and_fetch_mapping(checkout, monkeypatch):
+    invoke, repo, config, _, _ = checkout
+    git(repo, "remote", "add", "mirror", git(repo, "remote", "get-url", "origin"))
+    fields = {"mode": "remote", "remote": "origin", "branch": "topic"}
+    reviewed = invoke("plan", **fields)["plan"]
+    before = config.read_bytes()
+
+    def unexpected_creation(*args):
+        pytest.fail("stale review reached checkout creation")
+
+    monkeypatch.setattr(project, "create_checkout", unexpected_creation)
+    with pytest.raises(project.Refusal, match="selection changed"):
+        invoke("apply", review=reviewed["review"], **{**fields, "remote": "mirror"})
+    git(
+        repo,
+        "config",
+        "remote.origin.fetch",
+        "+refs/heads/topic:refs/remotes/origin/topic",
+    )
+    with pytest.raises(project.Refusal, match="selection changed"):
+        invoke("apply", review=reviewed["review"], **fields)
+    assert not (repo.parent / ".worktrees").exists()
+    assert git(repo, "branch", "--list", "topic") == ""
+    assert config.read_bytes() == before
+
+
+def test_branch_move_during_detached_allocation_cannot_change_reviewed_checkout(
+    checkout, monkeypatch
+):
+    invoke, repo, config, original, commit = checkout
+    git(repo, "branch", "topic", commit)
+    fields = {"mode": "local", "branch": "topic"}
+    reviewed = invoke("plan", **fields)["plan"]
+    before = config.read_bytes()
+    project_git = project.git
+    allocated = []
+
+    def competing_update(path, *args, **kwargs):
+        if args[:3] == ("worktree", "add", "--detach"):
+            git(repo, "update-ref", "refs/heads/topic", original, commit)
+            result = project_git(path, *args, **kwargs)
+            allocated.append(git(args[-2], "rev-parse", "HEAD"))
+            return result
+        return project_git(path, *args, **kwargs)
+
+    monkeypatch.setattr(project, "git", competing_update)
+    with pytest.raises(project.Refusal, match="branch changed"):
+        invoke("apply", review=reviewed["review"], **fields)
+    assert allocated == [commit]
+    assert git(repo, "rev-parse", "topic") == original
+    assert reviewed["destination"] not in git(repo, "worktree", "list", "--porcelain")
+    assert config.read_bytes() == before
+
+
+def test_git_children_cannot_read_ambient_api_credentials(checkout, monkeypatch):
+    from types import SimpleNamespace
+
+    import studio_project_sources as sources
+
+    _, repo, _, _, commit = checkout
+    monkeypatch.setenv("GH_TOKEN", "synthetic-cloud-token")
+    monkeypatch.setenv("GH_ENTERPRISE_TOKEN", "synthetic-enterprise-token")
+    monkeypatch.setenv("SSH_AUTH_SOCK", "/synthetic/agent")
+    observed = []
+
+    def run(command, *, env, **kwargs):
+        observed.append(command)
+        assert not {"GH_TOKEN", "GH_ENTERPRISE_TOKEN"}.intersection(env)
+        assert env["SSH_AUTH_SOCK"] == "/synthetic/agent"
+        return SimpleNamespace(returncode=0, stdout=f"{commit}\trefs/heads/topic\n")
+
+    monkeypatch.setattr(
+        sources,
+        "subprocess",
+        SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired),
+    )
+    remote = sources.Remote(
+        "origin",
+        "https://unapproved.example/fixture/P",
+        ("unapproved.example", "fixture", "P"),
+    )
+    assert sources.remote_branches(repo, remote) == {"refs/heads/topic": commit}
+    assert observed[0][-2:] == ["origin", "refs/heads/*"]

@@ -145,6 +145,27 @@ def managed_worktrees_root(projects: Path, instance: str = "") -> Path:
     return root
 
 
+def registered_checkout_paths(root: Path, entries: object) -> list[Path]:
+    """Only existing, canonical linked checkouts in this registry namespace."""
+    if not isinstance(entries, list) or root.resolve() != root:
+        return []
+    paths = []
+    for entry in entries:
+        stored = entry.get("path") if isinstance(entry, dict) else None
+        if not isinstance(stored, str) or not stored:
+            continue
+        path = Path(stored)
+        if (
+            path.is_relative_to(root)
+            and not path.is_relative_to(root / "instances")
+            and path.resolve() == path
+            and (path / ".git").is_file()
+            and not (path / ".git").is_symlink()
+        ):
+            paths.append(path)
+    return list(dict.fromkeys(paths))
+
+
 def managed_root(*, ensure: bool = False) -> Path:
     """Host worktree root, isolated for an explicitly selected named instance."""
     root = managed_worktrees_root(

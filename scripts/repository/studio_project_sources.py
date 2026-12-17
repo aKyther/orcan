@@ -5,8 +5,10 @@ from __future__ import annotations
 import json
 import os
 import re
+import select
 import shutil
 import subprocess
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -24,11 +26,13 @@ class Refusal(ValueError):
         self.code = code
 
 
-def git(repo: Path, *args: str, required: bool = True, timeout: int = 8) -> str:
+def git_environment() -> dict[str, str]:
     env = {
         key: value
         for key, value in os.environ.items()
-        if not key.startswith(("GIT_TRACE", "GIT_CONFIG_", "GIT_SSL_NO_VERIFY"))
+        if not key.startswith(
+            ("GIT_TRACE", "GIT_CONFIG_", "GIT_SSL_NO_VERIFY", "GH_", "GITHUB_")
+        )
     }
     for key in (
         "GIT_DIR",
@@ -44,23 +48,31 @@ def git(repo: Path, *args: str, required: bool = True, timeout: int = 8) -> str:
         GIT_SSH_COMMAND="ssh -o BatchMode=yes -o StrictHostKeyChecking=yes",
         GIT_OPTIONAL_LOCKS="0",
     )
+    return env
+
+
+def git_command(repo: Path, *args: str) -> list[str]:
+    return [
+        "git",
+        "-C",
+        str(repo),
+        "-c",
+        "protocol.ext.allow=never",
+        "-c",
+        "http.sslVerify=true",
+        "-c",
+        "http.followRedirects=false",
+        "-c",
+        "core.hooksPath=/dev/null",
+        *args,
+    ]
+
+
+def git(repo: Path, *args: str, required: bool = True, timeout: int = 8) -> str:
     try:
         result = subprocess.run(
-            [
-                "git",
-                "-C",
-                str(repo),
-                "-c",
-                "protocol.ext.allow=never",
-                "-c",
-                "http.sslVerify=true",
-                "-c",
-                "http.followRedirects=false",
-                "-c",
-                "core.hooksPath=/dev/null",
-                *args,
-            ],
-            env=env,
+            git_command(repo, *args),
+            env=git_environment(),
             capture_output=True,
             text=True,
             errors="replace",
@@ -84,6 +96,40 @@ def git(repo: Path, *args: str, required: bool = True, timeout: int = 8) -> str:
             message = "Git could not read the selected remote. Check Git credentials, SSH trust, CA and network on the server."
         raise Refusal(message, code)
     return result.stdout.strip()
+
+
+@contextmanager
+def lock_branch_at(repo: Path, ref: str, oid: str):
+    """Hold Git's own ref lock while attaching HEAD to the reviewed branch."""
+    process = subprocess.Popen(
+        git_command(repo, "update-ref", "--stdin"),
+        env=git_environment(),
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        bufsize=0,
+    )
+    try:
+        assert process.stdin is not None and process.stdout is not None
+        try:
+            process.stdin.write(f"start\nverify {ref} {oid}\nprepare\n".encode())
+            for expected in (b"start: ok\n", b"prepare: ok\n"):
+                readable, _, _ = select.select([process.stdout], [], [], 5)
+                if not readable or process.stdout.readline() != expected:
+                    raise Refusal(
+                        "The branch changed or is busy. Review again.", "stale"
+                    )
+        except BrokenPipeError:
+            raise Refusal(
+                "The branch changed or is busy. Review again.", "stale"
+            ) from None
+        yield
+    finally:
+        try:
+            process.communicate(b"abort\n", timeout=5)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.communicate()
 
 
 def branch_ref(repo: Path, value: str) -> str:
@@ -220,6 +266,7 @@ def resolve_remote(repo: Path, name: str, *, pr: bool = False) -> Remote:
         try:
             ssh = subprocess.run(
                 ["ssh", "-G", "-l", "git", host],
+                env=git_environment(),
                 capture_output=True,
                 timeout=5,
                 text=True,
