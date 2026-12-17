@@ -15,7 +15,7 @@ import subprocess
 from pathlib import Path
 
 from defaults import RESOURCE_DEFAULTS, TTYD_DEFAULTS
-from git_worktrees import managed_worktrees_root, registered_checkout_paths
+from git_worktrees import managed_worktrees_root, read_managed_registry, registered_checkout_paths
 from studio_project_sources import git_environment
 from studio_terminal_layout import describe as describe_terminal_layout, revision as layout_revision
 from tool_config_mounts import describe as describe_tool_mounts
@@ -255,7 +255,7 @@ def context_snapshot(
     # create branches. Regular configured Git mounts remain distinct: they may
     # be updated only while clean, and never gain the worktree-parent role.
     worktrees_root = managed_worktrees_root(projects_root, instance)
-    registry = read_json(worktrees_root / "registry.json")
+    registry = read_managed_registry(worktrees_root)
     managed_entries.extend(
         classify(path) for path in registered_checkout_paths(worktrees_root, registry.get("worktrees"))
     )

@@ -11,6 +11,7 @@ import subprocess
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -35,10 +36,14 @@ def git_environment() -> dict[str, str]:
         )
     }
     for key in (
+        "GIT_CONFIG",
         "GIT_DIR",
         "GIT_COMMON_DIR",
         "GIT_WORK_TREE",
         "GIT_INDEX_FILE",
+        "GIT_NAMESPACE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
         "GIT_SSH",
         "GIT_SSH_COMMAND",
     ):
@@ -68,11 +73,18 @@ def git_command(repo: Path, *args: str) -> list[str]:
     ]
 
 
-def git(repo: Path, *args: str, required: bool = True, timeout: int = 8) -> str:
+def git(
+    repo: Path,
+    *args: str,
+    required: bool = True,
+    timeout: int = 8,
+    environment: dict[str, str] | None = None,
+    strip: bool = True,
+) -> str:
     try:
         result = subprocess.run(
             git_command(repo, *args),
-            env=git_environment(),
+            env=git_environment() if environment is None else environment,
             capture_output=True,
             text=True,
             errors="replace",
@@ -95,7 +107,7 @@ def git(repo: Path, *args: str, required: bool = True, timeout: int = 8) -> str:
             code = "git_access"
             message = "Git could not read the selected remote. Check Git credentials, SSH trust, CA and network on the server."
         raise Refusal(message, code)
-    return result.stdout.strip()
+    return result.stdout.strip() if strip else result.stdout
 
 
 @contextmanager
@@ -289,15 +301,112 @@ def resolve_remote(repo: Path, name: str, *, pr: bool = False) -> Remote:
     return Remote(name, effective[0], identity)
 
 
+# These Git settings affect authentication and trust for the already approved
+# fetch URL. URL rewrites, includes, alternate commands and verification
+# overrides are intentionally absent from the transport repository.
+_HTTP_AUTH_OPTIONS = frozenset(
+    {
+        "extraheader",
+        "emptyauth",
+        "proxy",
+        "proxyauthmethod",
+        "proxysslcainfo",
+        "proxysslcert",
+        "proxysslkey",
+        "sslcainfo",
+        "sslcapath",
+        "sslcert",
+        "sslkey",
+        "sslcertpasswordprotected",
+        "useragent",
+    }
+)
+
+
+@contextmanager
+def frozen_transport(repo: Path):
+    effective = git(
+        repo,
+        "config",
+        "--includes",
+        "--null",
+        "--get-regexp",
+        r"^(credential|http)\.",
+        required=False,
+        strip=False,
+    )
+    credentials = []
+    for entry in effective.split("\0"):
+        key, separator, value = entry.partition("\n")
+        if separator and (
+            key.startswith("credential.")
+            or (
+                key.startswith("http.")
+                and key.rsplit(".", 1)[-1].lower() in _HTTP_AUTH_OPTIONS
+            )
+        ):
+            credentials.append((key, value))
+    env = git_environment()
+    env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+    env["GIT_CONFIG_COUNT"] = str(len(credentials))
+    for index, (key, value) in enumerate(credentials):
+        env[f"GIT_CONFIG_KEY_{index}"] = key
+        env[f"GIT_CONFIG_VALUE_{index}"] = value
+    object_format = git(repo, "rev-parse", "--show-object-format")
+    if object_format not in ("sha1", "sha256"):
+        raise Refusal("Git did not report a supported repository object format.")
+    with TemporaryDirectory(prefix="orcan-studio-transport-") as directory:
+        transport = Path(directory)
+        git(
+            transport,
+            "init",
+            "--bare",
+            "--template=",
+            f"--object-format={object_format}",
+            environment=env,
+        )
+        yield transport, env
+
+
 def remote_branches(
     repo: Path, remote: Remote, ref: str = "refs/heads/*"
 ) -> dict[str, str]:
+    with frozen_transport(repo) as (transport, env):
+        advertised = git(
+            transport, "ls-remote", "--refs", "--", remote.url, ref, environment=env
+        )
     result = {}
-    for line in git(repo, "ls-remote", "--refs", "--", remote.name, ref).splitlines():
+    for line in advertised.splitlines():
         oid, sep, name = line.partition("\t")
         if sep and OID.fullmatch(oid) and name.startswith("refs/heads/"):
             result[name] = oid
     return result
+
+
+def fetch_reviewed_ref(repo: Path, remote: Remote, ref: str, oid: str) -> None:
+    with frozen_transport(repo) as (transport, env):
+        objects = repo / ".git" / "objects"
+        if not objects.is_dir() or objects.resolve() != objects:
+            raise Refusal("The repository has an unsupported Git object directory.")
+        env["GIT_OBJECT_DIRECTORY"] = str(objects)
+        temporary = "refs/orcan/reviewed"
+        git(
+            transport,
+            "fetch",
+            "--no-tags",
+            "--no-recurse-submodules",
+            "--no-write-fetch-head",
+            "--refmap=",
+            "--",
+            remote.url,
+            f"{ref}:{temporary}",
+            timeout=35,
+            environment=env,
+        )
+        if git(transport, "rev-parse", "--verify", temporary, environment=env) != oid:
+            raise Refusal(
+                "The remote branch changed during fetch. Review the new head.", "stale"
+            )
 
 
 class NoRedirect(HTTPRedirectHandler):

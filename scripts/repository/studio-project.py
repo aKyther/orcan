@@ -6,7 +6,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import uuid
 from contextlib import ExitStack
 from pathlib import Path
 
@@ -16,6 +15,7 @@ from git_worktrees import (
     managed_worktrees_root,
     manifest_upsert,
     parse_porcelain,
+    read_managed_registry,
     registered_checkout_paths,
 )
 from path_guards import checked_workspace_project
@@ -24,6 +24,7 @@ from studio_project_sources import (
     OID,
     Refusal,
     branch_ref,
+    fetch_reviewed_ref,
     git,
     github_api,
     lock_branch_at,
@@ -112,13 +113,9 @@ def reported(path: Path, cfg: dict, projects: Path, root: Path) -> bool:
     if path.parent == projects and not path.name.startswith("."):
         return True
     if path.is_relative_to(root) and not path.is_relative_to(root / "instances"):
-        registry = root / "registry.json"
-        if registry.is_file() and not registry.is_symlink():
-            data = json.loads(registry.read_bytes())
-            if isinstance(data, dict) and path in registered_checkout_paths(
-                root, data.get("worktrees")
-            ):
-                return True
+        registry = read_managed_registry(root)
+        if path in registered_checkout_paths(root, registry.get("worktrees")):
+            return True
     return any(
         Path(item["path"]) == path
         for workspace in cfg.get("workspaces", [])
@@ -358,30 +355,10 @@ def create_checkout(repo: Path, plan: dict) -> None:
     ref = branch_ref(repo, branch)
     remote = plan["remote"]
     if remote:
-        temporary = f"refs/orcan/studio/{uuid.uuid4().hex}"
-        try:
-            git(
-                repo,
-                "fetch",
-                "--no-tags",
-                "--no-recurse-submodules",
-                "--no-write-fetch-head",
-                "--refmap=",
-                "--",
-                remote.url,
-                f"{ref}:{temporary}",
-                timeout=35,
-            )
-            if git(repo, "rev-parse", "--verify", temporary) != oid:
-                raise Refusal(
-                    "The remote branch changed during fetch. Review the new head.",
-                    "stale",
-                )
-            tracking = f"refs/remotes/{remote.name}/{branch}"
-            previous = git(repo, "rev-parse", "--verify", tracking, required=False)
-            git(repo, "update-ref", tracking, oid, previous or "0" * len(oid))
-        finally:
-            git(repo, "update-ref", "-d", temporary, required=False)
+        fetch_reviewed_ref(repo, remote, ref, oid)
+        tracking = f"refs/remotes/{remote.name}/{branch}"
+        previous = git(repo, "rev-parse", "--verify", tracking, required=False)
+        git(repo, "update-ref", tracking, oid, previous or "0" * len(oid))
     local = git(repo, "rev-parse", "--verify", ref, required=False)
     if local != plan["local_commit"]:
         raise Refusal("The local branch changed. Review again.", "stale")
@@ -532,6 +509,8 @@ def execute(args: argparse.Namespace) -> dict:
                     plan["branch"],
                 )
             if created or plan["mode"] == "retry":
+                if (root / "registry.json").is_symlink():
+                    raise ValueError("The managed registry is a symlink.")
                 assert_linked(
                     destination, repo, plan["common"], plan["branch"], plan["commit"]
                 )

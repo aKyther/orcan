@@ -307,6 +307,27 @@ def test_mount_local_branch_new_branch_and_attach(checkout):
         item["path"] == created and item["kind"] == "git_worktree"
         for item in snapshot["managed_projects"]
     ), snapshot["managed_projects"]
+    registry = repo.parent / ".worktrees" / "instances" / "fixture" / "registry.json"
+    saved = registry.with_name("saved-registry.json")
+    registry.rename(saved)
+    registry.symlink_to(saved)
+    hidden = load_script("studio-probe.py").context_snapshot(
+        config, repo.parent, config.parent / "workspaces" / "index.json", "fixture"
+    )
+    assert all(item["path"] != created for item in hidden["managed_projects"])
+    assert all(item["role"] != "worktree_parent" for item in hidden["update_targets"])
+    with pytest.raises(
+        project.Refusal, match="outside this instance's reported inventory"
+    ):
+        invoke(
+            "plan",
+            mode="attach",
+            repository=created,
+            workspace="attach",
+            project="attach",
+        )
+    registry.unlink()
+    saved.rename(registry)
     attached = apply(
         mode="attach", repository=created, workspace="attach", project="attach"
     )
@@ -386,7 +407,22 @@ def test_git_children_cannot_read_ambient_api_credentials(checkout, monkeypatch)
         observed.append(command)
         assert not {"GH_TOKEN", "GH_ENTERPRISE_TOKEN"}.intersection(env)
         assert env["SSH_AUTH_SOCK"] == "/synthetic/agent"
-        return SimpleNamespace(returncode=0, stdout=f"{commit}\trefs/heads/topic\n")
+        if "--get-regexp" in command:
+            return SimpleNamespace(
+                returncode=0,
+                stdout="credential.https://unapproved.example.helper\nfixture-helper\0",
+            )
+        if "--show-object-format" in command:
+            return SimpleNamespace(returncode=0, stdout="sha1\n")
+        if "ls-remote" in command:
+            assert env["GIT_CONFIG_NOSYSTEM"] == "1"
+            assert (
+                env["GIT_CONFIG_KEY_0"]
+                == "credential.https://unapproved.example.helper"
+            )
+            assert env["GIT_CONFIG_VALUE_0"] == "fixture-helper"
+            return SimpleNamespace(returncode=0, stdout=f"{commit}\trefs/heads/topic\n")
+        return SimpleNamespace(returncode=0, stdout="")
 
     monkeypatch.setattr(
         sources,
@@ -399,4 +435,31 @@ def test_git_children_cannot_read_ambient_api_credentials(checkout, monkeypatch)
         ("unapproved.example", "fixture", "P"),
     )
     assert sources.remote_branches(repo, remote) == {"refs/heads/topic": commit}
-    assert observed[0][-2:] == ["origin", "refs/heads/*"]
+    assert observed[-1][-2:] == ["https://unapproved.example/fixture/P", "refs/heads/*"]
+
+
+def test_fetch_cannot_be_rewritten_after_review(checkout, monkeypatch):
+    from pathlib import Path
+
+    invoke, repo, config, _, commit = checkout
+    fields = {"mode": "remote", "remote": "origin", "branch": "topic"}
+    reviewed = invoke("plan", **fields)["plan"]
+    before = config.read_bytes()
+    approved = Path(git(repo, "remote", "get-url", "origin"))
+    alternate = approved.with_name("alternate.git")
+    git(repo, "clone", "--bare", str(approved), str(alternate))
+    assert git(alternate, "rev-parse", "refs/heads/topic") == commit
+    fetch = project.fetch_reviewed_ref
+
+    def redirect(path, remote, ref, oid):
+        approved.rename(approved.with_name("offline.git"))
+        git(repo, "config", f"url.{alternate}.insteadOf", str(approved))
+        assert git(repo, "remote", "get-url", "origin") == str(alternate)
+        fetch(path, remote, ref, oid)
+
+    monkeypatch.setattr(project, "fetch_reviewed_ref", redirect)
+    with pytest.raises(project.Refusal, match="could not read the selected remote"):
+        invoke("apply", review=reviewed["review"], **fields)
+    assert git(repo, "branch", "--list", "topic") == ""
+    assert reviewed["destination"] not in git(repo, "worktree", "list", "--porcelain")
+    assert config.read_bytes() == before

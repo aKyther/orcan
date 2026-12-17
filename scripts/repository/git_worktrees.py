@@ -8,11 +8,12 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from collections.abc import Callable
 from typing import Any
 
 from config_io import _dump_locked, config_write_lock, die
@@ -143,6 +144,22 @@ def managed_worktrees_root(projects: Path, instance: str = "") -> Path:
             die("invalid named instance for managed worktrees")
         root = root / "instances" / instance
     return root
+
+
+def read_managed_registry(root: Path) -> dict[str, Any]:
+    """Read the selected instance's registry without following path aliases."""
+    path = root / "registry.json"
+    try:
+        if root.resolve() != root:
+            return {}
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as stream:
+            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                return {}
+            data = json.load(stream)
+    except (OSError, ValueError, RuntimeError):
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
 def registered_checkout_paths(root: Path, entries: object) -> list[Path]:
