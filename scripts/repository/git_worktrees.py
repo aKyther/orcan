@@ -12,9 +12,10 @@ import subprocess
 import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from collections.abc import Callable
 from typing import Any
 
-from config_io import die
+from config_io import _dump_locked, config_write_lock, die
 from fork_worktrees import ForkSourceError, fetch_fork, worktree_branch
 from path_guards import PathGuardError, checked_workspace_project
 
@@ -196,11 +197,15 @@ def load_manifest() -> list[ManifestEntry]:
     return out
 
 
-def save_manifest(entries: list[ManifestEntry]) -> None:
+def update_manifest(
+    transform: Callable[[list[ManifestEntry]], list[ManifestEntry]],
+) -> None:
     path = manifest_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    payload = {"worktrees": [e.to_dict() for e in entries]}
-    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    with config_write_lock(path):
+        before = load_manifest()
+        entries = transform(before)
+        if entries != before:
+            _dump_locked(path, {"worktrees": [entry.to_dict() for entry in entries]}, None)
 
 
 def manifest_upsert(entry: ManifestEntry) -> None:
@@ -212,27 +217,28 @@ def manifest_upsert(entry: ManifestEntry) -> None:
     worktree path.
     """
     entry_path = str(Path(entry.path).resolve())
-    entries = [e for e in load_manifest() if str(Path(e.path).resolve()) != entry_path]
-    entries.append(entry)
-    save_manifest(entries)
+    def replace(entries: list[ManifestEntry]) -> list[ManifestEntry]:
+        return [e for e in entries if str(Path(e.path).resolve()) != entry_path] + [entry]
+
+    update_manifest(replace)
 
 
 def manifest_remove(
     *, workspace: str, project: str | None = None
 ) -> list[ManifestEntry]:
     """Remove matching entries; return removed list."""
-    before = load_manifest()
-    removed: list[ManifestEntry] = []
-    kept: list[ManifestEntry] = []
-    for e in before:
-        if e.workspace != workspace:
-            kept.append(e)
-            continue
-        if project is not None and e.project != project:
-            kept.append(e)
-            continue
-        removed.append(e)
-    save_manifest(kept)
+    removed = []
+
+    def remove(entries: list[ManifestEntry]) -> list[ManifestEntry]:
+        kept = []
+        for entry in entries:
+            if entry.workspace == workspace and (project is None or entry.project == project):
+                removed.append(entry)
+            else:
+                kept.append(entry)
+        return kept
+
+    update_manifest(remove)
     return removed
 
 
@@ -732,7 +738,7 @@ def cmd_prune(args: argparse.Namespace) -> None:
         for e in stale:
             print(f"  - {e.workspace}/{e.project}: {e.path}")
         entries = [e for e in entries if e not in stale]
-        save_manifest(entries)
+        update_manifest(lambda current: [entry for entry in current if entry not in stale or Path(entry.path).exists()])
         print("  removed from registry.json")
 
     config_stale: list[ManifestEntry] = []
@@ -828,11 +834,8 @@ def cmd_create(args: argparse.Namespace) -> None:
 def cmd_remove(args: argparse.Namespace) -> None:
     path = Path(args.path).resolve()
     remove_worktree(path, force=bool(args.force), allow_unmanaged=bool(args.force))
-    # Update manifest if present
-    entries = load_manifest()
-    kept = [e for e in entries if Path(e.path).resolve() != path]
-    if len(kept) != len(entries):
-        save_manifest(kept)
+    if manifest_path().is_file():
+        update_manifest(lambda entries: [entry for entry in entries if Path(entry.path).resolve() != path])
     print(f"removed: {path}")
 
 

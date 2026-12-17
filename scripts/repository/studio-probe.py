@@ -91,10 +91,22 @@ def git_details(path: Path) -> dict[str, object]:
                     pass
             elif not line.startswith("# "):
                 dirty = True
+    origin = git_output(path, "config", "--get", "remote.origin.url")
+    if origin and "://" in origin:
+        from urllib.parse import urlsplit
+
+        try:
+            parsed = urlsplit(origin)
+            if parsed.password is not None or parsed.query or parsed.fragment or (
+                parsed.scheme in ("http", "https") and parsed.username is not None
+            ):
+                origin = None
+        except ValueError:
+            origin = None
     return {
         "repository_id": hashlib.sha256(str(common_path).encode()).hexdigest()[:16],
         "git_common_dir": str(common_path),
-        "origin_url": git_output(path, "config", "--get", "remote.origin.url"),
+        "origin_url": origin,
         "branch": branch,
         "dirty": dirty,
         "git_status": "unknown" if dirty is None else "dirty" if dirty else "clean",
@@ -502,6 +514,7 @@ def studio_control(
     return {
         "operations": {
             "context_edit": {"available": editable, "reason": context_reason},
+            "project_v1": {"available": editable, "reason": context_reason},
             "context_sync": {"available": editable, "reason": context_reason},
             "parent_update": {
                 "available": shutil.which("git") is not None,

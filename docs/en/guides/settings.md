@@ -4,6 +4,31 @@ Run `orcan settings` in your computer's terminal to change how Orcan starts
 or which tools it installs. Your changes stay in a draft until you review and
 save them.
 
+## Studio branch and pull request access
+
+On a host with a compatible Studio Bridge, Studio can use Git branches and
+open same-repository pull requests from a repository the selected Orcan
+instance already reports. Select a configured fetch remote. Git uses the
+server’s usual Git credentials and host trust. Studio’s GitHub API access is
+separate and uses a token already available to the Orcan process on that server
+or a GitHub CLI login for the exact hostname.
+
+Use a short-lived fine-grained PAT restricted to the intended repositories
+with **Pull requests: Read** where your organization and GitHub version
+support it. Set `GH_TOKEN` for GitHub.com and GitHub Enterprise Cloud with
+data residency, or `GH_ENTERPRISE_TOKEN` for GitHub Enterprise Server.
+Alternatively sign in through GitHub CLI on the server for the exact host.
+For an enterprise hostname, enable the GitHub plugin and configure that exact
+hostname in the selected Orcan instance. Studio does not store the token.
+The lookup requires a single supported fetch URL and rejects Git URL rewrites
+for the selected remote. Install your organization's CA on the server before
+using a private HTTPS endpoint.
+
+Review the branch, commit and checkout path before applying. If the branch
+moves, refresh and review again. Orcan preserves the original checkout and
+its branch. Run Sync explicitly to reconcile the instance after attachment.
+
+
 ## Sections
 
 | To change | Open |

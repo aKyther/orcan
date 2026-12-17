@@ -84,6 +84,18 @@ orcan_cmd_studio() {
             orcan_require_python
             orcan_host_python "${ORCAN_SCRIPTS}/studio-directory.py" "$@"
             ;;
+        project)
+            if [[ $# -ne 3 || "${2:-}" != "--request" ]]; then
+                orcan_usage_error 'usage: orcan studio project sources|plan|apply --request JSON'
+                return
+            fi
+            orcan_require_python
+            orcan_load_config
+            local projects_root="${ORCAN_PROJECTS_ROOT:-${ORCAN_DATA}/sandbox}"
+            orcan_host_python "${ORCAN_SCRIPTS}/studio-project.py" "$@" \
+                --config "${ORCAN_CONFIG_FILE}" --home "${ORCAN_HOME}" \
+                --projects "${projects_root}" --instance "${ORCAN_NAMED_INSTANCE:-}"
+            ;;
         worktree)
             if [[ "${1:-}" != "list" && "${1:-}" != "branches" && "${1:-}" != "plan" && "${1:-}" != "apply" && "${1:-}" != "remove-plan" && "${1:-}" != "remove-apply" ]]; then orcan_usage_error 'usage: orcan studio worktree list|branches|plan|apply|remove-plan|remove-apply …'; return; fi
             orcan_require_python
