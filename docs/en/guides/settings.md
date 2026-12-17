@@ -14,6 +14,7 @@ save them.
 | Memory, CPU and time zone | **Resources** |
 | Terminal windows and history | **Terminal layout** |
 | Where Orcan saves its files | **Host paths** or **Artifact storage** |
+| Host tool configuration directories | **Tool config mounts** |
 | Options without a dedicated form | **Edit all settings as JSON** |
 
 For a service, open **Setup help and examples** to see how to configure it.
@@ -86,6 +87,24 @@ working copies already created on disk. Check the error before closing the draft
 
 Removing a workspace removes its project entries. Removing a managed worktree
 from disk is a separate choice, and local changes block removal.
+
+## Tool config mounts
+
+Open **Tool config mounts** to see mounts for the selected instance. Choose
+**Add mount** or select an existing mount to edit it. Enter an existing host
+directory such as `~/.config/polarion`. Settings suggests a tool name from the
+directory's basename. You can edit the name and check the destination under
+`/home/developer/.config` before applying the change.
+
+New mounts are read-only. Select **Access** to switch to read/write if the tool
+needs to modify the host directory. Choose **Apply to draft** when ready. If
+validation fails, correct the fields in the same form. To delete an entry,
+open it and choose **Remove mount**. **Cancel** or **Escape** keeps the draft
+as it was before opening the form.
+
+Review and save the draft, then run Sync and recreate the selected container
+when your work is saved. The bind hides any files already at its destination
+in the container.
 
 ## Artifact storage and temporary files
 

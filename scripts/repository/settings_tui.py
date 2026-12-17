@@ -29,6 +29,7 @@ from orcan.review_settings import resolve_review
 from orcan.storage_config import resolve as resolve_storage
 from orcan.tmux_layout import NAMES_FIELD, ROLE_PRESET
 from settings_model import SettingsModel
+from tool_config_mounts import CONFIG_ROOT
 from tool_config_mounts import resolve as resolve_tool_mounts
 
 REVIEW_FIELDS = {
@@ -124,14 +125,13 @@ def detail_rows(model, page, width=100):
             (None, 'Save and Sync for new workspace sessions.', ''),
         ] + [(key, key.replace('_', ' ').capitalize(), str(values[key])) for key in fields]
     if page == 'tool-mounts':
-        authored = model.data.get('tool_config_mounts', [])
         return [
-            ('edit', 'Edit tool config mounts (JSON array)', json.dumps(authored)),
+            ('add', 'Add mount', 'Choose a host directory'),
             *((
-                None, entry['target'], f'{entry["source"]} ({entry["access"]})'
-            ) for entry in resolve_tool_mounts(authored)),
-            (None, 'Read-only by default. Save, Sync, then recreate the container.', ''),
-        ]
+                f'edit:{index}', f'Edit {entry["tool"]}',
+                f'{entry["source"]} → {entry["target"]} ({mount_access_label(entry["access"])})',
+            ) for index, entry in enumerate(resolve_tool_mounts(model.data.get('tool_config_mounts', [])))),
+        ] + guidance_rows(['Read-only by default. Save, Sync, then recreate the container.'], width)
     if page=='workspaces':
         workspaces=model.data.get('workspaces',[])
         return [('manage','Open workspace manager','Save or discard this draft first' if model.dirty else 'Workspace changes have their own review/save')]+[(None,ws.get('name','unnamed'),str(len(ws.get('projects',[])))+' projects') for ws in workspaces]
@@ -230,7 +230,7 @@ def row_group(page, key, label):
     return None
 
 
-def draw(screen, model, page, selected, message, top):
+def draw(screen, model, page, selected, message, top, *, form_rows=None):
     screen.erase()
     height, width = screen.getmaxyx()
     columns = max(1, width - 1)
@@ -271,10 +271,13 @@ def draw(screen, model, page, selected, message, top):
         keys = 'Enter Open/edit   Space Toggle   Esc Back   r Review   s Review/save'
     elif page != 'home':
         keys = 'Enter Open/edit   Esc Back   r Review   s Review/save'
+    if form_rows is not None:
+        subtitle = 'Changes apply to the Settings draft.'
+        keys = '↑/↓ Move   Enter Select or toggle access   Esc Cancel'
     text(1, 0, subtitle, curses.A_DIM)
     text(2, 0, '─' * columns, accent)
 
-    items = rows(model, page, max(12, columns - 2))
+    items = rows(model, page, max(12, columns - 2)) if form_rows is None else form_rows
     selected = max(0, min(selected, len(items) - 1))
     lines = []
     selected_start = selected_end = 0
@@ -356,6 +359,83 @@ def edit_json_draft(screen, model):
         if result.returncode:
             raise ValueError("Editor exited unsuccessfully. The draft was kept.")
         model.replace_draft(load_config(path))
+
+
+def mount_access_label(access):
+    return 'Read/write' if access == 'rw' else 'Read-only'
+
+
+def edit_tool_mount(screen, model, index=None):
+    mounts = model.data.get('tool_config_mounts', [])
+    entry = mounts[index].copy() if index is not None else {'source': '', 'tool': ''}
+    title = 'Edit tool config mount' if index is not None else 'Add tool config mount'
+    suggest_name = index is None
+    selected = top = 0
+    error = ''
+    while True:
+        access = entry.get('access', 'ro')
+        fields = [
+            ('source', 'Host directory', entry['source'] or 'e.g. ~/.config/polarion'),
+            ('tool', 'Tool name', entry['tool']),
+            ('access', 'Access', mount_access_label(access)),
+            ('apply', 'Apply to draft', ''),
+        ]
+        if index is not None:
+            fields.append(('remove', 'Remove mount', ''))
+        fields.append(('cancel', 'Cancel', 'Keep the previous draft'))
+        fields.append((None, 'Container destination', f'{CONFIG_ROOT}/{entry["tool"] or "<tool>"}'))
+        first_error = len(fields)
+        if error:
+            fields.extend(guidance_rows(error.splitlines(), screen.getmaxyx()[1] - 4))
+        selected, _, top = draw(screen, model, title, selected, '', top, form_rows=fields)
+        try:
+            key = screen.get_wch()
+        except curses.error:
+            continue
+        except KeyboardInterrupt:
+            return
+        if key in ('\x1b', curses.KEY_LEFT, 'q'):
+            return
+        if key in (curses.KEY_DOWN, 'j'):
+            selected = min(len(fields) - 1, selected + 1)
+        elif key in (curses.KEY_UP, 'k'):
+            selected = max(0, selected - 1)
+        elif key in ('\n', '\r', curses.KEY_ENTER, ' '):
+            field, label, _ = fields[selected]
+            if field == 'cancel':
+                return
+            if field in ('source', 'tool'):
+                value = _prompt_line(screen, label, entry[field])
+                if value is not None:
+                    entry[field] = value
+                    if field == 'tool':
+                        suggest_name = False
+                    elif suggest_name:
+                        entry['tool'] = Path(value.removeprefix('~/')).name
+            elif field == 'access':
+                if access == 'ro':
+                    entry['access'] = 'rw'
+                elif index is not None and 'access' in mounts[index]:
+                    entry['access'] = 'ro'
+                else:
+                    entry.pop('access')
+            elif field in ('apply', 'remove'):
+                proposed = mounts.copy()
+                if field == 'remove':
+                    if not confirm(screen, f'Remove {mounts[index]["tool"]} from the draft?'):
+                        continue
+                    proposed.pop(index)
+                elif index is None:
+                    proposed.append(entry)
+                else:
+                    proposed[index] = entry
+                try:
+                    model.set_tool_config_mounts(proposed)
+                except (TypeError, ValueError, OSError, SystemExit) as exc:
+                    error = f'Validation error: {exc}'
+                    selected = first_error
+                else:
+                    return
 
 
 def run_screen(screen,model):
@@ -479,9 +559,8 @@ def run_screen(screen,model):
                     resolve_review({'review': proposed})
                     model.data['review'] = proposed
             elif page == 'tool-mounts':
-                value = _prompt_line(screen, items[selected][1], items[selected][2])
-                if value is not None:
-                    model.set_tool_config_mounts(json.loads(value))
+                edit_tool_mount(screen, model, None if item == 'add' else int(item.split(':')[1]))
+                message = ''
             elif page == 'tmux' and item in ('count', 'preset'):
                 model.set_tmux(NAMES_FIELD, list(ROLE_PRESET) if item == 'preset' else None)
             elif page in ('container','tmux'):

@@ -32,6 +32,29 @@ def select_row(master, model, page, key, *, action=b"\n"):
     os.write(master, b"j" * indices[0] + action)
 
 
+def terminal_output(master, proc):
+    def until(needle):
+        output = bytearray()
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline:
+            ready, _, _ = select.select([master], [], [], 0.1)
+            if ready:
+                try:
+                    chunk = os.read(master, 65536)
+                except OSError:
+                    break
+                if not chunk:
+                    break
+                output.extend(chunk)
+                if needle in output:
+                    return
+            if proc.poll() is not None:
+                break
+        raise AssertionError(f'Terminal did not show {needle!r}: {bytes(output[-1800:])!r}')
+
+    return until
+
+
 # Exercise each editor's save flow. Cancel and the alternate save shortcut
 # are shared by all pages, so one case each covers those paths.
 @pytest.mark.parametrize(
@@ -77,20 +100,7 @@ def test_settings_terminal_selection_review_save_and_cancel(tmp_path,save,save_k
         env['VISUAL'] = shlex.join([sys.executable, str(editor)])
     proc=subprocess.Popen([str(ROOT/'bin/orcan'),'settings'],cwd=tmp_path if section == 'agent-review' else ROOT,env=env,stdin=slave,stdout=slave,stderr=slave,close_fds=True)
     os.close(slave)
-    output=bytearray()
-
-    def until(needle):
-        deadline=time.monotonic()+8
-        while time.monotonic()<deadline:
-            ready,_,_=select.select([master],[],[],0.1)
-            if ready:
-                try:chunk=os.read(master,65536)
-                except OSError:break
-                if not chunk:break
-                output.extend(chunk)
-                if needle in output:return
-            if proc.poll() is not None:break
-        raise AssertionError('Terminal did not show '+repr(needle)+': '+repr(bytes(output[-1800:])))
+    until = terminal_output(master, proc)
 
     try:
         until(b'Orcan settings')
@@ -157,6 +167,101 @@ def test_settings_terminal_selection_review_save_and_cancel(tmp_path,save,save_k
                 assert 'plugins' not in cfg
         else:assert path.read_bytes()==before
         assert not (tmp_path/'mounts').exists()
+    finally:
+        if proc.poll() is None:
+            proc.terminate()
+            proc.wait(timeout=5)
+        os.close(master)
+
+
+@pytest.mark.parametrize('conflict', [False, True])
+def test_tool_mounts_terminal_draft(tmp_path, conflict):
+    host_home = tmp_path / 'host'
+    for tool in ('existing', 'obsolete', 'polarion', 'untouched'):
+        (host_home / '.config' / tool).mkdir(parents=True)
+    env = os.environ | {
+        'HOME': str(host_home),
+        'TERM': 'xterm-256color',
+        'ORCAN_INSTANCES_ROOT': str(tmp_path),
+        'ORCAN_DATA': str(tmp_path / 'data'),
+        'ORCAN_RUNTIME_DIR': str(tmp_path / 'mounts'),
+        'CONFIG': '',
+    }
+    instance_home = tmp_path / 'instances' / 'tools'
+    instance_home.mkdir(parents=True)
+    path = instance_home / 'orcan.config.json'
+    default_path = tmp_path / 'orcan.config.json'
+    default_path.write_text('{"workspaces":[]}')
+    untouched = {'source': '~/.config/untouched', 'tool': 'untouched', 'access': 'rw'}
+    path.write_text(json.dumps({
+        'workspaces': [],
+        'tool_config_mounts': [
+            {'source': '~/.config/existing', 'tool': 'existing'},
+            {'source': '~/.config/obsolete', 'tool': 'obsolete'},
+            untouched,
+        ],
+    }))
+    before = path.read_bytes()
+    model = tui.SettingsModel(path, home=instance_home)
+    master, slave = pty.openpty()
+    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 28, 120, 0, 0))
+    proc = subprocess.Popen(
+        [str(ROOT / 'bin/orcan'), '--instance', 'tools', 'settings'],
+        cwd=ROOT, env=env, stdin=slave, stdout=slave, stderr=slave, close_fds=True,
+    )
+    os.close(slave)
+    until = terminal_output(master, proc)
+
+    try:
+        until(b'Orcan settings')
+        select_row(master, model, 'home', 'tool-mounts')
+        until(b'Edit obsolete')
+        select_row(master, model, 'tool-mounts', 'edit:0')
+        until(b'Edit tool config mount')
+        # Rename and explicitly allow writes, then apply to the draft.
+        os.write(master, b'j\n' + b'\x7f' * len('existing') + b'renamed\nj\nj\n')
+        until(b'Edit renamed')
+        os.write(master, b'k\n')
+        until(b'/home/developer/.config/<tool>')
+        os.write(master, b'\n~/.config/missing\n')
+        until(b'~/.config/missing')
+        os.write(master, b'jjj\n')
+        until(b'Tool config directory is missing or inaccessible')
+        # Return from the error to the host field and replace its retained value.
+        os.write(master, b'kkkkkk\n')
+        until(b'~/.config/missing')
+        os.write(master, b'\x7f' * len('~/.config/missing') + b'~/.config/polarion\n')
+        until(b'polarion')
+        os.write(master, b'jjj\n')
+        until(b'Edit polarion')
+        # Cancel an access change on the entry that will remain in the draft.
+        os.write(master, b'jjj\njj\njjj\n')
+        # Open the preceding entry, decline its removal, then confirm removal.
+        os.write(master, b'k\njjjj\n')
+        until(b'Remove obsolete from the draft?')
+        os.write(master, b'n\n\ny\nr')
+        until(b'Tool config mounts need Sync and container recreation')
+        assert path.read_bytes() == before
+        if conflict:
+            path.write_bytes(before + b'\n')
+        os.write(master, b's')
+        until(b'Save the reviewed settings?')
+        os.write(master, b'y\n')
+        if conflict:
+            until(b'configuration changed; reload before applying')
+            os.write(master, b'q')
+            until(b'Discard unsaved changes?')
+            os.write(master, b'y\n')
+            assert path.read_bytes() == before + b'\n'
+        assert proc.wait(timeout=8) == 0
+        if not conflict:
+            assert json.loads(path.read_text())['tool_config_mounts'] == [
+                {'source': '~/.config/existing', 'tool': 'renamed', 'access': 'rw'},
+                untouched,
+                {'source': '~/.config/polarion', 'tool': 'polarion'},
+            ]
+        assert default_path.read_text() == '{"workspaces":[]}'
+        assert not (tmp_path / 'mounts').exists()
     finally:
         if proc.poll() is None:
             proc.terminate()
