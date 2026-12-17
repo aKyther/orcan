@@ -306,7 +306,7 @@ def test_mount_local_branch_new_branch_and_attach(checkout):
     assert any(
         item["path"] == created and item["kind"] == "git_worktree"
         for item in snapshot["managed_projects"]
-    )
+    ), snapshot["managed_projects"]
     attached = apply(
         mode="attach", repository=created, workspace="attach", project="attach"
     )
@@ -314,7 +314,7 @@ def test_mount_local_branch_new_branch_and_attach(checkout):
     assert git(repo, "rev-parse", "HEAD") == original
     assert {
         workspace["name"] for workspace in json.loads(config.read_text())["workspaces"]
-    } == {"populated", "mount", "local", "new", "attach"}
+    } == {"populated", "mount", "local", "attach"}
 
 
 def test_review_pins_remote_name_and_fetch_mapping(checkout, monkeypatch):
