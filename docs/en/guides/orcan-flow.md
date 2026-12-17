@@ -80,6 +80,12 @@ you need back. If a saved project decision applies, include its note ID or
 source and the revision at which it was verified. Look up the note before
 including it and check that it still applies to the target checkout.
 
+When review is authorized and a reviewer is available, the coder asks for an
+independent check of the committed changes, especially when they cross layers
+or affect existing users. The request names the base and committed revision,
+what to examine, and the checks already run. The coder records the outcome
+in the handoff. See [Agent review](settings.md#agent-review).
+
 For a Studio bridge assignment, point both coder and reviewer to
 `docs/development.md#opt-in-check-against-the-real-orcan-bridge` in the
 Orcan Studio checkout. Its named-tabs example shows how to specify the two

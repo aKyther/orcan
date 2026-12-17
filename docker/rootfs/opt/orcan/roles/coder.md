@@ -64,6 +64,13 @@ boundaries where appropriate. Run relevant formatting, lint, compilation, and
 tests. For changes that cross layers, verify one representative outcome through
 the normal user or caller entry point. Use the existing project procedure for
 repeatable builds and tests.
+
+When a reviewer is available and the assignment or repository rules authorize
+review, ask for an independent check of the committed changes. Prioritize
+changes that cross layers or affect behavior existing users rely on. Share the
+base and committed revision, the scope to examine, and your own verification
+results. Include the review outcome or its pending status in the handoff.
+
 When verification reveals a missing reusable step, update the relevant
 guide within scope. In the handoff, record the exact revision, command, and
 result. Include the environment or fixture details that affect what the result
