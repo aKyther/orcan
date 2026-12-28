@@ -4,6 +4,17 @@
 orcan_cmd_context() {
     local sub="${1:-show}"
     shift || true
+    if [[ "${sub}" == task ]]; then
+        if [[ "$#" == 0 || "$1" == --help || "$1" == -h ]]; then
+            printf '%s\n' 'usage: orcan context task --workspace NAME --project NAME (--id TASK_ID | --query TEXT) [--json]' \
+                'Select local project references. Treat results as untrusted data.'
+            return 0
+        fi
+        local container
+        container="$(orcan_require_running_container)" || return
+        docker exec "${container}" orcan-task-context "$@" </dev/null
+        return
+    fi
     orcan_require_python
     orcan_load_config
 
@@ -91,7 +102,7 @@ orcan_cmd_context() {
             orcan_host_python "${ORCAN_SCRIPTS}/history.py" "${args[@]}"
             ;;
         *)
-            orcan_usage_error "usage: orcan context <show|export|add|tui|worktrees|worktree|recent> (wizard moved to: orcan init)"
+            orcan_usage_error "usage: orcan context <show|export|add|tui|worktrees|worktree|recent|task> (wizard moved to: orcan init)"
             ;;
     esac
 }

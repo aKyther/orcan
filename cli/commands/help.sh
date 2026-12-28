@@ -32,7 +32,7 @@ Find information:
   help      Show this help
 
 Other tools:
-  context   View or edit workspaces and manage Git worktrees
+  context   Manage workspaces and Git worktrees, find task context
   plugins   List plugins, run host commands or check service status
   gh        Run Linux GitHub CLI with this instance's explicit file profile
   executor  Run reviewed project checks in the background

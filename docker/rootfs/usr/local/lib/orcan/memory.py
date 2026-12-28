@@ -14,6 +14,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -133,19 +134,32 @@ def show(root: Path, identifier: str) -> dict:
     return result
 
 
-def search(root: Path, query: str, limit: int = 3, budget: int = 3000) -> dict:
+def search(
+    root: Path,
+    query: str,
+    limit: int = 3,
+    budget: int = 3000,
+    *,
+    metadata_only: bool = False,
+    deadline: float | None = None,
+) -> dict:
     if not 1 <= limit <= 10 or not 512 <= budget <= 12000 or len(query) > 500:
-        raise ValueError(
-            "Use limit 1..10, budget 512..12000 bytes and query <=500 characters"
-        )
+        raise ValueError("Use limit 1..10, budget 512..12000 bytes and query <=500 characters")
     tokens = re.findall(r"\w+", query.lower())[:20]
     if not tokens:
         return {"matches": [], "truncated": False}
     expression = " OR ".join('"' + token + '"*' for token in tokens)
     try:
         with database(root, read_only=True) as db:
+            if deadline is not None:
+                db.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 65536)
+                db.set_progress_handler(lambda: int(time.monotonic() >= deadline), 1000)
+                db.execute("PRAGMA trusted_schema=OFF")
+            projection = (
+                "n.tags" if metadata_only else "snippet(note_search,3,'','',' … ',48) AS excerpt"
+            )
             rows = db.execute(
-                """SELECT n.id,n.title,n.sources,n.sha256,n.updated,snippet(note_search,3,'','',' … ',48) AS excerpt,bm25(note_search,0,4,3,1) AS rank
+                f"""SELECT n.id,n.title,n.sources,n.sha256,n.updated,{projection},bm25(note_search,0,4,3,1) AS rank
             FROM note_search JOIN notes n ON n.id=note_search.id WHERE note_search MATCH ? ORDER BY rank,n.id LIMIT ?""",
                 (expression, limit + 1),
             ).fetchall()
@@ -156,7 +170,10 @@ def search(root: Path, query: str, limit: int = 3, budget: int = 3000) -> dict:
         value = dict(row)
         value.pop("rank")
         value["sources"] = json.loads(value["sources"])
-        value["excerpt"] = value["excerpt"][:800]
+        if metadata_only:
+            value["tags"] = json.loads(value["tags"])
+        else:
+            value["excerpt"] = value["excerpt"][:800]
         candidate = {**result, "matches": result["matches"] + [value]}
         if len(json.dumps(candidate, ensure_ascii=False).encode()) > budget - 30:
             result["truncated"] = True

@@ -57,6 +57,7 @@ by `orcan setup` or Settings.
 | `orcan migrate [--yes] [--no-symlink]` | Move configured projects under the managed root (`ORCAN_PROJECTS_ROOT`); dry-run unless `--yes` — fewer future container recreates |
 | `orcan settings [--cli]` | Terminal UI for startup plugins, agent/image selection, container and tmux settings, with review/save and a workspace-manager entry. `--cli` retains the sequential wizard. |
 | `orcan sandbox pull [--dry-run] [--root /absolute/path] [--exclude PATTERN] [--timeout SECONDS] [--json]` | Recursively discover parent Git checkouts and pull their current upstream with `--ff-only`, without rebase, autostash or submodule recursion. Skip dirty parents, worktrees, bare repos, detached HEAD, ongoing Git operations and missing upstreams. Continue after errors; return 1 if any repository fails. Dry-run does not fetch or change refs. |
+| `orcan context task --workspace NAME --project NAME (--id TASK_ID \| --query TEXT) [--json]` | [Select task context](../guides/terminal-ui.md#select-task-context) on demand in the running container. |
 | `orcan context show` | List workspaces + path-parity summary |
 | `orcan context export WORKSPACE [--container]` | Export a VS Code workspace from the prepared configuration. Defaults to host paths. |
 | `orcan context add PATH` | Add a project (`--workspace`, `--force`) |

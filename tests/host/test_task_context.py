@@ -1,0 +1,205 @@
+"""Project context must never discover other tasks by reading unrelated worktrees."""
+
+import json
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+from orcan import agent_inbox, memory, task_context
+
+ROOT = Path(__file__).resolve().parents[2]
+BIN = ROOT / "docker/rootfs/usr/local/bin"
+pytestmark = pytest.mark.integration
+
+
+@pytest.fixture
+def project(tmp_path, monkeypatch):
+    root, one, two = [tmp_path / p for p in ("space", "checkout", "sibling")]
+    root.mkdir()
+    one.mkdir()
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("ORCAN_WORKSPACE_NAME", "space")
+    monkeypatch.setenv("ORCAN_CONFIG", str(tmp_path / "config.json"))
+
+    def git(*args):
+        return subprocess.check_output(
+            [
+                "git",
+                "-C",
+                one,
+                "-c",
+                "user.name=Fixture",
+                "-c",
+                "user.email=test@example.invalid",
+                *args,
+            ],
+            text=True,
+            timeout=5,
+        ).strip()
+
+    git("init", "-q", "-b", "main")
+    git("commit", "--allow-empty", "-qm", "private subject")
+    git("worktree", "add", "-q", "-b", "branch", two)
+    projects = [{"name": "payments", "path": str(one)}, {"name": "copy", "path": str(two)}]
+    (root / ".manifest.json").write_text(json.dumps({"projects": projects}))
+    (tmp_path / "config.json").write_text(
+        json.dumps({"workspaces": [{"name": "space", "root": str(root), "projects": projects}]})
+    )
+    (one / "tests").mkdir()
+    (one / "tests/test_retry.py").write_text("private")
+    (one / "retry.py").write_text("private")
+    (one / "alias").symlink_to(one / "retry.py")
+    return root, one, two, git("rev-parse", "HEAD")
+
+
+def cli(cwd, *args):
+    return subprocess.check_output(
+        [BIN / "orcan-task-context", *args], cwd=cwd, text=True, timeout=8
+    )
+
+
+def test_task_and_query_references(project, tmp_path):
+    root, one, two, sha = project
+    store = memory.project_store(one)
+    memory.remember(
+        store,
+        "decision",
+        "Retry design",
+        "private note",
+        ["decision"],
+        ["tests/test_retry.py:9", "../outside", "alias"],
+    )
+    memory.remember(store, "protocol", "Retry protocol", "private note", [], ["retry.py"])
+    memory.remember(root, "no", "Retry private workspace", "private", [], [])
+    previous = agent_inbox.propose(
+        root,
+        {"project": "payments", "title": "Retry already done", "files": ["retry.py"]},
+        policy="auto",
+    )
+    agent_inbox.claim(root, previous.stem, "worker")
+    agent_inbox.complete(
+        root, previous.stem, outcome="done", result={"output": "private"}, commit=sha
+    )
+    other = agent_inbox.propose(root, {"project": "copy", "title": "Retry private task"})
+    task = agent_inbox.propose(
+        root,
+        {
+            "project": "payments",
+            "title": "Retry change",
+            "goal": "private",
+            "files": [
+                "tests/test_retry.py",
+                "/outside",
+                "../bad",
+                "alias",
+                "retry.py",
+                "cmd;touch",
+            ],
+        },
+    )
+    raw = cli(one, "--id", task.stem, "--json")
+    assert len(raw.encode()) <= task_context.MAX_BYTES
+    assert all(
+        value not in raw
+        for value in ("private", str(tmp_path), "alias", "outside", "cmd;", other.stem)
+    )
+    items = json.loads(raw)["items"]
+    assert items[0]["source"] == task.stem
+    assert all(item["reason"] for item in items)
+    assert {item["kind"] for item in items} == {"note", "decision", "task", "test", "file"}
+    assert len({item["source"] for item in items}) == len(items)
+    assert (
+        next(item for item in items if item["source"] == previous.stem)["git"]["result_commit"]
+        == sha
+    )
+    assert not json.loads(cli(two, "--id", task.stem, "--json"))["items"]
+    shared = cli(two, "--query", "retry")
+    assert (
+        "Retry design" in shared
+        and "Retry already done" not in shared
+        and "tests/test_retry.py" not in shared
+    )
+    assert "No matching references" in cli(one, "--query", "zzunmatched")
+    assert previous.stem in cli(one, "--query", sha[:12])
+    assert previous.stem in cli(one, "--query", "main")
+    assert "Retry design" in cli(
+        root, "--workspace", "space", "--project", "payments", "--query", "retry"
+    )
+
+
+def test_budget_unsafe_input_and_scope(project, tmp_path, monkeypatch):
+    root, one, _, _ = project
+    for i in range(8):
+        agent_inbox.propose(root, {"title": "Retry " + "ą" * 150, "project": "payments"})
+    raw = cli(one, "--query", "retry", "--json")
+    assert len(raw.encode()) <= task_context.MAX_BYTES
+    assert json.loads(raw)["warnings"]
+    assert not (root / ".orcan/memory").exists()
+    assert not (memory.project_store(one) / ".orcan/memory").exists()
+    for args in (
+        ["--id", "../bad"],
+        ["--query", "x" * 501],
+        ["--project", "unlisted", "--query", "retry"],
+    ):
+        with pytest.raises(subprocess.CalledProcessError):
+            cli(one, *args)
+    with pytest.raises(subprocess.CalledProcessError):
+        cli(root, "--query", "retry")
+    result = task_context.select(root, one, "payments", "", "retry", 0)
+    assert not result["items"] and result["warnings"]
+    manifest = root / ".manifest.json"
+    manifest.rename(tmp_path / "manifest")
+    manifest.symlink_to(tmp_path / "manifest")
+    with pytest.raises(subprocess.CalledProcessError):
+        cli(one, "--query", "retry")
+
+
+def test_host_dispatch_uses_literal_arguments(project):
+    assert "--query" in subprocess.check_output(
+        [ROOT / "bin/orcan", "context", "task", "--help"], text=True
+    )
+    script = """
+    set -eu
+    source cli/commands/context.sh
+    orcan_require_running_container() { echo fixture; }
+    docker() {
+        [[ "$1 $2 $3" == "exec fixture orcan-task-context" ]] || return 42
+        shift 2
+        "$@"
+    }
+    orcan_cmd_context task --workspace space --project payments --query 'literal; echo bad' --json
+    """
+    raw = subprocess.check_output(
+        ["bash", "-c", script],
+        cwd=ROOT,
+        text=True,
+        env={**os.environ, "PATH": f"{BIN}:{os.environ['PATH']}"},
+    )
+    assert not json.loads(raw)["items"]
+
+
+def test_non_git_label_must_be_unique(tmp_path, monkeypatch):
+    space = tmp_path / "space"
+    project = tmp_path / "first"
+    second = tmp_path / "second"
+    for path in (space, project, second):
+        path.mkdir()
+    monkeypatch.setenv("HOME", str(tmp_path))
+    config = tmp_path / "config.json"
+    monkeypatch.setenv("ORCAN_CONFIG", str(config))
+    monkeypatch.setenv("ORCAN_WORKSPACE_NAME", "team")
+
+    def configure(paths):
+        projects = [{"name": "payments", "path": str(path)} for path in paths]
+        config.write_text(
+            json.dumps({"workspaces": [{"name": "team", "root": str(space), "projects": projects}]})
+        )
+        (space / ".manifest.json").write_text(json.dumps({"projects": projects}))
+
+    configure([project])
+    task = agent_inbox.propose(space, {"project": "payments", "title": "Retry plain"})
+    assert task.stem in cli(project, "--query", "Retry")
+    configure([project, second])
+    with pytest.raises(subprocess.CalledProcessError):
+        cli(second, "--id", task.stem)
