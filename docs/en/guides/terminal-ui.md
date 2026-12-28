@@ -373,7 +373,10 @@ is up to 14 days with 25,000 rows per event table. Older data, unsupported
 client versions, collection outages and unflushed observations can leave
 gaps. The report lists supported adapters, not the version of any unobserved
 launch. A disabled or missing store has no measurements to report. At most
-500 groups are shown. Unsafe, busy or incompatible stores may be unavailable.
+500 groups are shown. The reader skips active SQLite journals, including
+WAL files, to avoid modifying shared memory or returning an old snapshot.
+Retry with **Ctrl+R** after writes finish. A leftover journal can keep
+the view unavailable. Unsafe and incompatible stores are skipped.
 
 #### Resource snapshot
 

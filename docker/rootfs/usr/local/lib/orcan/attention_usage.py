@@ -35,24 +35,44 @@ def timezone(name=None):
         raise ValueError from exc
 
 
+class BusyStore(Exception):
+    """The database may have uncheckpointed changes."""
+
+
+def fingerprint(directory, path):
+    # A mode=ro WAL reader can update shared memory or recreate sidecars.
+    # Only open a quiescent main file, and reject concurrent checkpoints.
+    for suffix in ("-wal", "-shm", "-journal"):
+        try:
+            Path(f"{path}{suffix}").lstat()
+        except FileNotFoundError:
+            continue
+        raise BusyStore
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        raise ValueError
+    parent = directory.lstat()
+    if not stat.S_ISDIR(parent.st_mode):
+        raise ValueError
+    if any(entry.st_uid != os.getuid() or entry.st_mode & 0o077 for entry in (info, parent)):
+        raise ValueError
+    return (
+        info.st_dev,
+        info.st_ino,
+        info.st_size,
+        info.st_mtime_ns,
+        info.st_ctime_ns,
+        parent.st_ctime_ns,
+    )
+
+
 @contextmanager
 def reader(directory):
     if not directory.is_absolute() or directory.resolve() != directory:
         raise ValueError
     path = directory / "observations.sqlite"
-    wal, shm = (Path(f"{path}-{suffix}") for suffix in ("wal", "shm"))
-    active = os.path.lexists(wal) or os.path.lexists(shm)
-    for entry in [directory, path] + ([wal, shm] if active else []):
-        info = entry.lstat()
-        if info.st_uid != os.getuid() or info.st_mode & 0o077:
-            raise ValueError
-        if entry != directory and (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1):
-            raise ValueError
-    # SQLite can create WAL sidecars even with mode=ro on a closed database.
-    if os.path.lexists(f"{path}-journal"):
-        raise ValueError
-    before = path.stat()
-    uri = path.as_uri() + "?mode=ro" + ("" if active else "&immutable=1")
+    before = fingerprint(directory, path)
+    uri = path.as_uri() + "?mode=ro&immutable=1"
     with closing(sqlite3.connect(uri, uri=True, timeout=0.1)) as db:
         db.row_factory = sqlite3.Row
         db.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 65536)
@@ -64,8 +84,8 @@ def reader(directory):
         if db.execute("PRAGMA user_version").fetchone()[0] != diagnostics.SCHEMA_VERSION:
             raise ValueError
         yield db
-        if not active and (os.path.lexists(wal) or before != path.stat()):
-            raise ValueError
+        if before != fingerprint(directory, path):
+            raise BusyStore
 
 
 def rows(db, sql, bounds):
@@ -233,6 +253,10 @@ def snapshot(period="today", group="workspace", zone=None, now=None):
     try:
         with reader(Path(os.environ.get("ORCAN_DIAGNOSTICS_STATE", ""))) as db:
             items, registered, observed = collect(db, start.timestamp(), end, zone, group)
+    except BusyStore:
+        report["status"] = "unavailable"
+        warnings.append("Diagnostics busy or journal present. Retry after writes finish.")
+        return report
     except (OSError, sqlite3.Error, ValueError, TypeError, OverflowError, RuntimeError):
         report["status"] = "unavailable"
         warnings.append("Diagnostics missing, busy, unsafe or unsupported")

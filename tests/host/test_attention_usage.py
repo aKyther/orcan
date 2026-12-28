@@ -2,8 +2,10 @@
 
 import json
 import os
+import sqlite3
 import subprocess
 import time
+from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -54,8 +56,8 @@ def test_private_replay_and_resume(state):
         launch(db, "missing", "codex", "bank", NOW - 1)
         event = interactive.Completion("a" * 32, "c" * 16, 3, {"input": 50, "output": 10})
         interactive.store_observations(db, item, [(SESSION, event)], NOW - 4)
-        snapshot = usage.snapshot(now=NOW)
-        assert snapshot["status"] == "ok"
+        db.commit()
+        assert usage.snapshot(now=NOW)["status"] == "unavailable"
     before = {p.name: p.stat().st_mtime_ns for p in state.iterdir()}
     data = usage.snapshot(group="session", now=NOW)
     assert data["registered_launches"] == 3 and data["launches_with_usage"] == 2
@@ -95,10 +97,10 @@ def test_managed_coverage(state):
                 output_tokens=10,
                 cache_write_tokens=5,
             )
-        db.commit()
-        (item,) = usage.snapshot(now=NOW)["items"]
-        assert item["round_starts"] == 1 and item["invocations"] == 2
-        assert item["input"] == 200 and item["cache_hit_ratio"] == 0.4
+    (item,) = usage.snapshot(now=NOW)["items"]
+    assert item["round_starts"] == 1 and item["invocations"] == 2
+    assert item["input"] == 200 and item["cache_hit_ratio"] == 0.4
+    with d.connect(state) as db:
         emit("partial", "model_called")
         emit("partial:usage", "model_usage", request="different", input_tokens=900)
     data = usage.snapshot(now=NOW)
@@ -176,8 +178,7 @@ def test_limits_and_isolation(state, monkeypatch):
     seed(state, NOW - 5)
     with d.connect(state) as db:
         launch(db, "new", "codex", "other", NOW - 1)
-        db.commit()
-        assert usage.snapshot(now=NOW)["registered_launches"] == 2
+    assert usage.snapshot(now=NOW)["registered_launches"] == 2
     monkeypatch.setattr(usage, "LIMIT", 1)
     result = usage.snapshot(now=NOW)
     assert len(result["items"]) == 1 and "1 of 2" in str(result["warnings"])
@@ -187,3 +188,59 @@ def test_limits_and_isolation(state, monkeypatch):
     (state / "observations.sqlite-wal").touch(mode=0o600)
     assert usage.snapshot(now=NOW)["status"] == "unavailable"
     assert not (state / "observations.sqlite-shm").exists()
+
+
+def contents(state):
+    return {entry.name: entry.read_bytes() for entry in state.iterdir()}
+
+
+def test_wal_never_opens_or_updates_sidecars(state, monkeypatch):
+    seed(state, NOW - 5)
+    with closing(sqlite3.connect(state / "observations.sqlite")) as writer:
+        for i in range(2):
+            launch(writer, str(i), "codex", "bank", NOW - 1)
+            writer.commit()
+            before = contents(state)
+            assert "observations.sqlite-shm" in before
+            assert usage.snapshot(now=NOW)["status"] == "unavailable"
+            assert contents(state) == before
+
+        # Closing the writer after detecting WAL must never lead to a
+        # normal SQLite open on the now checkpointed main file.
+        original = Path.lstat
+        checkpoint = {}
+
+        def close_after_stat(path):
+            result = original(path)
+            if path.name == "observations.sqlite-wal":
+                writer.close()
+                checkpoint.update(contents(state))
+            return result
+
+        with monkeypatch.context() as patch:
+            patch.setattr(Path, "lstat", close_after_stat)
+            assert usage.snapshot(now=NOW)["status"] == "unavailable"
+            assert list(checkpoint) == ["observations.sqlite"]
+            assert contents(state) == checkpoint
+    assert usage.snapshot(now=NOW)["registered_launches"] == 3
+    assert contents(state) == checkpoint
+
+
+def test_checkpoint_during_open_discards_snapshot(state, monkeypatch):
+    seed(state, NOW - 5)
+    connect = sqlite3.connect
+    checkpoint = {}
+
+    def race(address, **kwargs):
+        assert "immutable=1" in address
+        with closing(connect(state / "observations.sqlite")) as db:
+            launch(db, "new", "codex", "bank", NOW - 1)
+            db.commit()
+        checkpoint.update(contents(state))
+        return connect(address, **kwargs)
+
+    monkeypatch.setattr(sqlite3, "connect", race)
+    result = usage.snapshot(now=NOW)
+    assert result["status"] == "unavailable" and not result["items"]
+    assert list(checkpoint) == ["observations.sqlite"]
+    assert contents(state) == checkpoint
