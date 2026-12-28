@@ -15,7 +15,6 @@ from itertools import islice
 from pathlib import Path
 
 from orcan import agent_inbox, agent_signals, workspaces
-from orcan.review import review_state_path
 
 MAX_WORKSPACES = 64
 MAX_RECORDS = 512
@@ -203,6 +202,8 @@ class Snapshot:
                 )
 
     def workspace(self, ws: dict, config: Path) -> None:
+        from orcan.review import review_state_path
+
         name = clean(ws["name"])
         root = Path(ws["root"])
         if not root.is_absolute() or "\0" in str(root) or not root.is_dir():
@@ -296,11 +297,27 @@ def main() -> int:
     views.add_argument("--agents", action="store_true", help="show tracked interactive launches")
     parser.add_argument("--json", action="store_true", help="output a JSON snapshot")
     parser.add_argument("--popup", nargs=2, type=int, help=argparse.SUPPRESS)
+    parser.add_argument("--status", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--next-alert", nargs=2, type=int, help=argparse.SUPPRESS)
+    parser.add_argument(
+        "--state",
+        default="",
+        choices=("working", "permission_requested", "turn_ended"),
+        help=argparse.SUPPRESS,
+    )
     args = parser.parse_args()
+    if args.status:
+        from orcan.attention_tmux import refresh_status
+
+        return refresh_status()
+    if args.next_alert:
+        from orcan.attention_tmux import next_alert
+
+        return next_alert(*args.next_alert)
     if args.popup:
         from orcan.attention_tmux import popup
 
-        return popup(*args.popup)
+        return popup(*args.popup, args.state)
     data = snapshot()
     rows = [item for item in data.items if item.agent] if args.agents else data.rows(args.history)
     if args.json:

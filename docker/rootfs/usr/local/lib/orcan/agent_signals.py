@@ -255,7 +255,8 @@ def handle(agent: str, raw: bytes, started: int) -> None:
             "-t",
             pane,
             f"#{{==:#{{{OPTION}}},{before}}}",
-            f"set-option -p -t {pane} {OPTION} {value}",
+            f"set-option -p -t {pane} {OPTION} {value} ; "
+            f"set-option -g @orcan_until {update.at + FRESH_SECONDS + 15}",
             "display-message -p changed",
         ):
             return

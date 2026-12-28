@@ -8,6 +8,7 @@ import os
 import pty
 import select
 import shutil
+import signal
 import subprocess
 import termios
 import time
@@ -156,6 +157,46 @@ def test_partial_metadata_and_bounded_reads(config, tmp_path, monkeypatch):
     assert "Workspace configuration unavailable" in attention.snapshot().warnings
 
 
+def test_counter_priority_and_linked_panes():
+    def row(state, pane, session=1):
+        return attention.Item(
+            "one",
+            "tmux",
+            "live",
+            "tab",
+            agent="codex",
+            target=f"${session}:@1.%{pane}",
+            agent_state=state,
+            launch=str(pane),
+        )
+
+    panes = [row("unknown", 1), row("stale", 2)]
+    assert attention_tmux.summarize(panes) == (
+        {"permission_requested": 0, "working": 0, "turn_ended": 0},
+        {},
+    )
+    for index, state in enumerate(reversed(attention_tmux.MARKERS), 3):
+        panes.extend([row(state, index), row(state, index, 2)])
+        counts, markers = attention_tmux.summarize(panes)
+        assert markers == {"@1": state}
+    assert counts == {"permission_requested": 1, "working": 1, "turn_ended": 1}
+
+
+def test_counter_refresh_skips_workspace_snapshot(monkeypatch):
+    commands = []
+
+    def tmux(*args):
+        commands.append(args)
+        if args[0] == "list-panes":
+            raise TimeoutError
+        return ""
+
+    monkeypatch.setattr(attention_tmux, "tmux", tmux)
+    monkeypatch.setattr(attention, "snapshot", lambda: pytest.fail("workspace scan"))
+    assert attention_tmux.refresh_status() == 0
+    assert len(commands) == 2 and commands[1].count("?") == 3
+
+
 def test_switch_rejects_replaced_client_or_moved_pane(monkeypatch):
     calls = []
 
@@ -241,17 +282,22 @@ def test_popup_exact_client_and_pane(config, tmp_path, width, height):
         clients.append((process, master))
         return master
 
+    def click(label):
+        x = screen.display[-1].index(label) + 2
+        y = len(screen.display)
+        return f"\x1b[<0;{x};{y}M\x1b[<0;{x};{y}m".encode()
+
     def expect(text, keys=b"", *, closed=False):
         if keys:
             os.write(fd, keys)
-        end = time.monotonic() + 5
+        end = time.monotonic() + 12
         while time.monotonic() < end:
             if select.select([fd], [], [], 0.1)[0]:
                 stream.feed(os.read(fd, 65536))
                 display = "\n".join(screen.display)
                 if text in display and (not closed or "╭" not in display):
                     return
-        pytest.fail(f"Missing {text!r} in {screen.display!r}")
+        pytest.fail(f"Missing {text!r} status={screen.display[-1]!r} in {screen.display!r}")
 
     conf = []
     for name in ("options", "keybindings", "theme", "status"):
@@ -275,7 +321,9 @@ def test_popup_exact_client_and_pane(config, tmp_path, width, height):
         tmux("new-window", "-t", "other:", "-n", "Previous", "sleep 60")
         tmux("select-window", "-t", "other:1")
         fd = attach()
-        expect("Home")
+        expect("Run:0")
+        expect("No recent agent alerts", b"\0N")
+        expect("Run:0", b"\x1b")
         attach()
         expect("[Attention]", b"\0A")
         expect("[History]", b"\t")
@@ -363,6 +411,21 @@ def test_popup_exact_client_and_pane(config, tmp_path, width, height):
             return {row["agent"]: row["agent_state"] for row in json.loads(raw)["items"]}
 
         assert agents() == {"codex": "permission_requested", "claude": "working"}
+        expect("Ask:1")
+        if "Run:1" not in screen.display[-1]:
+            expect("Run:1")
+        assert "Ask:1" in screen.display[-1]
+        if width == 120:
+            screen.resize(lines=24, columns=80)
+            termios.tcsetwinsize(fd, (24, 80))
+            clients[0][0].send_signal(signal.SIGWINCH)
+            expect("Run:1")
+        expect("Filter working", click("Run:1"))
+        assert "claude" in str(screen.display) and "codex" not in str(screen.display)
+        expect("Run:1", b"\x1b", closed=True)
+        expect("Filter permission_requested", click("Ask:1"))
+        assert "codex" in str(screen.display) and "claude" not in str(screen.display)
+        expect("Run:1", b"\x1b", closed=True)
         for pane in (codex, claude):
             encoded = tmux("display", "-p", "-t", pane, "#{@orcan_attention}")
             assert b"private-" not in base64.urlsafe_b64decode(encoded)
@@ -393,8 +456,30 @@ def test_popup_exact_client_and_pane(config, tmp_path, width, height):
         expect("Builder", b"\r", closed=True)
         state = tmux("list-clients", "-F", "#{client_pid} #{session_name} #{pane_id}").splitlines()
         assert f"{clients[0][0].pid} alpha {codex}" in state
+        if "End:1" not in screen.display[-1]:
+            expect("End:1")
+        expect("Writer", b"\0N", closed=True)
+        assert "E " in screen.display[-1]
+        assert (
+            f"{clients[0][0].pid} other {claude}"
+            in tmux("list-clients", "-F", "#{client_pid} #{session_name} #{pane_id}").splitlines()
+        )
+        expect("Builder", b"\0N", closed=True)
+        assert "? " in screen.display[-1]
+        expect("Filter turn_ended", click("End:1"))
+        expect("End:1", b"\x1b", closed=True)
+        expect("Filter permission_requested", click("Ask:1"))
+        second, descriptor = clients.pop()
+        os.close(descriptor)
+        second.wait(timeout=5)
         tmux("respawn-pane", "-k", "-t", codex, "sleep 30")
+        expect("Target unavailable", b"\r")
+        expect("No matches", b"\x12")
+        os.write(fd, b"\x1b")
         assert agents() == {"claude": "turn_ended"}
+        expect("Ask:0", closed=True)
+        expect("Writer", b"\0N", closed=True)
+        expect("Already at the only alert", b"\0N")
     finally:
         subprocess.run([*base, "kill-server"], env=env, check=False)
         for process, master in clients:

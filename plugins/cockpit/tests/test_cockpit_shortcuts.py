@@ -59,6 +59,8 @@ def test_cli_shows_codex_copy_shortcut_near_close_prompt():
 
 def test_cli_advertises_attention_popup():
     assert "Ctrl+Space A" in render_plaintext()
+    assert "Ctrl+Space N" in render_plaintext()
+    assert "bind N " in KEYBINDINGS.read_text()
     assert any(
         line.startswith("bind A ") and "orcan-attention --popup" in line
         for line in KEYBINDINGS.read_text().splitlines()

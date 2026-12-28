@@ -169,6 +169,33 @@ if another window takes its name. **Ctrl+R** refreshes, **Ctrl+U** clears
 filters and **Esc** returns. To start a closed workspace, use **Ctrl+Space**,
 then **s**.
 
+The bottom bar counts recent signals across all sessions on this instance's
+tmux server. Click **Run** (`working`), **Ask** (`permission_requested`)
+or **End** (`turn_ended`) to open Agents with that exact filter. A request
+may already have been answered. A turn ending says nothing about task
+success. **Ctrl+R** refreshes the filtered list. **Ctrl+U** clears the
+filter. **Enter** checks the launch and the selected state again.
+
+Tabs keep the native activity dot, title and role. A split window shows
+one additional colored marker, in priority order: **?** permission request,
+**!** turn error, **×** interrupted, **E** turn ended, **R** working.
+Each tracked pane counts once, including windows linked across sessions.
+Errors and interruptions have markers and appear in Attention without
+increasing any of the three counters.
+
+Press **Ctrl+Space**, then **N** to cycle through recent requests, errors,
+interruptions and turn endings in ascending pane ID order, wrapping at
+the end. Lowercase **n** still selects the next window. If only the
+current pane qualifies, no alert exists, or the chosen target changed,
+a message explains why the client stayed put.
+
+The bar shares a snapshot between clients, typically refreshed every
+five seconds while signals may be fresh. Changes can take a refresh to
+appear. Unknown, stale, dead or replaced launches drop out of the counts.
+A **?** instead of a number means the snapshot is pending, unavailable
+or incomplete. The same 512-pane limit applies. The bar reads tmux and
+process metadata only. It never opens workspace files or scans the inbox.
+
 From the host, run `orcan attention` or `orcan attention --history --json`.
 Inside the container use `orcan-attention`. JSON contains `items` and
 `warnings`. Only live rows have a `target`, valid on that tmux server.
@@ -240,6 +267,7 @@ is needed.
 | Keys | Action |
 | --- | --- |
 | `A` | Open [Orcan Attention](#orcan-attention) |
+| `N` | Visit the next recent agent alert |
 | `r` | Reload `/etc/tmux/tmux.conf` |
 | `s` / `w` | Switch orcan workspace session |
 | `W` | Choose window (IDE-style) |

@@ -91,7 +91,89 @@ def live_panes(sessions: Mapping[tuple[str, str], str], warnings: set[str]) -> l
     return sorted(panes, key=lambda p: (p.workspace, p.visit_rank is None, p.visit_rank))
 
 
-def switch(client_pid: int, server_pid: int, target: str, launch: str = "") -> bool:
+# Ordered by the marker priority for split windows.
+MARKERS = ("permission_requested", "turn_error", "interrupted", "turn_ended", "working")
+COUNTERS = ("working", "permission_requested", "turn_ended")
+
+
+def summarize(panes: list[Item]) -> tuple[dict[str, int], dict[str, str]]:
+    counts = dict.fromkeys(COUNTERS, 0)
+    windows = {}
+    seen = set()
+    for item in panes:
+        state = item.agent_state
+        if state not in MARKERS or item.launch in seen:
+            continue
+        seen.add(item.launch)  # A linked window can appear in several sessions.
+        if state in counts:
+            counts[state] += 1
+        window = item.target.split(":")[1].split(".")[0]
+        windows.setdefault(window, set()).add(state)
+    return counts, {
+        window: next(state for state in MARKERS if state in states)
+        for window, states in windows.items()
+    }
+
+
+def refresh_status() -> int:
+    """One bounded read and one batch write, shared by every attached client."""
+    warnings = set()
+    counts, markers = summarize(live_panes({}, warnings))
+    now = int(time.time())
+    values = {"due": str(now + 4), "valid": str(now + 15)}
+    for state, count in counts.items():
+        values[state] = "?" if warnings else str(count)
+    # Store only validated window IDs, never titles or other display text.
+    for state in MARKERS:
+        values["tabs_" + state] = (
+            "|" + "|".join(window for window, marker in markers.items() if marker == state) + "|"
+        )
+    args = []
+    for key, value in values.items():
+        args.extend(("set-option", "-g", "@orcan_" + key, value, ";"))
+    try:
+        tmux(*args[:-1])
+    except TMUX_ERRORS:
+        return 1
+    return 0
+
+
+def next_alert(client: int, server: int) -> int:
+    try:
+        lines = tmux("list-clients", "-F", "#{pid} #{client_pid} #{client_name} #{pane_id}")
+        matches = [
+            line.split() for line in lines.splitlines() if line.startswith(f"{server} {client} ")
+        ]
+        if len(matches) != 1 or len(matches[0]) != 4:
+            return 1
+        _, _, name, current = matches[0]
+        if not re.fullmatch(r"/dev/pts/[0-9]+", name) or not re.fullmatch(r"%[0-9]+", current):
+            return 1
+        warnings = set()
+        targets = {}
+        for item in live_panes({}, warnings):
+            if item.agent_state in agent_signals.ALERTS:
+                targets.setdefault(int(item.target.split("%")[1]), item)
+        here = int(current[1:])
+        other = targets.keys() - {here}
+        if warnings:
+            message = "Agent list unavailable or incomplete."
+        elif other:
+            item = targets[min(other, key=lambda pid: (pid < here, pid))]
+            if switch(client, server, item.target, item.launch, item.agent_state):
+                return 0
+            message = "Agent changed. Try again."
+        else:
+            message = "Already at the only alert." if targets else "No recent agent alerts."
+        tmux("display-message", "-c", name, message)
+        return 0
+    except TMUX_ERRORS:
+        return 1
+
+
+def switch(
+    client_pid: int, server_pid: int, target: str, launch: str = "", state: str = ""
+) -> bool:
     if not TARGET.fullmatch(target):
         return False
     try:
@@ -110,7 +192,7 @@ def switch(client_pid: int, server_pid: int, target: str, launch: str = "") -> b
             value = tmux("display-message", "-p", "-t", target, "#{pane_pid} #{@orcan_attention}")
             owner, _, raw = value.partition(" ")
             signal = agent_signals.current(raw, str(server_pid), target.split(".")[1], owner)
-            if not signal or signal.run != launch:
+            if not signal or signal.run != launch or (state and signal.state != state):
                 return False
         tmux("switch-client", "-c", names[0], "-t", target)
         return True
@@ -128,11 +210,11 @@ def draw(screen, y: int, text: str, style: int = 0) -> None:
         pass  # The client may have resized between getmaxyx and draw.
 
 
-def picker(screen, client: int, server: int) -> None:
+def picker(screen, client: int, server: int, state: str = "") -> None:
     curses.set_escdelay(40)
     screen.keypad(True)
     data = snapshot()
-    view, index, query, notice = 0, 0, "", ""
+    view, index, query, notice = 3 if state else 0, 0, "", ""
     workspace = None
     while True:
         height, width = screen.getmaxyx()
@@ -146,6 +228,12 @@ def picker(screen, client: int, server: int) -> None:
             ]
         if view == 3:
             rows = [row for row in rows if row.agent]
+            if state:
+                unique = {}
+                for row in rows:
+                    if row.agent_state == state:
+                        unique.setdefault(row.launch, row)
+                rows = list(unique.values())
         if query:
             rows = [row for row in rows if query.casefold() in row.line().casefold()]
         index = max(0, min(index, len(rows) - 1))
@@ -155,10 +243,12 @@ def picker(screen, client: int, server: int) -> None:
         tabs = ("Attention", "History", "Panes", "Agents")
         heading = "   ".join(f"[{tab}]" if i == view else tab for i, tab in enumerate(tabs))
         draw(screen, 0, f"{heading}    {index + 1 if rows else 0}/{len(rows)}   UTC", curses.A_BOLD)
-        prompt = f"Filter {workspace or 'all'} > {query}"
+        prompt = f"Filter {state or workspace or 'all'} > {query}"
         draw(screen, 1, prompt)
         if not rows:
-            message = "No tracked launches." if view == 3 and not query else "No matches."
+            message = (
+                "No tracked launches." if view == 3 and not query and not state else "No matches."
+            )
             draw(screen, 3, message + " Tab changes view. Ctrl+U clears the filter.")
         for i, item in enumerate(rows[offset : offset + page], offset):
             draw(screen, 3 + i - offset, item.line(), curses.A_REVERSE if i == index else 0)
@@ -174,6 +264,8 @@ def picker(screen, client: int, server: int) -> None:
         notice = ""
         if key == "\x1b":
             return
+        if key in ("\t", "\x01", "\x15"):
+            state = ""
         if key == "\t":
             view, workspace, index, query = (view + 1) % len(tabs), None, 0, ""
         elif key == "\x01":
@@ -185,7 +277,7 @@ def picker(screen, client: int, server: int) -> None:
         elif key in ("\r", "\n", curses.KEY_ENTER) and rows:
             selected = rows[index]
             if selected.target:
-                if switch(client, server, selected.target, selected.launch):
+                if switch(client, server, selected.target, selected.launch, state):
                     return
                 notice = "Target unavailable. Ctrl+R refreshes the list."
             elif any(row.target and row.workspace == selected.workspace for row in data.items):
@@ -205,9 +297,9 @@ def picker(screen, client: int, server: int) -> None:
             query, index = query + key, 0
 
 
-def popup(client: int, server: int) -> int:
+def popup(client: int, server: int, state: str = "") -> int:
     try:
-        curses.wrapper(picker, client, server)
+        curses.wrapper(picker, client, server, state)
     except (KeyboardInterrupt, curses.error):
         return 1
     return 0
