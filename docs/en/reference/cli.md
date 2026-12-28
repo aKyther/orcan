@@ -84,7 +84,7 @@ by `orcan setup` or Settings.
 | `orcan publish` | Push an all-agents `orcan:latest` (**manual**; partial images are refused) |
 | `orcan url` | Print the browser terminal URL when the current startup enables it through saved settings or startup flags. See [Browser terminal address](#browser-terminal-address). |
 | `orcan enter` / `orcan go-in` | Resume the last workspace used on the tmux server, or select one with `--choose`. Use `--launcher` for Cockpit, `--scratch` for a project-free tmux session, `--shell` for zsh, or `--tmux [SESSION]` to attach to an existing session. |
-| `orcan attention [--history \| --agents] [--filter TEXT] [--json]` | Read [Orcan Attention](../guides/terminal-ui.md#orcan-attention) in the running container. Use `--agents` for interactive signals, `--history` for [work and decisions](../guides/terminal-ui.md#search-work-history), `--filter TEXT` to match all words and `--json` for structured output. |
+| `orcan attention [--history \| --agents \| --resources] [--filter TEXT] [--json]` | Read [Orcan Attention](../guides/terminal-ui.md#orcan-attention) in the running container. Use `--resources` for a one-time resource sample, `--agents` for interactive signals, `--history` for [work and decisions](../guides/terminal-ui.md#search-work-history), `--filter TEXT` to match all words and `--json` for structured output. |
 | `orcan attach WORKSPACE` | Create or resume a workspace's tmux session in the current terminal. Pass the configured workspace name. Over SSH, allocate a terminal with `ssh -tt HOST 'orcan attach WORKSPACE'`. |
 | `orcan update` | Dev channel: fast-forward this checkout to `origin/main` |
 | `orcan upgrade [--to VERSION]` | Release channel: newest release tag `vX.Y.Z` (default), or `--to` pins one (up or down) |

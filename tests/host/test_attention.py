@@ -379,7 +379,21 @@ def test_popup_exact_client_and_pane(config, tmp_path, width, height):
         tmux("set", "-gu", "@orcan_reader")
         tmux("source-file", str(CONF / "status.conf"))
         assert tmux("show", "-gv", "@orcan_reader") in {str(proc.pid) for proc, _ in clients}
+        from .test_attention_resources import process as stat_fixture
+
+        proc = tmp_path / "fake-proc"
+        proc.mkdir()
+        owner = int(tmux("display", "-p", "-t", target, "#{pane_pid}"))
+        stat_fixture(proc, owner, 1, 100)
+        observer = tmp_path / "orcan-attention"
+        observer.symlink_to(ROOT / "tests/host/fixtures/attention-resources-client")
         expect("[Attention]", b"\0A")
+        assert (tmp_path / "using-fixtures").exists()
+        expect("Visible processes: 1", b"\x07", row="beta")
+        stat_fixture(proc, owner + 10000, owner, 101)
+        expect("Visible processes: 2", b"\x12")
+        expect("[Attention]", b"\x1b")
+        observer.unlink()
         expect("[History]", b"\t")
         expect("Restore sync", b"mobile restore")
         assert "Never display" not in str(screen.display)

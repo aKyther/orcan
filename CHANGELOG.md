@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Sample CPU, memory and process counts with `orcan attention --resources` or Ctrl+G inside Attention.
 - Search task checkout observations in History and link an explicit Git result with `orcan-inbox complete --commit`.
 - Search completed work, archived brief headings and decisions tagged `decision` in tmux History and `orcan attention --history --filter TEXT`.
 - Click agent counts in the tmux bar to filter Attention, see tab markers and press Ctrl+Space N to visit the next agent alert.

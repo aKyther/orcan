@@ -280,6 +280,31 @@ Search by branch, worktree name or commit ID with
 **←** and **→** on a task to inspect its observations and explicit result.
 JSON separates the `git` events from `git.result_commit`.
 
+#### Resource snapshot
+
+Run `orcan attention --resources` or add `--json`. In native tmux press
+**Ctrl+Space A**, then **Ctrl+G**. Use **↑↓** to scroll, **Ctrl+R** for
+a new sample and **Esc** to return. There is no background sampler or
+retained history.
+
+The first line shows CPU usage in cores and current memory for the visible
+cgroup v2 root. One core means one fully occupied logical CPU during the
+sample. The process count covers readable, non-zombie processes in the
+visible PID namespace. These scopes can differ. Do not add them together.
+
+Workspace rows are estimates. Orcan reads Linux process statistics twice,
+about 200 ms apart. It follows parent PIDs to a live pane and checks its
+workspace, PID and start time across both observations. Each visible PID
+counts once. Conflicting links, unrecognized sessions, orphans and
+unpaired processes fall under **unassigned / shared**. Short-lived work
+can be missed. RSS includes shared pages and can overstate physical memory.
+
+The two scans each allow up to 4,096 processes and a 350 ms scan budget.
+Workspace mapping uses up to 512 panes and 64 configured workspaces.
+Warnings indicate gaps. Unavailable metrics show `n/a` or JSON `null`.
+Only an explicit request samples resources. No agent telemetry, process
+arguments, environment or terminal text are used for attribution.
+
 #### Interactive agent signals
 
 Start `codex` or `claude` normally in an interactive Orcan tmux shell.

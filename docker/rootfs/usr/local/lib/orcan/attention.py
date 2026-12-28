@@ -369,6 +369,9 @@ def main() -> int:
     views = parser.add_mutually_exclusive_group()
     views.add_argument("--history", action="store_true", help="show recent records and live panes")
     views.add_argument("--agents", action="store_true", help="show tracked interactive launches")
+    views.add_argument(
+        "--resources", action="store_true", help="sample CPU, memory and visible processes"
+    )
     parser.add_argument(
         "--filter", default="", metavar="TEXT", help="match words in displayed metadata"
     )
@@ -383,6 +386,12 @@ def main() -> int:
         help=argparse.SUPPRESS,
     )
     args = parser.parse_args()
+    if args.resources:
+        if args.filter:
+            parser.error("--filter is unavailable for resource samples")
+        from orcan.attention_resources import report
+
+        return report(args.json)
     if args.status:
         from orcan.attention_tmux import refresh_status
 

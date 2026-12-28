@@ -25,11 +25,11 @@ PANE_FORMAT = (
 TMUX_ERRORS = (OSError, subprocess.SubprocessError)
 
 
-def tmux(*args: str) -> str:
+def tmux(*args: str, timeout: float = 2) -> str:
     # list-panes can include arbitrarily long names. Bound the pipe itself.
     limit = 1024 * 1024
     output = bytearray()
-    deadline = time.monotonic() + 2
+    deadline = time.monotonic() + timeout
     with subprocess.Popen(
         ["tmux", "-N", *args], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
     ) as process:
@@ -224,6 +224,34 @@ def draw(screen, y: int, text: str, style: int = 0) -> None:
         pass  # The client may have resized between getmaxyx and draw.
 
 
+def resources_view(screen) -> None:
+    from orcan import attention_resources
+
+    offset = 0
+    rows = []
+    while True:
+        if not rows:
+            screen.erase()
+            draw(screen, 0, "Sampling resources…")
+            screen.refresh()
+            rows = attention_resources.lines(attention_resources.sample())
+        height, _ = screen.getmaxyx()
+        page = max(1, height - 2)
+        offset = min(max(offset, 0), max(0, len(rows) - page))
+        screen.erase()
+        draw(screen, 0, "Resources   ↑↓ scroll   Ctrl+R resample   Esc back", curses.A_BOLD)
+        for index, row in enumerate(rows[offset : offset + page], 1):
+            draw(screen, index, row)
+        screen.refresh()
+        key = screen.get_wch()
+        if key in ("\x1b", "\x07"):
+            return
+        if key == "\x12":
+            rows = []
+        if key in (curses.KEY_UP, curses.KEY_DOWN):
+            offset += 1 if key == curses.KEY_DOWN else -1
+
+
 def picker(screen, client: int, server: int, state: str = "") -> None:
     curses.set_escdelay(40)
     screen.keypad(True)
@@ -277,11 +305,18 @@ def picker(screen, client: int, server: int, state: str = "") -> None:
             draw(screen, height - 4, hint + lines[detail % len(lines)], curses.A_BOLD)
         draw(screen, height - 3, notice or " · ".join(sorted(data.warnings)))
         draw(screen, height - 2, "Type to filter   Tab view   ↑↓ move   Enter choose   Esc close")
-        draw(screen, height - 1, "Ctrl+A agents   PgUp/PgDn page   Ctrl+U clear   Ctrl+R refresh")
+        draw(
+            screen,
+            height - 1,
+            "Ctrl+A agents  Ctrl+G resources  PgUp/Dn  Ctrl+U clear  Ctrl+R refresh",
+        )
         screen.move(1 if height > 1 else 0, min(width - 1, len(prompt)))
         screen.refresh()
         key = screen.get_wch()
         notice = ""
+        if key == "\x07":
+            resources_view(screen)
+            continue
         if key in (curses.KEY_LEFT, curses.KEY_RIGHT) and rows and rows[index].git:
             detail += 1 if key == curses.KEY_RIGHT else -1
             continue

@@ -11,9 +11,10 @@ orcan_cmd_attention() {
         case "${arg}" in
             -h|--help)
                 cat <<'HELP'
-usage: orcan attention [--history | --agents] [--filter TEXT] [--json]
+usage: orcan attention [--history | --agents | --resources] [--filter TEXT] [--json]
 
 Show tasks, managed reviews and recent agent signals across workspaces.
+  --resources  Sample CPU, memory and process counts once.
   --agents   Show last observed interactive agent signals on live tmux panes.
   --history  Include tasks, current and archived briefs, decisions, reviews and panes.
   --filter TEXT  Match all words in displayed metadata, ignoring case.
@@ -23,8 +24,8 @@ Requires a running container. In tmux press Ctrl+Space, then A to navigate.
 HELP
                 return 0 ;;
             --filter) value=1 ;;
-            --agents|--history|--json|--filter=*) ;;
-            *) orcan_usage_error "usage: orcan attention [--history | --agents] [--filter TEXT] [--json]" ;;
+            --agents|--history|--resources|--json|--filter=*) ;;
+            *) orcan_usage_error "usage: orcan attention [--history | --agents | --resources] [--filter TEXT] [--json]" ;;
         esac
     done
     if (( value )); then orcan_usage_error "--filter requires text"; fi
