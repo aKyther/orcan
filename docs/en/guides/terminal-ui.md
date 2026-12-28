@@ -283,7 +283,8 @@ JSON separates the `git` events from `git.result_commit`.
 #### Select task context
 
 An agent can request a short list of project references inside a configured
-checkout. Use one task ID or a phrase of up to 500 characters.
+checkout. Use one task ID or a phrase of up to 500 characters. Each search
+uses up to 20 distinct query terms. Task matching ignores single characters.
 
 ```bash
 orcan-task-context --id task-0123456789ab --json
@@ -311,7 +312,8 @@ from the checkout root.
   need the configured project name. Workspace notes are outside this scope.
 - File and test references must be explicitly listed on a matching task or
   note and exist in the selected checkout. Only relative regular file paths
-  are eligible. No file contents, note excerpts or task outputs are returned.
+  are eligible. Nested projects, Git checkouts and symlinks are excluded.
+  No file contents, note excerpts or task outputs are returned.
 
 The selector checks its three-second budget between operations. It looks up
 the requested ID directly and samples up to 24 recent task files per state

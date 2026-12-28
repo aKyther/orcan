@@ -146,7 +146,7 @@ def test_budget_unsafe_input_and_scope(project, tmp_path, monkeypatch):
             cli(one, *args)
     with pytest.raises(subprocess.CalledProcessError):
         cli(root, "--query", "retry")
-    result = task_context.select(root, one, "payments", "", "retry", 0)
+    result = task_context.select(root, one, "payments", set(), "", "retry", 0)
     assert not result["items"] and result["warnings"]
     manifest = root / ".manifest.json"
     manifest.rename(tmp_path / "manifest")
@@ -203,3 +203,46 @@ def test_non_git_label_must_be_unique(tmp_path, monkeypatch):
     configure([project, second])
     with pytest.raises(subprocess.CalledProcessError):
         cli(second, "--id", task.stem)
+
+
+def test_nested_references_excluded_before_ranking(project):
+    root, one, _, _ = project
+    subprocess.run(["git", "-C", one, "worktree", "add", "-q", "--detach", "nested"], check=True)
+    subprocess.run(["git", "init", "-q", one / "repo"], check=True)
+    config = Path(os.environ["ORCAN_CONFIG"])
+    data = json.loads(config.read_text())
+    projects = data["workspaces"][0]["projects"]
+    projects.append({"name": "nested", "path": str(one / "nested")})
+    (root / ".manifest.json").write_text(json.dumps({"projects": projects}))
+    projects.append({"name": "plain", "path": str(one / "plain")})
+    config.write_text(json.dumps(data))
+    (one / "plain").mkdir()
+    files = ["nested/unique.py", "repo/unique.py", "plain/unique.py"]
+    for path in files:
+        (one / path).touch()
+    task = agent_inbox.propose(root, {"project": "payments", "title": "Payment", "files": files})
+    memory.remember(memory.project_store(one), "design", "Unique design", "private", [], files)
+    for args, expected in [(("--id", task.stem), task.stem), (("--query", "unique"), "design")]:
+        items = json.loads(cli(one, *args, "--json"))["items"]
+        assert [item["source"] for item in items] == [expected]
+    # The worktree marker alone must suffice after removing its registration.
+    projects.pop(-2)
+    config.write_text(json.dumps(data))
+    (root / ".manifest.json").write_text(json.dumps({"projects": projects}))
+    assert "unique.py" not in cli(one, "--id", task.stem)
+
+
+def test_full_candidate_fields_and_distinct_query_terms(project):
+    root, one, _, _ = project
+    branch = "feature/" + "part-" * 22 + "edgebranch"
+    subprocess.run(["git", "-C", one, "branch", "-m", branch], check=True)
+    (one / "lastfile.py").touch()
+    task = agent_inbox.propose(
+        root, {"project": "payments", "title": "fix " * 20 + "edge", "files": ["lastfile.py"]}
+    )
+    for word in ("edge", "lastfile", "edgebranch"):
+        assert task.stem in cli(one, "--query", word)
+    memory.remember(memory.project_store(one), "design", "Unique design", "private", [], [])
+    other = agent_inbox.propose(root, {"project": "payments", "title": "Unique"})
+    result = cli(one, "--query", "fix " * 20 + "unique")
+    assert other.stem in result and "Unique design" in result

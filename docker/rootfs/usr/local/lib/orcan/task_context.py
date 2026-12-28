@@ -19,15 +19,12 @@ MAX_BYTES = 6000
 MAX_ITEMS = 12
 
 
-def scope(workspace: str, project: str) -> tuple[Path, Path, str]:
+def scope(workspace: str, project: str) -> tuple[Path, Path, str, set[Path]]:
     config = Path(os.environ.get("ORCAN_CONFIG") or workspaces.DEFAULT_CONFIG)
     if not config.is_file() or config.stat().st_size > 4 * 1024 * 1024:
         raise ValueError
-    roots = [
-        Path(ws["root"])
-        for ws in workspaces.iter_workspaces(workspaces.load_config(config))
-        if ws["name"] == workspace
-    ]
+    cfg = workspaces.load_config(config)
+    roots = [Path(ws["root"]) for ws in workspaces.iter_workspaces(cfg) if ws["name"] == workspace]
     if len(roots) != 1:
         raise ValueError
     root = roots[0]
@@ -48,10 +45,14 @@ def scope(workspace: str, project: str) -> tuple[Path, Path, str]:
     name, path = task_git.configured(root, project)
     if brief_hook.current_project(root, path) != path:
         raise ValueError
-    return root, path, name
+    boundaries = {Path(value) for value in workspaces.project_paths(cfg)}
+    boundaries.update(
+        Path(item["path"]).resolve() for item in json.loads(manifest.read_text())["projects"]
+    )
+    return root, path, name, boundaries
 
 
-def references(project: Path, values: object) -> list[str]:
+def references(project: Path, values: object, boundaries: set[Path]) -> list[str]:
     result = []
     if not isinstance(values, list):
         return result
@@ -71,22 +72,30 @@ def references(project: Path, values: object) -> list[str]:
         if path.suffix.casefold() in {".pem", ".key", ".log", ".env", ".sqlite"}:
             continue
         try:
-            candidate = project / path
-            if candidate.resolve(strict=True) == candidate and candidate.is_file():
-                result.append(str(path))
+            parent = project
+            for part in path.parts[:-1]:
+                parent /= part
+                if parent in boundaries or parent.is_symlink() or os.path.lexists(parent / ".git"):
+                    break
+            else:
+                candidate = project / path
+                if candidate.resolve(strict=True) == candidate and candidate.is_file():
+                    result.append(str(path))
         except (OSError, ValueError, RuntimeError):
             continue
     return result
 
 
-def terms(text: str) -> set[str]:
-    return set(re.findall(r"\w{2,}", text.casefold())[:20])
+def terms(text: str, *, query: bool = False) -> set[str]:
+    tokens = re.findall(r"\w{2,}", text.casefold())
+    return set(list(dict.fromkeys(tokens))[:20]) if query else set(tokens)
 
 
 def task_records(
     root: Path,
     project: Path,
     label: str,
+    boundaries: set[Path],
     key: str | None,
     identifier: str,
     snapshot: Snapshot,
@@ -127,7 +136,7 @@ def task_records(
             elif saved or task.get("project") != label:
                 continue
             title = clean(task.get("title")) or "Task"
-            files = references(project, task.get("files"))
+            files = references(project, task.get("files"), boundaries)
             item = {"kind": "task", "source": path.stem, "title": title, "state": state}
             if git := attention_history.task_git(task):
                 item["git"] = git
@@ -162,7 +171,13 @@ def notes(store: Path, query: str, warnings: set[str], deadline: float):
 
 
 def select(
-    root: Path, project: Path, label: str, identifier: str, query: str, deadline: float
+    root: Path,
+    project: Path,
+    label: str,
+    boundaries: set[Path],
+    identifier: str,
+    query: str,
+    deadline: float,
 ) -> dict:
     snapshot = Snapshot()
     warnings = snapshot.warnings
@@ -193,7 +208,7 @@ def select(
             add({"kind": kind, "source": name, "reason": f"Referenced by {source}"})
 
     def records(task_id=""):
-        return task_records(root, project, label, key, task_id, snapshot, deadline)
+        return task_records(root, project, label, boundaries, key, task_id, snapshot, deadline)
 
     selected_files = []
     if identifier:
@@ -206,7 +221,7 @@ def select(
             add_files(identifier, selected_files[:3])
             query = item["title"]
     if query and time.monotonic() < deadline:
-        words = terms(query)
+        words = terms(query, query=True)
         ranked = []
         for item, files, modified in records():
             if item["source"] == identifier:
@@ -240,7 +255,7 @@ def select(
         matched = []
         if time.monotonic() < deadline:
             for note, sources in notes(store, query, warnings, deadline):
-                matched.append((note, references(project, sources)))
+                matched.append((note, references(project, sources, boundaries)))
         for _, _, _, item, files in ranked[:5]:
             matched.append((item, files))
         for item, _ in matched:

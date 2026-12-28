@@ -145,7 +145,10 @@ def search(
 ) -> dict:
     if not 1 <= limit <= 10 or not 512 <= budget <= 12000 or len(query) > 500:
         raise ValueError("Use limit 1..10, budget 512..12000 bytes and query <=500 characters")
-    tokens = re.findall(r"\w+", query.lower())[:20]
+    tokens = re.findall(r"\w+", query.lower())
+    if metadata_only:
+        tokens = list(dict.fromkeys(tokens))
+    tokens = tokens[:20]
     if not tokens:
         return {"matches": [], "truncated": False}
     expression = " OR ".join('"' + token + '"*' for token in tokens)
