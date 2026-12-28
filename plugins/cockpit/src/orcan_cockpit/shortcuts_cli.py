@@ -42,6 +42,13 @@ def render_plaintext() -> str:
     lines.append("─" * 40)
     lines.append(EMBED_DISCLAIMER)
     lines.append(BROWSER_KEY_LIMIT)
+    lines.append("tmux copy mode · Drag and hold the left mouse button.")
+    lines.append("↑/↓ move the selection end by one line.")
+    lines.append("PageUp/PageDown move it by one page. Wheel scrolls.")
+    lines.append("Release to copy. To cancel, press Esc and wait for")
+    lines.append("the highlight to clear before releasing.")
+    lines.append("")
+    lines.append("Codex · Ctrl+O copies the last completed response.")
     lines.append("Press Enter to close…")
     return "\n".join(lines) + "\n"
 

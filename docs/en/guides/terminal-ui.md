@@ -118,6 +118,25 @@ Pane borders show the foreground command and the current directory using tmux
 formats. A tool launched through an interpreter may display the interpreter's
 name, such as `node`.
 
+In Codex, press **Ctrl+O** without the tmux prefix to copy the entire last
+completed response. Press **Ctrl+Space**, then **?**, to see the shortcut list.
+
+### Select text across screens
+
+In a pane where tmux handles the mouse, drag with the left mouse button to
+enter copy mode. Keep the button down while you adjust the selection.
+
+- Press **↑** or **↓** to move the end of the selection by one line, or
+  **PageUp** or **PageDown** to move it by one page. Use the wheel to scroll.
+- To scroll up automatically, hold the pointer on the first line of text
+  below the pane border. If scrolling stops, move down one line and back
+  up without releasing the button.
+- Release the button to copy to the tmux buffer. To cancel, press **Esc**
+  and wait for the highlight to disappear before releasing the button.
+
+Some applications handle mouse events themselves. Press **Ctrl+Space**,
+then `[`, to enter tmux copy mode explicitly.
+
 ### Prefix bindings (after `C-Space`)
 
 | Keys | Action |

@@ -40,6 +40,23 @@ def test_documented_tmux_tokens_appear_in_active_bindings():
             )
 
 
+def test_cli_explains_mouse_selection_before_codex_hint():
+    rendered = render_plaintext()
+    start = rendered.index("Drag and hold the left mouse button.")
+    selection = rendered[start : rendered.index("Codex · Ctrl+O")]
+    assert "↑/↓ move the selection end by one line" in selection
+    assert "PageUp/PageDown move it by one page" in selection
+    assert "Wheel scrolls" in selection
+    assert "Release to copy" in selection
+    assert "To cancel, press Esc" in selection
+
+
+def test_cli_shows_codex_copy_shortcut_near_close_prompt():
+    assert render_plaintext().splitlines()[-2] == (
+        "Codex · Ctrl+O copies the last completed response."
+    )
+
+
 def test_cli_explains_embedded_and_browser_shortcut_limits():
     rendered = render_plaintext()
     assert "orcan cockpit" in rendered
