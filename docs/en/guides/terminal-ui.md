@@ -306,7 +306,9 @@ from the checkout root.
   terms, branch names and revision prefixes of at least seven characters.
   Shared files rank first, followed by term overlap and file modification time.
   Git observations remain separate from any explicit result commit.
-- Project notes and decisions use the local memory search index. Worktrees
+- Project notes and decisions use the local memory search index. A title
+  match scores four points, a tag or eligible file match three and a body
+  match one. Ties use the note ID. Worktrees
   share project notes. Git tasks need a matching saved checkout identity.
   Older Git tasks without one remain available in History. Non-Git tasks
   need the configured project name. Workspace notes are outside this scope.

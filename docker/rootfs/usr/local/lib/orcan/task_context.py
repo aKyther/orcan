@@ -143,11 +143,23 @@ def task_records(
             yield item, files, modified
 
 
-def notes(store: Path, query: str, warnings: set[str], deadline: float):
+def notes(
+    store: Path,
+    query: str,
+    warnings: set[str],
+    deadline: float,
+    project: Path,
+    boundaries: set[Path],
+):
     try:
         attention_history.check_store(store)
         results = memory.search(
-            store, query, limit=5, budget=10000, metadata_only=True, deadline=deadline
+            store,
+            query,
+            limit=5,
+            budget=10000,
+            filter_sources=lambda values: references(project, values, boundaries),
+            deadline=deadline,
         )
         if results["truncated"]:
             warnings.add("Memory results limited")
@@ -254,8 +266,7 @@ def select(
             warnings.add("Related tasks limited")
         matched = []
         if time.monotonic() < deadline:
-            for note, sources in notes(store, query, warnings, deadline):
-                matched.append((note, references(project, sources, boundaries)))
+            matched.extend(notes(store, query, warnings, deadline, project, boundaries))
         for _, _, _, item, files in ranked[:5]:
             matched.append((item, files))
         for item, _ in matched:

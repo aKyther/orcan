@@ -225,6 +225,18 @@ def test_nested_references_excluded_before_ranking(project):
     for args, expected in [(("--id", task.stem), task.stem), (("--query", "unique"), "design")]:
         items = json.loads(cli(one, *args, "--json"))["items"]
         assert [item["source"] for item in items] == [expected]
+    store = memory.project_store(one)
+    memory.remember(store, "good", "Body", "onlylinked", [], [])
+    for i, folder in enumerate(["nested", "plain", "repo", "nested", "nested"]):
+        source = f"{folder}/onlylinked.py"
+        (one / source).touch()
+        memory.remember(store, f"extra{i}", "Other", "fixture", [], [source])
+    result = json.loads(cli(one, "--query", "onlylinked", "--json"))
+    assert [item["source"] for item in result["items"]] == ["good"]
+    assert not result["warnings"]
+    memory.remember(store, "valid", "Other", "fixture", ["pricing"], ["tests/test_retry.py"])
+    for query in ("pricing", "retry", "test_retry"):
+        assert "valid" in cli(one, "--query", query)
     # The worktree marker alone must suffice after removing its registration.
     projects.pop(-2)
     config.write_text(json.dumps(data))

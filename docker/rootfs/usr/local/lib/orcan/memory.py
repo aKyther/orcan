@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Callable
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -134,19 +135,57 @@ def show(root: Path, identifier: str) -> dict:
     return result
 
 
+def _context_matches(db, expression, tokens, filter_sources, deadline):
+    # The legacy index combines tags and sources. BM25 on that column would
+    # let inaccessible paths outrank matches in the selected checkout.
+    rows = db.execute(
+        """SELECT n.id,n.title,n.sources,n.tags,
+                  f.rowid IN (SELECT rowid FROM note_search WHERE note_search MATCH ?) AS heading,
+                  f.rowid IN (SELECT rowid FROM note_search WHERE note_search MATCH ?) AS body
+           FROM note_search AS f JOIN notes n ON n.id=f.id
+           WHERE note_search MATCH ? LIMIT ?""",
+        (f"title : ({expression})", f"text : ({expression})", expression, MAX_NOTES + 1),
+    ).fetchall()
+    if len(rows) > MAX_NOTES:
+        raise ValueError("Too many notes")
+    ranked = []
+    for row in rows:
+        if deadline is not None and time.monotonic() >= deadline:
+            raise ValueError("Time limit reached")
+        tags = json.loads(row["tags"])
+        if not isinstance(tags, list) or not all(isinstance(tag, str) for tag in tags):
+            continue
+        sources = filter_sources(json.loads(row["sources"]))
+        metadata_text = " ".join(tags + sources).lower()
+        words = re.findall(r"\w+", metadata_text) + re.findall(r"[^\W_]+", metadata_text)
+        metadata = any(word.startswith(tokens) for word in words)
+        score = 4 * row["heading"] + 3 * metadata + row["body"]
+        if score:
+            ranked.append(
+                {
+                    "rank": -score,
+                    "id": row["id"],
+                    "title": row["title"],
+                    "tags": tags,
+                    "sources": sources,
+                }
+            )
+    return sorted(ranked, key=lambda match: (match["rank"], match["id"]))
+
+
 def search(
     root: Path,
     query: str,
     limit: int = 3,
     budget: int = 3000,
     *,
-    metadata_only: bool = False,
+    filter_sources: Callable[[object], list[str]] | None = None,
     deadline: float | None = None,
 ) -> dict:
     if not 1 <= limit <= 10 or not 512 <= budget <= 12000 or len(query) > 500:
         raise ValueError("Use limit 1..10, budget 512..12000 bytes and query <=500 characters")
     tokens = re.findall(r"\w+", query.lower())
-    if metadata_only:
+    if filter_sources is not None:
         tokens = list(dict.fromkeys(tokens))
     tokens = tokens[:20]
     if not tokens:
@@ -158,24 +197,25 @@ def search(
                 db.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 65536)
                 db.set_progress_handler(lambda: int(time.monotonic() >= deadline), 1000)
                 db.execute("PRAGMA trusted_schema=OFF")
-            projection = (
-                "n.tags" if metadata_only else "snippet(note_search,3,'','',' … ',48) AS excerpt"
-            )
-            rows = db.execute(
-                f"""SELECT n.id,n.title,n.sources,n.sha256,n.updated,{projection},bm25(note_search,0,4,3,1) AS rank
-            FROM note_search JOIN notes n ON n.id=note_search.id WHERE note_search MATCH ? ORDER BY rank,n.id LIMIT ?""",
-                (expression, limit + 1),
-            ).fetchall()
+            if filter_sources is not None:
+                rows = _context_matches(db, expression, tuple(tokens), filter_sources, deadline)
+            else:
+                rows = db.execute(
+                    """SELECT n.id,n.title,n.sources,n.sha256,n.updated,
+                       snippet(note_search,3,'','',' … ',48) AS excerpt,
+                       bm25(note_search,0,4,3,1) AS rank
+                       FROM note_search JOIN notes n ON n.id=note_search.id
+                       WHERE note_search MATCH ? ORDER BY rank,n.id LIMIT ?""",
+                    (expression, limit + 1),
+                ).fetchall()
     except FileNotFoundError:
         return {"matches": [], "truncated": False}
     result = {"matches": [], "truncated": len(rows) > limit}
     for row in rows[:limit]:
         value = dict(row)
         value.pop("rank")
-        value["sources"] = json.loads(value["sources"])
-        if metadata_only:
-            value["tags"] = json.loads(value["tags"])
-        else:
+        if filter_sources is None:
+            value["sources"] = json.loads(value["sources"])
             value["excerpt"] = value["excerpt"][:800]
         candidate = {**result, "matches": result["matches"] + [value]}
         if len(json.dumps(candidate, ensure_ascii=False).encode()) > budget - 30:
