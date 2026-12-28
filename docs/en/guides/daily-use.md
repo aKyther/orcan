@@ -27,6 +27,7 @@ Your assistant handles how to resume an earlier conversation.
 
 | Goal | What to do |
 | --- | --- |
+| Find outstanding tasks or return to recent work | Press **Ctrl+Space**, then **A** to open [Orcan Attention](terminal-ui.md#orcan-attention). |
 | Open a different workspace | Press **Ctrl+Space**, then **s**. A workspace marked **(new)** starts a new session. |
 | Pick a workspace from your computer's terminal | Run `orcan enter --choose`. |
 | Pick a workspace in Cockpit, Orcan's terminal menu | Open it with `orcan enter --launcher`, then press **F4**. |

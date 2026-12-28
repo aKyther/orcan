@@ -1,0 +1,320 @@
+"""Workspace signals, read-only CLI and native tmux Attention navigation."""
+
+from __future__ import annotations
+
+import json
+import os
+import pty
+import select
+import shutil
+import subprocess
+import termios
+import time
+from pathlib import Path
+
+import pyte
+import pytest
+from orcan import agent_inbox, attention, attention_tmux, review
+
+ROOT = Path(__file__).resolve().parents[2]
+BIN = ROOT / "docker/rootfs/usr/local/bin"
+CONF = ROOT / "docker/rootfs/etc/tmux"
+
+
+@pytest.fixture
+def config(tmp_path, monkeypatch):
+    monkeypatch.setattr(attention_tmux, "live_panes", lambda sessions, warnings: [])
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("ORCAN_NAMED_INSTANCE", "sample")
+    monkeypatch.setenv("TMUX", f"{tmp_path}/absent,1,1")
+    path = tmp_path / "config.json"
+    monkeypatch.setenv("ORCAN_CONFIG", str(path))
+    spaces = []
+    for name in ("alpha", "beta", "closed", "disabled"):
+        root = tmp_path / name
+        root.mkdir()
+        spaces.append(
+            {
+                "root": str(root),
+                "name": name,
+                "enabled": name != "disabled",
+                "projects": [{"path": str(root / "repo")}],
+            }
+        )
+    path.write_text(json.dumps({"workspaces": spaces}))
+    return path
+
+
+def test_inbox_and_brief_history_is_read_only(config, tmp_path):
+    root = tmp_path / "alpha"
+    agent_inbox.propose(root, {"title": "Check\x1b[2J\nrelease", "goal": "private body"})
+    agent_inbox.propose(root, {"title": "Idea"}, policy="draft")
+    agent_inbox.propose(tmp_path / "disabled", {"title": "Ignored"})
+    for status in ("inbox", "processing", "review", "failed", "done"):
+        path = agent_inbox.propose(root, {"title": status}, policy="auto")
+        if status != "inbox":
+            agent_inbox.claim(root, path.stem, "worker")
+        if status not in ("inbox", "processing"):
+            agent_inbox.complete(
+                root, path.stem, outcome=status, result={"notes": "private result"}
+            )
+    brief = tmp_path / "closed/.orcan/session-brief.md"
+    brief.parent.mkdir()
+    brief.write_text("Project: demo\nNext: finish refactor\nprivate recap\n")
+    before = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
+    data = attention.snapshot()
+    assert sorted(row.state for row in data.rows(False)) == ["failed", "proposals", "review"]
+    assert sorted(row.state for row in data.rows(True)) == [
+        "brief",
+        "done",
+        "draft",
+        "failed",
+        "inbox",
+        "processing",
+        "proposals",
+        "review",
+    ]
+    assert "demo · finish refactor" in str(data.items)
+    assert "private" not in str(data.items)
+    assert all(item.at.endswith("Z") and item.line().isprintable() for item in data.items)
+    assert before == {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
+
+
+@pytest.mark.parametrize(
+    "status,expected",
+    [
+        ("awaiting_answer", True),
+        ("changes_requested", True),
+        ("failed", True),
+        ("exhausted", True),
+        ("approved", False),
+        ("running", False),
+        ("closed", False),
+    ],
+)
+def test_review_signals_are_instance_scoped(config, tmp_path, status, expected):
+    base = tmp_path / ".cache/orcan/review-runs"
+    path = review.review_state_path(config, tmp_path / "alpha/repo", base, runtime=True)
+    assert path.parent == base / "instances/sample"
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"status": status, "last_head": "a" * 40, "last_answer": "private"}))
+    (base / path.name).write_text('{"status":"failed"}')
+    data = attention.snapshot()
+    assert len(data.items) == 1
+    assert data.items[0].state == status
+    expected_head = "a" * 12 if status in {"changes_requested", "approved", "exhausted"} else ""
+    assert data.items[0].reference == expected_head
+    assert bool(data.rows(False)) == expected
+    assert "private" not in str(data.items)
+
+
+def test_next_review_does_not_attribute_failure_to_previous_verdict(config, tmp_path):
+    base = tmp_path / ".cache/orcan/review-runs"
+    path = review.review_state_path(config, tmp_path / "alpha/repo", base, runtime=True)
+    path.parent.mkdir(parents=True)
+    state = {"last_head": "a" * 40, "status": "changes_requested", "round": 1}
+    path.write_text(json.dumps(state))
+    assert attention.snapshot().rows(False)[0].reference == "a" * 12
+
+    # Legacy next rounds only retain the previous verdict's SHA.
+    for status in ("running", "failed"):
+        state.update(status=status, round=2)
+        path.write_text(json.dumps(state))
+        assert attention.snapshot().items[0].reference == ""
+    state.update(status="awaiting_answer", pending_head="b" * 40)
+    path.write_text(json.dumps(state))
+    assert attention.snapshot().rows(False)[0].reference == "b" * 12
+
+
+def test_brief_without_inbox_or_session(config, tmp_path):
+    brief = tmp_path / "alpha/.orcan/session-brief.md"
+    brief.parent.mkdir()
+    brief.write_text("Project: demo\nNext: check build\nprivate recap\n")
+    data = attention.snapshot()
+    assert not data.rows(False)
+    assert [item.title for item in data.rows(True)] == ["demo · check build"]
+    assert not (brief.parent / "tasks").exists()
+
+
+def test_partial_metadata_and_bounded_reads(config, tmp_path, monkeypatch):
+    root = tmp_path / "alpha"
+    first = agent_inbox.propose(root, {"title": "still usable"})
+    directory = first.parent
+    (directory / "partial.json").write_text("{")
+    (directory / "oversize.json").write_bytes(b"x" * (attention.MAX_BYTES + 1))
+    (directory / "wrong.json").write_text("[]")
+    (directory / "link.json").symlink_to(first)
+    os.mkfifo(directory / "pipe.json")
+    (tmp_path / "beta/.orcan").symlink_to(root / ".orcan", target_is_directory=True)
+    data = attention.snapshot()
+    assert [row.title for row in data.items] == ["still usable"]
+    assert data.warnings
+    monkeypatch.setattr(attention, "MAX_ENTRIES", 2)
+    assert "Task directory scan limited" in attention.snapshot().warnings
+    config.write_text("{")
+    assert "Workspace configuration unavailable" in attention.snapshot().warnings
+
+
+def test_switch_rejects_replaced_client_or_moved_pane(monkeypatch):
+    calls = []
+
+    def tmux(*args):
+        calls.append(args[0])
+        return "12 34 /dev/pts/9" if args[0] == "list-clients" else "12 $1:@4.%3 0"
+
+    monkeypatch.setattr(attention_tmux, "tmux", tmux)
+    assert not attention_tmux.switch(34, 12, "$1:@2.%3; run-shell bad")
+    assert not attention_tmux.switch(45, 12, "$1:@2.%3")
+    assert not attention_tmux.switch(34, 12, "$1:@2.%3")
+    assert "switch-client" not in calls
+
+
+@pytest.mark.integration
+def test_cli_dispatch_and_json(config, tmp_path):
+    agent_inbox.propose(tmp_path / "alpha", {"title": "Please review", "goal": "private"})
+    help_text = subprocess.check_output(["./bin/orcan", "attention", "--help"], cwd=ROOT, text=True)
+    assert "--history" in help_text
+    script = """
+        set -eu
+        source cli/commands/attention.sh
+        orcan_require_docker() { :; }
+        orcan_load_config() { :; }
+        orcan_running_container_name() { echo example; }
+        docker() {
+            [[ "$1 $2 $3" == "exec example orcan-attention" ]] || return 42
+            shift 2
+            "$@"
+        }
+        orcan_cmd_attention --history --json
+    """
+    raw = subprocess.check_output(
+        ["bash", "-c", script],
+        cwd=ROOT,
+        text=True,
+        env={**os.environ, "PATH": f"{BIN}:{os.environ['PATH']}"},
+    )
+    assert json.loads(raw)["items"][0]["title"] == "Please review"
+    assert "private" not in raw
+
+
+class Screen(pyte.Screen):
+    def report_device_status(self, *args, **kwargs):
+        pass  # tmux probes the outer terminal for cursor position.
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(
+    not shutil.which("tmux") or not Path("/bin/zsh").exists(), reason="needs tmux and zsh"
+)
+@pytest.mark.parametrize("width,height", [(80, 24), (120, 30)])
+def test_popup_exact_client_and_pane(config, tmp_path, width, height):
+    agent_inbox.propose(tmp_path / "beta", {"title": "Check release"})
+    done = agent_inbox.propose(tmp_path / "closed", {"title": "Prior work"}, policy="auto")
+    agent_inbox.claim(tmp_path / "closed", done.stem, "worker")
+    agent_inbox.complete(tmp_path / "closed", done.stem, outcome="done")
+    env = {
+        "HOME": str(tmp_path),
+        "ORCAN_CONFIG": str(config),
+        "TERM": "xterm-256color",
+        "PATH": f"{BIN}:{os.environ['PATH']}",
+        "LANG": "C.UTF-8",
+        "PYTHONDONTWRITEBYTECODE": "1",
+    }
+    base = ["tmux", "-S", str(tmp_path / "t"), "-f", "/dev/null"]
+    clients = []
+    screen = Screen(width, height)
+    stream = pyte.ByteStream(screen)
+
+    def tmux(*args):
+        return subprocess.check_output([*base, *args], env=env, text=True, timeout=5).strip()
+
+    def attach():
+        master, slave = pty.openpty()
+        termios.tcsetwinsize(slave, (height, width))
+        try:
+            process = subprocess.Popen(
+                [*base, "attach", "-t", "alpha"], env=env, stdin=slave, stdout=slave, stderr=slave
+            )
+        finally:
+            os.close(slave)
+        clients.append((process, master))
+        return master
+
+    def expect(text, keys=b"", *, closed=False):
+        if keys:
+            os.write(fd, keys)
+        end = time.monotonic() + 5
+        while time.monotonic() < end:
+            if select.select([fd], [], [], 0.1)[0]:
+                stream.feed(os.read(fd, 65536))
+                display = "\n".join(screen.display)
+                if text in display and (not closed or "╭" not in display):
+                    return
+        pytest.fail(f"Missing {text!r} in {screen.display!r}")
+
+    conf = []
+    for name in ("options", "keybindings", "theme", "status"):
+        conf.extend(("source-file", str(CONF / f"{name}.conf"), ";"))
+    tmux(*conf, "new-session", "-d", "-s", "alpha", "-n", "Home", "sleep 60")
+    try:
+        tmux(
+            "new-session",
+            "-d",
+            "-s",
+            "other",
+            "-n",
+            "Build",
+            "-e",
+            "ORCAN_WORKSPACE_NAME=beta",
+            "-e",
+            f"ORCAN_WORKSPACE_ROOT={tmp_path}/beta",
+            "sleep 60",
+        )
+        target = tmux("split-window", "-dP", "-F", "#{pane_id}", "-t", "other:", "sleep 60")
+        tmux("new-window", "-t", "other:", "-n", "Previous", "sleep 60")
+        tmux("select-window", "-t", "other:1")
+        fd = attach()
+        expect("Home")
+        attach()
+        expect("[Attention]", b"\0A")
+        expect("[History]", b"\t")
+        expect("Prior work", b"Prior")
+        expect("No live pane", b"\r")
+        expect("Home", b"\x1b", closed=True)
+        expect("Check release", b"\0A")
+        expect("recent 1", b"\r")
+        expect("1/1", target.encode())
+        os.write(fd, b"\r")
+        expect("Build", closed=True)
+        state = tmux("list-clients", "-F", "#{client_pid} #{session_name} #{pane_id}").splitlines()
+        assert f"{clients[0][0].pid} other {target}" in state
+        assert f"{clients[1][0].pid} alpha %0" in state
+        stale = tmux(
+            "new-window", "-dP", "-F", "#{pane_id}", "-t", "other:", "-n", "Old", "sleep 60"
+        )
+        expect("[Attention]", b"\0A")
+        expect("[Panes]", b"\t\t")
+        expect("1/1", stale.encode())
+        tmux("kill-pane", "-t", stale)
+        tmux("new-window", "-d", "-t", "other:", "-n", "Old", "sleep 60")
+        expect("Target unavailable", b"\r")
+        expect("No matches", b"\x12")
+        expect("Old", b"\x15")
+        assert tmux("display", "-p", "-t", "other:", "#{pane_id}") == target
+        expect("Build", b"\x1b", closed=True)
+
+        for name in ("tab\there", "line\nhere", "return\rhere"):
+            tmux("new-window", "-d", "-t", "other:", "-n", name, "sleep 60")
+        socket = f"{tmp_path}/t,{tmux('display', '-p', '#{pid}')},0"
+        raw = subprocess.check_output(
+            [BIN / "orcan-attention", "--history", "--json"], env={**env, "TMUX": socket}, timeout=5
+        )
+        panes = [row for row in json.loads(raw)["items"] if row["source"] == "tmux"]
+        actual = tmux("list-panes", "-a", "-F", attention_tmux.IDENTITY).splitlines()
+        assert sorted(row["target"] for row in panes) == sorted(actual)
+        assert sum(row["title"].endswith("?here") for row in panes) == 3
+    finally:
+        subprocess.run([*base, "kill-server"], env=env, check=False)
+        for process, master in clients:
+            os.close(master)
+            process.wait(timeout=5)

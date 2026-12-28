@@ -57,6 +57,8 @@ require_file "scripts/repository/uninstall_data.py"
 require_file "cli/commands/context.sh"
 require_file "cli/commands/enter.sh"
 require_file "cli/commands/attach.sh"
+require_file "cli/commands/attention.sh"
+require_file "docker/rootfs/usr/local/bin/orcan-attention"
 require_file "VERSION"
 require_file "plugins/cockpit/pyproject.toml"
 require_file "plugins/cockpit/uv.lock"
@@ -280,6 +282,7 @@ bash_scripts=(
     cli/commands/actions.sh
     cli/commands/enter.sh
     cli/commands/attach.sh
+    cli/commands/attention.sh
     cli/commands/settings.sh
     cli/commands/migrate.sh
     cli/commands/update.sh
@@ -332,6 +335,9 @@ for script in \
     docker/rootfs/usr/local/lib/orcan/tab_roles.py \
     docker/rootfs/usr/local/lib/orcan/role_launch.py \
     docker/rootfs/usr/local/bin/orcan-inbox \
+    docker/rootfs/usr/local/bin/orcan-attention \
+    docker/rootfs/usr/local/lib/orcan/attention.py \
+    docker/rootfs/usr/local/lib/orcan/attention_tmux.py \
     docker/rootfs/usr/local/lib/orcan/workspaces.py \
     docker/rootfs/usr/local/lib/orcan/reconcile.py \
     docker/rootfs/usr/local/lib/orcan/compact.py \

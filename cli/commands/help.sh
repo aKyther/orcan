@@ -24,6 +24,7 @@ Open or stop a session:
   down      Stop Orcan and its running sessions
 
 Find information:
+  attention Show workspace tasks and reviews (--history for recent work, --json for data)
   status    Show version, file locations, running state and installed assistants
   logs      Follow container logs
   url       Print the browser terminal address

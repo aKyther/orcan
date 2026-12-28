@@ -467,6 +467,17 @@ def resolve_revision(root, revision):
     return git(root, "rev-parse", "--verify", "--end-of-options", revision + "^{commit}")
 
 
+def review_state_path(config: Path, root: Path, state_dir: Path | None, *, runtime: bool) -> Path:
+    """Locate a cycle for a resolved config and checkout without creating it."""
+    directory = state_dir or config.parent / ".review-runs"
+    if runtime and (instance := os.environ.get("ORCAN_NAMED_INSTANCE")):
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,47}", instance):
+            raise ValueError("Invalid named instance for review state")
+        directory = directory / "instances" / instance
+    key = hashlib.sha256(os.fsencode(str(config)) + b"\0" + os.fsencode(str(root))).hexdigest()
+    return directory / (key + ".json")
+
+
 def main(*, runtime_config=None, state_dir=None):
     parser = argparse.ArgumentParser(description=__doc__)
     if runtime_config is None:
@@ -526,21 +537,16 @@ def main(*, runtime_config=None, state_dir=None):
         if not isinstance(data, dict):
             raise TypeError("Orcan configuration must be an object")
         settings = resolve_review(data)
-        directory = state_dir or config.parent / ".review-runs"
-        if runtime_config is not None and (instance := os.environ.get("ORCAN_NAMED_INSTANCE")):
-            if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,47}", instance):
-                raise ValueError("Invalid named instance for review state")
-            directory = directory / "instances" / instance
-        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-        key = hashlib.sha256(os.fsencode(str(config)) + b"\0" + os.fsencode(str(root))).hexdigest()
-        with (directory / (key + ".lock")).open("a") as lock:
+        path = review_state_path(config, root, state_dir, runtime=runtime_config is not None)
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with path.with_suffix(".lock").open("a") as lock:
             try:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 raise ValueError("A review round is already running in this checkout") from None
             # Keep the checkout locked while the client runs, even if the
             # supervising process is forcibly terminated.
-            run_round(args, settings, root, directory / (key + ".json"), lock.fileno())
+            run_round(args, settings, root, path, lock.fileno())
     except subprocess.TimeoutExpired:
         parser.exit(1, f"Review timed out after {TIMEOUT_SECONDS} seconds; the round was counted\n")
     except (TypeError, ValueError, OSError, sqlite3.Error, subprocess.CalledProcessError) as error:

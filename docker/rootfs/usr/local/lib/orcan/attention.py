@@ -1,0 +1,295 @@
+"""Read-only, bounded workspace snapshots for the CLI and tmux picker."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import stat
+import sys
+import time
+from dataclasses import asdict, dataclass, field
+from datetime import UTC, datetime
+from itertools import islice
+from pathlib import Path
+
+from orcan import agent_inbox, workspaces
+from orcan.review import review_state_path
+
+MAX_WORKSPACES = 64
+MAX_RECORDS = 512
+MAX_BYTES = 65536
+MAX_ENTRIES = 512
+PER_STATE = 24
+REVIEW_ALERTS = {"awaiting_answer", "changes_requested", "failed", "exhausted"}
+TASK_ALERTS = {"proposals", "review", "failed"}
+
+
+def clean(value: object, limit: int = 180) -> str:
+    if not isinstance(value, str):
+        return ""
+    text = " ".join("".join(c if c.isprintable() else " " for c in value).split())
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def timestamp(value: object) -> str:
+    if type(value) not in (int, float) or not 0 < value <= time.time() + 300:
+        return ""
+    return datetime.fromtimestamp(value, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+@dataclass(frozen=True)
+class Item:
+    workspace: str
+    source: str
+    state: str
+    title: str
+    at: str = ""
+    reference: str = ""
+    target: str = ""
+    visit_rank: int | None = None
+
+    @property
+    def attention(self) -> bool:
+        return (self.source == "task" and self.state in TASK_ALERTS) or (
+            self.source == "review" and self.state in REVIEW_ALERTS
+        )
+
+    def line(self) -> str:
+        date = self.at[:16].replace("T", " ")
+        state = f"review/{self.state}" if self.source == "review" else self.state
+        return "  ".join(filter(None, (self.workspace, state, date, self.title, self.reference)))
+
+
+@dataclass
+class Snapshot:
+    items: list[Item] = field(default_factory=list)
+    warnings: set[str] = field(default_factory=set)
+    records: int = 0
+
+    def read(self, path: Path) -> tuple[str, float] | None:
+        """Skip special files, links and partial/oversized records."""
+        if self.records >= MAX_RECORDS:
+            self.warnings.add("Record limit reached")
+            return None
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            try:
+                info = os.fstat(fd)
+                if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_BYTES:
+                    raise ValueError
+                self.records += 1
+                data = os.read(fd, MAX_BYTES + 1)
+                if len(data) != info.st_size:
+                    raise ValueError
+                return data.decode("utf-8"), info.st_mtime
+            finally:
+                os.close(fd)
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError):
+            self.warnings.add("Unreadable or oversized records skipped")
+            return None
+
+    def manifest(self, path: Path) -> tuple[dict, float] | None:
+        record = self.read(path)
+        if record:
+            try:
+                value = json.loads(record[0])
+                if isinstance(value, dict):
+                    return value, record[1]
+            except (ValueError, RecursionError):
+                pass
+            self.warnings.add("Invalid metadata skipped")
+        return None
+
+    def task_files(self, directory: Path) -> list[Path]:
+        try:
+            if directory.is_symlink():
+                raise ValueError
+            with os.scandir(directory) as entries:
+                candidates = list(islice(entries, MAX_ENTRIES + 1))
+            if len(candidates) > MAX_ENTRIES:
+                self.warnings.add("Task directory scan limited")
+            files = []
+            for entry in candidates[:MAX_ENTRIES]:
+                if not entry.name.endswith(".json"):
+                    continue
+                try:
+                    info = entry.stat(follow_symlinks=False)
+                except FileNotFoundError:
+                    continue  # Moved to a new state during the scan.
+                if stat.S_ISREG(info.st_mode):
+                    files.append((info.st_mtime_ns, entry.path))
+            if len(files) > PER_STATE:
+                self.warnings.add("Showing recent tasks per state")
+            return [Path(path) for _, path in sorted(files, reverse=True)[:PER_STATE]]
+        except FileNotFoundError:
+            return []
+        except (OSError, ValueError):
+            self.warnings.add("Task directory unavailable")
+            return []
+
+    def tasks(self, name: str, directory: Path) -> None:
+        if directory.is_symlink():
+            self.warnings.add("Linked tasks skipped")
+            return
+        seen = set()
+        # A transition can briefly leave two copies. Prefer the later state.
+        for state in reversed(agent_inbox.STATES):
+            if self.records >= MAX_RECORDS:
+                self.warnings.add("Record limit reached")
+                return
+            for path in self.task_files(directory / state):
+                if path.stem in seen or not (record := self.manifest(path)):
+                    continue
+                task, modified = record
+                if task.get("id") != path.stem or not path.stem:
+                    self.warnings.add("Invalid task identity skipped")
+                    continue
+                seen.add(path.stem)
+                execution = task.get("execution")
+                label = state
+                if (
+                    state == "proposals"
+                    and isinstance(execution, dict)
+                    and execution.get("policy") == "draft"
+                ):
+                    label = "draft"
+                key = {
+                    "processing": "claimed_at",
+                    "inbox": "approved_at",
+                    "proposals": "created_at",
+                }.get(state, "completed_at")
+                when = timestamp(task.get(key))
+                if not when and state == "inbox":
+                    when = timestamp(task.get("created_at"))
+                when = when or timestamp(modified)
+                self.items.append(
+                    Item(
+                        name,
+                        "task",
+                        label,
+                        clean(task.get("title")) or "Task",
+                        when,
+                        clean(path.stem),
+                    )
+                )
+
+    def workspace(self, ws: dict, config: Path) -> None:
+        name = clean(ws["name"])
+        root = Path(ws["root"])
+        if not root.is_absolute() or "\0" in str(root) or not root.is_dir():
+            self.warnings.add(f"{name} workspace unavailable")
+        elif (root / ".orcan").is_symlink():
+            self.warnings.add(f"{name} linked metadata skipped")
+        else:
+            directory = root / ".orcan"
+            if brief := self.read(directory / "session-brief.md"):
+                fields = {}
+                for line in brief[0].splitlines():
+                    key, sep, value = line.partition(":")
+                    if sep and key in ("Project", "Next"):
+                        fields.setdefault(key, clean(value))
+                title = " · ".join(filter(None, (fields.get("Project"), fields.get("Next"))))
+                if title:
+                    self.items.append(Item(name, "brief", "brief", title, timestamp(brief[1])))
+            self.tasks(name, directory / "tasks")
+
+        if len(ws["projects"]) > 32:
+            self.warnings.add("Project limit reached")
+        for project in ws["projects"][:32]:
+            path = project.get("path") if isinstance(project, dict) else None
+            if not isinstance(path, str) or not Path(path).is_absolute():
+                continue
+            try:
+                checkout = Path(path).resolve()
+                state = review_state_path(
+                    config, checkout, Path.home() / ".cache/orcan/review-runs", runtime=True
+                )
+            except (OSError, RuntimeError, ValueError):
+                self.warnings.add("Review location unavailable")
+                continue
+            if record := self.manifest(state):
+                review, modified = record
+                status = clean(review.get("status"))
+                if status in REVIEW_ALERTS | {"approved", "running", "closed"}:
+                    # last_head belongs to the last verdict, even after a later round fails.
+                    verdict = status in {"approved", "exhausted", "changes_requested"}
+                    revision = clean(review.get("last_head" if verdict else "pending_head"))
+                    if not re.fullmatch(r"[a-f0-9]{40,64}", revision):
+                        revision = ""
+                    self.items.append(
+                        Item(
+                            name,
+                            "review",
+                            status,
+                            clean(checkout.name),
+                            timestamp(modified),
+                            revision[:12],
+                        )
+                    )
+
+    def rows(self, history: bool) -> list[Item]:
+        return [item for item in self.items if history or item.attention]
+
+
+def snapshot() -> Snapshot:
+    from orcan.attention_tmux import live_panes
+
+    result = Snapshot()
+    sessions = {}
+    try:
+        config = Path(os.environ.get("ORCAN_CONFIG") or workspaces.DEFAULT_CONFIG).resolve()
+        if not config.is_file() or config.stat().st_size > 4 * 1024 * 1024:
+            raise ValueError
+        data = workspaces.load_config(config)
+        if data.get("workspaces") and not isinstance(data["workspaces"], list):
+            raise ValueError
+        for index, ws in enumerate(workspaces.iter_workspaces(data)):
+            if index >= MAX_WORKSPACES:
+                result.warnings.add("Workspace limit reached")
+                break
+            if ws["root"]:
+                sessions[(ws["name"], ws["root"])] = clean(ws["name"])
+            try:
+                result.workspace(ws, config)
+            except (OSError, ValueError):
+                result.warnings.add("Workspace metadata unavailable")
+    except (OSError, ValueError, TypeError, RuntimeError):
+        result.warnings.add("Workspace configuration unavailable")
+    result.items.sort(key=lambda item: item.at, reverse=True)
+    result.items.extend(live_panes(sessions, result.warnings))
+    return result
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("--history", action="store_true", help="show recent records and live panes")
+    parser.add_argument("--json", action="store_true", help="output a JSON snapshot")
+    parser.add_argument("--popup", nargs=2, type=int, help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    if args.popup:
+        from orcan.attention_tmux import popup
+
+        return popup(*args.popup)
+    data = snapshot()
+    rows = data.rows(args.history)
+    if args.json:
+        print(
+            json.dumps({"items": [asdict(row) for row in rows], "warnings": sorted(data.warnings)})
+        )
+    else:
+        print(
+            "Recent records and live panes (UTC)"
+            if args.history
+            else "Attention · saved tasks and reviews (UTC)"
+        )
+        for row in rows:
+            print(row.line())
+        if not rows:
+            print("No matching records")
+        for warning in sorted(data.warnings):
+            print(warning, file=sys.stderr)
+    return 0

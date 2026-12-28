@@ -137,10 +137,55 @@ enter copy mode. Keep the button down while you adjust the selection.
 Some applications handle mouse events themselves. Press **Ctrl+Space**,
 then `[`, to enter tmux copy mode explicitly.
 
+### Orcan Attention
+
+In **orcan enter**, press **Ctrl+Space**, then **A**. Type part of a workspace,
+title or pane ID to filter. **Tab** cycles through three views.
+
+- **Attention** shows task proposals awaiting approval, tasks returned for
+  review or marked failed, and managed reviews awaiting an answer, requesting
+  changes, exhausted or failed.
+- **History** shows recent saved records by time in UTC, including drafts,
+  queued and processing tasks, completed task titles, the current **Project**
+  and **Next** lines from each brief, and the latest managed review state per
+  configured checkout. Task times come from the corresponding transition
+  when available. Other times use the file modification time.
+- **Panes** lists live targets, also shown at the end of History. Within each
+  session, **current** and **recent 1**, **recent 2** follow tmux's window
+  visit order. Other windows show **live**. Brackets indicate a session
+  without a matching configured workspace. This order has no timestamps
+  and disappears with the session.
+
+Use **↑** and **↓** or **PageUp** and **PageDown** to move. **Enter** on a
+record lists that workspace's panes. Select a pane and press **Enter** to
+switch the client that opened Attention. Clients sharing a tmux session
+share its selected window and pane. A closed target stays unavailable even
+if another window takes its name. **Ctrl+R** refreshes, **Ctrl+U** clears
+filters and **Esc** returns. To start a closed workspace, use **Ctrl+Space**,
+then **s**.
+
+From the host, run `orcan attention` or `orcan attention --history --json`.
+Inside the container use `orcan-attention`. JSON contains `items` and
+`warnings`. Only live rows have a `target`, valid on that tmux server.
+Saved records can be stale. A running process or recent terminal output
+does not establish progress or a need for intervention.
+
+The snapshot reads enabled workspaces on demand. It leaves tasks unchanged
+and works without Redis. Review data covers container-managed review cycles.
+Private tab messages and tracked return routes, host review runs, transcripts,
+shell history and logs are outside this view. Only put shareable text in
+titles and brief headings.
+
+Limits per snapshot are 64 workspaces, 32 projects per workspace, 512 files
+of up to 64 KiB each and 512 panes. Per task state, Orcan samples at most
+512 directory entries and reads up to 24 recent files from that sample.
+Check warnings for incomplete results.
+
 ### Prefix bindings (after `C-Space`)
 
 | Keys | Action |
 | --- | --- |
+| `A` | Open [Orcan Attention](#orcan-attention) |
 | `r` | Reload `/etc/tmux/tmux.conf` |
 | `s` / `w` | Switch orcan workspace session |
 | `W` | Choose window (IDE-style) |

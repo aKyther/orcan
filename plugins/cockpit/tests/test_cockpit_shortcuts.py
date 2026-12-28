@@ -57,6 +57,14 @@ def test_cli_shows_codex_copy_shortcut_near_close_prompt():
     )
 
 
+def test_cli_advertises_attention_popup():
+    assert "Ctrl+Space A" in render_plaintext()
+    assert any(
+        line.startswith("bind A ") and "orcan-attention --popup" in line
+        for line in KEYBINDINGS.read_text().splitlines()
+    )
+
+
 def test_cli_explains_embedded_and_browser_shortcut_limits():
     rendered = render_plaintext()
     assert "orcan cockpit" in rendered

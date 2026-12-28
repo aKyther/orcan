@@ -1,0 +1,195 @@
+"""Attention popup and live targets. Never pass display text back to tmux."""
+
+from __future__ import annotations
+
+import curses
+import re
+import select
+import subprocess
+import time
+from collections.abc import Mapping
+
+from orcan.attention import Item, clean, snapshot
+
+TARGET = re.compile(r"\$[0-9]+:@[0-9]+\.%[0-9]+")
+IDENTITY = "#{session_id}:#{window_id}.#{pane_id}"
+# Escape record separators in tmux, before splitting the machine-readable fields.
+PANE_FORMAT = (
+    IDENTITY + "\t#{pane_dead}\t#{window_active}\t#{window_stack_index}"
+    "\t#{s/[\r\n\t]/?/:ORCAN_WORKSPACE_NAME}\t#{s/[\r\n\t]/?/:ORCAN_WORKSPACE_ROOT}"
+    "\t#{s/[\r\n\t]/?/:session_name}"
+    "\t#{window_index}.#{pane_index} #{s/[\r\n\t]/?/:window_name}"
+)
+TMUX_ERRORS = (OSError, subprocess.SubprocessError)
+
+
+def tmux(*args: str) -> str:
+    # list-panes can include arbitrarily long names. Bound the pipe itself.
+    limit = 1024 * 1024
+    output = bytearray()
+    deadline = time.monotonic() + 2
+    with subprocess.Popen(
+        ["tmux", "-N", *args], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+    ) as process:
+        assert process.stdout is not None
+        try:
+            while len(output) <= limit:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0 or not select.select([process.stdout], [], [], remaining)[0]:
+                    raise TimeoutError
+                block = process.stdout.read1(65536)
+                if not block:
+                    if process.wait(timeout=max(0, deadline - time.monotonic())):
+                        raise OSError("tmux command failed")
+                    return output.decode(errors="replace").removesuffix("\n")
+                output.extend(block)
+            raise OSError("tmux response too large")
+        finally:
+            if process.poll() is None:
+                process.kill()
+
+
+def live_panes(sessions: Mapping[tuple[str, str], str], warnings: set[str]) -> list[Item]:
+    try:
+        lines = tmux("list-panes", "-a", "-F", PANE_FORMAT).split("\n")
+    except TMUX_ERRORS:
+        warnings.add("Live tmux panes unavailable")
+        return []
+    if len(lines) > 512:
+        warnings.add("Pane limit reached")
+    panes = []
+    for line in lines[:512]:
+        fields = line.split("\t")
+        if len(fields) != 8:
+            continue
+        target, dead, active, stack, name, root, session, window = fields
+        if not TARGET.fullmatch(target) or dead != "0":
+            continue
+        workspace = sessions.get((name, root), f"[{clean(session)}]")
+        rank = int(stack) if re.fullmatch(r"[0-9]{1,9}", stack) else 0
+        # In tmux an unvisited window also has stack index zero.
+        visit = 0 if active == "1" else rank or None
+        label = "current" if visit == 0 else f"recent {visit}" if visit else "live"
+        panes.append(
+            Item(
+                workspace,
+                "tmux",
+                label,
+                clean(window),
+                reference=target,
+                target=target,
+                visit_rank=visit,
+            )
+        )
+    return sorted(panes, key=lambda p: (p.workspace, p.visit_rank is None, p.visit_rank))
+
+
+def switch(client_pid: int, server_pid: int, target: str) -> bool:
+    if not TARGET.fullmatch(target):
+        return False
+    try:
+        clients = tmux("list-clients", "-F", "#{pid} #{client_pid} #{client_name}")
+        names = [
+            line.split(" ", 2)[2]
+            for line in clients.split("\n")
+            if line.startswith(f"{server_pid} {client_pid} ")
+        ]
+        if len(names) != 1 or not re.fullmatch(r"/dev/pts/[0-9]+", names[0]):
+            return False
+        actual = tmux("display-message", "-p", "-t", target, "#{pid} " + IDENTITY + " #{pane_dead}")
+        if actual != f"{server_pid} {target} 0":
+            return False
+        tmux("switch-client", "-c", names[0], "-t", target)
+        return True
+    except TMUX_ERRORS:
+        return False
+
+
+def draw(screen, y: int, text: str, style: int = 0) -> None:
+    height, width = screen.getmaxyx()
+    if not 0 <= y < height or width < 2:
+        return
+    try:
+        screen.addnstr(y, 0, text, width - 1, style)
+    except curses.error:
+        pass  # The client may have resized between getmaxyx and draw.
+
+
+def picker(screen, client: int, server: int) -> None:
+    curses.set_escdelay(40)
+    screen.keypad(True)
+    data = snapshot()
+    view, index, query, notice = 0, 0, "", ""
+    workspace = None
+    while True:
+        height, width = screen.getmaxyx()
+        page = max(1, height - 7)
+        rows = data.rows(history=view != 0)
+        if view == 2:
+            rows = [
+                row
+                for row in rows
+                if row.target and (workspace is None or row.workspace == workspace)
+            ]
+        if query:
+            rows = [row for row in rows if query.casefold() in row.line().casefold()]
+        index = max(0, min(index, len(rows) - 1))
+        offset = index // page * page
+        screen.erase()
+
+        tabs = ("Attention", "History", "Panes")
+        heading = "   ".join(f"[{tab}]" if i == view else tab for i, tab in enumerate(tabs))
+        draw(screen, 0, f"{heading}    {index + 1 if rows else 0}/{len(rows)}   UTC", curses.A_BOLD)
+        prompt = f"Filter {workspace or 'all'} > {query}"
+        draw(screen, 1, prompt)
+        if not rows:
+            draw(screen, 3, "No matches. Tab changes view. Ctrl+U clears the filter.")
+        for i, item in enumerate(rows[offset : offset + page], offset):
+            draw(screen, 3 + i - offset, item.line(), curses.A_REVERSE if i == index else 0)
+        if rows:
+            item = rows[index]
+            draw(screen, height - 4, f"{item.source} {item.reference}  {item.title}", curses.A_BOLD)
+        draw(screen, height - 3, notice or " · ".join(sorted(data.warnings)))
+        draw(screen, height - 2, "Type to filter   Tab view   ↑↓ move   Enter choose   Esc close")
+        draw(screen, height - 1, "PgUp/PgDn page   Ctrl+U clear   Ctrl+R refresh")
+        screen.move(1 if height > 1 else 0, min(width - 1, len(prompt)))
+        screen.refresh()
+        key = screen.get_wch()
+        notice = ""
+        if key == "\x1b":
+            return
+        if key == "\t":
+            view, workspace, index, query = (view + 1) % 3, None, 0, ""
+        elif key == "\x12":
+            data, index = snapshot(), 0
+        elif key == "\x15":
+            query, workspace, index = "", None, 0
+        elif key in ("\r", "\n", curses.KEY_ENTER) and rows:
+            selected = rows[index]
+            if selected.target:
+                if switch(client, server, selected.target):
+                    return
+                notice = "Target unavailable. Ctrl+R refreshes the list."
+            elif any(row.target and row.workspace == selected.workspace for row in data.items):
+                view, workspace, index, query = 2, selected.workspace, 0, ""
+            else:
+                notice = "No live pane for this workspace."
+        elif key in (curses.KEY_UP, curses.KEY_DOWN, curses.KEY_PPAGE, curses.KEY_NPAGE):
+            index += {
+                curses.KEY_UP: -1,
+                curses.KEY_DOWN: 1,
+                curses.KEY_PPAGE: -page,
+                curses.KEY_NPAGE: page,
+            }[key]
+        elif key in (curses.KEY_BACKSPACE, "\x7f", "\b"):
+            query, index = query[:-1], 0
+        elif isinstance(key, str) and key.isprintable() and len(query) < 80:
+            query, index = query + key, 0
+
+
+def popup(client: int, server: int) -> int:
+    try:
+        curses.wrapper(picker, client, server)
+    except (KeyboardInterrupt, curses.error):
+        return 1
+    return 0
