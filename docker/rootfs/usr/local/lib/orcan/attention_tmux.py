@@ -252,6 +252,57 @@ def resources_view(screen) -> None:
             offset += 1 if key == curses.KEY_DOWN else -1
 
 
+def usage_view(screen) -> None:
+    from orcan import attention_usage as usage
+
+    try:
+        local = usage.timezone()
+    except ValueError:
+        local = usage.timezone("UTC")
+    zones = (local, usage.timezone("UTC"))
+    period = group = zone = offset = 0
+    rows = []
+    while True:
+        if not rows:
+            screen.erase()
+            draw(screen, 0, "Reading Diagnostics…")
+            screen.refresh()
+            rows = list(
+                usage.lines(usage.snapshot(usage.PERIODS[period], usage.GROUPS[group], zones[zone]))
+            )
+        height, width = screen.getmaxyx()
+        page = max(1, height - 2)
+        step = max(1, width - 2)
+        wrapped = [row[i : i + step] for row in rows for i in range(0, len(row), step)]
+        offset = min(max(offset, 0), max(0, len(wrapped) - page))
+        screen.erase()
+        draw(
+            screen,
+            0,
+            "P period  G group  Z local/UTC  ↑↓ scroll  Ctrl+R reload  Esc back",
+            curses.A_BOLD,
+        )
+        for index, row in enumerate(wrapped[offset : offset + page], 1):
+            draw(screen, index, row)
+        screen.refresh()
+        key = screen.get_wch()
+        if key in ("\x1b", "\x14"):
+            return
+        if key in (curses.KEY_UP, curses.KEY_DOWN, curses.KEY_PPAGE, curses.KEY_NPAGE):
+            offset += {
+                curses.KEY_UP: -1,
+                curses.KEY_DOWN: 1,
+                curses.KEY_PPAGE: -page,
+                curses.KEY_NPAGE: page,
+            }[key]
+        if isinstance(key, str) and key.lower() in ("p", "g", "z", "\x12"):
+            key = key.lower()
+            period = (period + (key == "p")) % len(usage.PERIODS)
+            group = (group + (key == "g")) % len(usage.GROUPS)
+            zone = (zone + (key == "z")) % len(zones)
+            offset, rows = 0, []
+
+
 def picker(screen, client: int, server: int, state: str = "") -> None:
     curses.set_escdelay(40)
     screen.keypad(True)
@@ -308,12 +359,15 @@ def picker(screen, client: int, server: int, state: str = "") -> None:
         draw(
             screen,
             height - 1,
-            "Ctrl+A agents  Ctrl+G resources  PgUp/Dn  Ctrl+U clear  Ctrl+R refresh",
+            "Ctrl+A agents  Ctrl+G resources  Ctrl+T usage  ^U clear  ^R reload",
         )
         screen.move(1 if height > 1 else 0, min(width - 1, len(prompt)))
         screen.refresh()
         key = screen.get_wch()
         notice = ""
+        if key == "\x14":
+            usage_view(screen)
+            continue
         if key == "\x07":
             resources_view(screen)
             continue

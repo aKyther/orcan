@@ -325,6 +325,56 @@ UTF-8 bytes. Empty results can mean no matches or a scope mismatch.
 Orcan does not save the query, invoke a model or automatically inject the
 results into an agent session.
 
+#### Inspect token usage
+
+Press **Ctrl+Space A**, then **Ctrl+T**. Press **P** to cycle through today,
+yesterday, seven days and 30 days. **G** changes grouping between workspace,
+workspace and role, session and day. **Z** switches between the container
+time zone and UTC. Scroll with arrows or PageUp/PageDown, reload with
+**Ctrl+R** and return with **Esc**.
+
+```bash
+orcan attention --usage
+orcan attention --usage --period yesterday --group-by role
+orcan attention --usage --period 7d --timezone Europe/Warsaw --group-by day --json
+orcan attention --usage --period 30d --group-by session
+```
+
+The default is today by workspace in the container's `TZ` (UTC if unset).
+Windows start at local midnight and exclude the end timestamp. Seven and
+30 days include the current partial day. Daily rows show observed days only.
+The views regroup the same measurements. Adding them together double counts
+usage. Each client and collection method stays separate.
+
+- **Interactive** uses observation time, workspace and role recorded at launch.
+  The opaque conversation ID links resumes, including across workspaces.
+  Registrations count launches started in the period. Observed launches can
+  include older ones. A registration without observations has no known session.
+  Codex input includes cache reads. Claude **New** excludes reads and writes,
+  which have separate counters. Interactive counters cannot establish paired
+  coverage for a hit ratio.
+- **Managed** uses invocation time. Only an exact invocation, run and request
+  match can supply a separate result. Input includes cache reads and, for
+  Claude, creation. **Hit** divides summed reads by positive summed input
+  when both counters cover every recorded call in the group. Round starts
+  count distinct managed review requests started during the period.
+  Answering a clarification can add calls within a round. Interactive roles
+  and conversations are unavailable for managed calls. Message timing never
+  determines attribution.
+- **?** or JSON `null` indicates unavailable data. **\*** marks counters
+  observed on only some managed calls. JSON `measured_counts` counts
+  observations per category for interactive clients and measured calls per
+  counter for managed clients. A reported zero is an observed value.
+  Results are measurements only. They do not measure costs or productivity.
+
+This view reads existing [Diagnostics](settings.md#collect-interactive-usage-locally)
+in the running instance on demand. It never enables collection. Retention
+is up to 14 days with 25,000 rows per event table. Older data, unsupported
+client versions, collection outages and unflushed observations can leave
+gaps. The report lists supported adapters, not the version of any unobserved
+launch. A disabled or missing store has no measurements to report. At most
+500 groups are shown. Unsafe, busy or incompatible stores may be unavailable.
+
 #### Resource snapshot
 
 Run `orcan attention --resources` or add `--json`. In native tmux press

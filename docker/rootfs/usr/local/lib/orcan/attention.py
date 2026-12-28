@@ -372,6 +372,10 @@ def main() -> int:
     views.add_argument(
         "--resources", action="store_true", help="sample CPU, memory and visible processes"
     )
+    views.add_argument("--usage", action="store_true", help="show retained token observations")
+    parser.add_argument("--period", choices=("today", "yesterday", "7d", "30d"))
+    parser.add_argument("--group-by", choices=("workspace", "role", "session", "day"))
+    parser.add_argument("--timezone", help="IANA timezone for usage periods")
     parser.add_argument(
         "--filter", default="", metavar="TEXT", help="match words in displayed metadata"
     )
@@ -386,6 +390,14 @@ def main() -> int:
         help=argparse.SUPPRESS,
     )
     args = parser.parse_args()
+    if args.usage:
+        if args.filter:
+            parser.error("--filter is unavailable for usage")
+        from orcan import attention_usage
+
+        return attention_usage.report(args)
+    if args.period or args.group_by or args.timezone is not None:
+        parser.error("--period, --group-by and --timezone require --usage")
     if args.resources:
         if args.filter:
             parser.error("--filter is unavailable for resource samples")

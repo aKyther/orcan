@@ -11,9 +11,12 @@ orcan_cmd_attention() {
         case "${arg}" in
             -h|--help)
                 cat <<'HELP'
-usage: orcan attention [--history | --agents | --resources] [--filter TEXT] [--json]
+usage: orcan attention [--history | --agents | --resources | --usage] [--filter TEXT] [--json]
 
 Show tasks, managed reviews and recent agent signals across workspaces.
+  --usage    Retained token observations. Options:
+             --period today|yesterday|7d|30d   --timezone IANA_NAME
+             --group-by workspace|role|session|day
   --resources  Sample CPU, memory and process counts once.
   --agents   Show last observed interactive agent signals on live tmux panes.
   --history  Include tasks, current and archived briefs, decisions, reviews and panes.
@@ -23,12 +26,12 @@ Show tasks, managed reviews and recent agent signals across workspaces.
 Requires a running container. In tmux press Ctrl+Space, then A to navigate.
 HELP
                 return 0 ;;
-            --filter) value=1 ;;
-            --agents|--history|--resources|--json|--filter=*) ;;
-            *) orcan_usage_error "usage: orcan attention [--history | --agents | --resources] [--filter TEXT] [--json]" ;;
+            --filter|--period|--timezone|--group-by) value=1 ;;
+            --agents|--history|--resources|--usage|--period=*|--timezone=*|--group-by=*|--json|--filter=*) ;;
+            *) orcan_usage_error "usage: orcan attention [--history | --agents | --resources | --usage] [--filter TEXT] [--json]" ;;
         esac
     done
-    if (( value )); then orcan_usage_error "--filter requires text"; fi
+    if (( value )); then orcan_usage_error "Missing value for attention option"; fi
     orcan_require_docker
     orcan_load_config
     container="$(orcan_running_container_name)"

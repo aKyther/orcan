@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Inspect retained interactive and managed token usage by workspace, role, session or day with `orcan attention --usage` or Ctrl+T inside Attention.
 - Select project notes, decisions, tasks and file references on demand with `orcan context task` or `orcan-task-context`.
 - Sample CPU, memory and process counts with `orcan attention --resources` or Ctrl+G inside Attention.
 - Search task checkout observations in History and link an explicit Git result with `orcan-inbox complete --commit`.

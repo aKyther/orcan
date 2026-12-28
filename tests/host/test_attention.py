@@ -288,7 +288,14 @@ def test_popup_exact_client_and_pane(config, tmp_path, width, height):
     )
     agent_inbox.claim(tmp_path / "closed", done.stem, "worker")
     agent_inbox.complete(tmp_path / "closed", done.stem, outcome="done")
+    from .test_attention_usage import seed
+
+    seed(tmp_path / "usage", time.time() - 1)
     env = {
+        "TZ": "UTC",
+        "ORCAN_DIAGNOSTICS_STATE": str(tmp_path / "usage"),
+        "ORCAN_DIAGNOSTICS_ENABLED": "1",
+        "ORCAN_DIAGNOSTICS_INTERACTIVE_USAGE": "1",
         "HOME": str(tmp_path),
         "ORCAN_CONFIG": str(config),
         "TERM": "xterm-256color",
@@ -392,6 +399,13 @@ def test_popup_exact_client_and_pane(config, tmp_path, width, height):
         expect("Visible processes: 1", b"\x07", row="beta")
         stat_fixture(proc, owner + 10000, owner, 101)
         expect("Visible processes: 2", b"\x12")
+        expect("[Attention]", b"\x1b")
+        expect("Usage   today", b"\x14")
+        expect("yesterday", b"p")
+        expect("7d", b"p", row="payments")
+        expect("payments/coder", b"g", row="Read 60")
+        expect("session", b"g")
+        expect("day   UTC", b"g")
         expect("[Attention]", b"\x1b")
         observer.unlink()
         expect("[History]", b"\t")
