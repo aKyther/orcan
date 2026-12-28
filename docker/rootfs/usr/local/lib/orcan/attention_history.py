@@ -173,3 +173,38 @@ def extend(data: Snapshot, workspaces: list[dict]) -> None:
             except (TypeError, KeyError, OSError, RuntimeError, ValueError):
                 data.warnings.add("Project memory unavailable")
     decisions(data, stores, deadline)
+
+
+def task_git(task: dict) -> dict | None:
+    """Whitelist stored observations. History never resolves refs for old tasks."""
+    from orcan.task_git import EVENTS, OID
+
+    saved = task.get("git")
+    if not isinstance(saved, dict):
+        return None
+    result = {}
+    for key in ("project", "worktree"):
+        value = clean(saved.get(key))
+        if not value or "/" in value:
+            return None
+        result[key] = value
+    for event in EVENTS:
+        value = saved.get(event)
+        if not isinstance(value, dict) or not OID.fullmatch(str(value.get("revision"))):
+            continue
+        branch = value.get("branch")
+        if "branch" not in value or (
+            branch is not None and (not clean(branch) or clean(branch).startswith("/"))
+        ):
+            continue
+        result[event] = {
+            "revision": str(value["revision"]),
+            "branch": clean(branch) if branch else None,
+            "at": timestamp(task.get(event + "_at")),
+        }
+    if "created" not in result:
+        return None
+    commit = saved.get("result_commit")
+    if "completed" in result and isinstance(commit, str) and OID.fullmatch(commit):
+        result["result_commit"] = commit
+    return result

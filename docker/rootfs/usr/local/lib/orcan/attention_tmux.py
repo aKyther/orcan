@@ -232,6 +232,7 @@ def picker(screen, client: int, server: int, state: str = "") -> None:
     view, index, query, notice = 3 if state else 0, 0, "", ""
     workspace = None
     history_loaded = False
+    detail = 0
     while True:
         height, width = screen.getmaxyx()
         page = max(1, height - 7)
@@ -271,7 +272,9 @@ def picker(screen, client: int, server: int, state: str = "") -> None:
             draw(screen, 3 + i - offset, item.line(), curses.A_REVERSE if i == index else 0)
         if rows:
             item = rows[index]
-            draw(screen, height - 4, f"{item.source} {item.reference}  {item.title}", curses.A_BOLD)
+            lines = [f"{item.source} {item.reference}  {item.title}", *item.git_lines()]
+            hint = f"←→ {detail % len(lines) + 1}/{len(lines)} " if item.git else ""
+            draw(screen, height - 4, hint + lines[detail % len(lines)], curses.A_BOLD)
         draw(screen, height - 3, notice or " · ".join(sorted(data.warnings)))
         draw(screen, height - 2, "Type to filter   Tab view   ↑↓ move   Enter choose   Esc close")
         draw(screen, height - 1, "Ctrl+A agents   PgUp/PgDn page   Ctrl+U clear   Ctrl+R refresh")
@@ -279,6 +282,10 @@ def picker(screen, client: int, server: int, state: str = "") -> None:
         screen.refresh()
         key = screen.get_wch()
         notice = ""
+        if key in (curses.KEY_LEFT, curses.KEY_RIGHT) and rows and rows[index].git:
+            detail += 1 if key == curses.KEY_RIGHT else -1
+            continue
+        detail = 0
         if key == "\x1b":
             return
         if key in ("\t", "\x01", "\x15"):

@@ -259,6 +259,27 @@ three-second budget checked between operations. Missing stores stay absent.
 Links, busy databases, unsupported journal formats and incomplete reads can
 leave gaps. Check `warnings` before assuming a decision was never recorded.
 
+#### Task checkout history
+
+Inside a workspace use `orcan-inbox propose --title "Update retry policy" --project payments`.
+Choose the unique configured project name or checkout basename. After approval
+and claim, attach an explicit result with
+`orcan-inbox complete TASK_ID --outcome done --commit FULL_COMMIT_ID`.
+Orcan checks the full object ID and commit type in the original checkout.
+A failed check leaves the task in processing. A result link is a human
+assertion. It does not establish authorship or require the commit to equal HEAD.
+
+Creation, approval, claim and completion can each record an observed HEAD,
+branch or detached state and checkout label. The executor still runs from the
+workspace. It never credits a commit automatically. Missing Git, ambiguous
+names or a changed checkout can leave observations absent. History keeps
+saved observations after checkout removal and never fills gaps with today's HEAD.
+
+Search by branch, worktree name or commit ID with
+`orcan attention --history --filter "payments retry"`. In History use
+**←** and **→** on a task to inspect its observations and explicit result.
+JSON separates the `git` events from `git.result_commit`.
+
 #### Interactive agent signals
 
 Start `codex` or `claude` normally in an interactive Orcan tmux shell.

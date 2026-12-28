@@ -261,7 +261,28 @@ def test_popup_exact_client_and_pane(config, tmp_path, width, height):
         "Project: Mobile\nNext: Restore sync\nNever display"
     )
     agent_inbox.propose(tmp_path / "beta", {"title": "Check release"})
-    done = agent_inbox.propose(tmp_path / "closed", {"title": "Prior work"}, policy="auto")
+    checkout = tmp_path / "closed/repo"
+    checkout.mkdir()
+    subprocess.run(["git", "init", "-q", "-b", "history-branch", checkout], check=True)
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            checkout,
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "-qm",
+            "fixture",
+            "--allow-empty",
+        ],
+        check=True,
+    )
+    done = agent_inbox.propose(
+        tmp_path / "closed", {"title": "Prior work", "project": "repo"}, policy="auto"
+    )
     agent_inbox.claim(tmp_path / "closed", done.stem, "worker")
     agent_inbox.complete(tmp_path / "closed", done.stem, outcome="done")
     env = {
@@ -364,7 +385,9 @@ def test_popup_exact_client_and_pane(config, tmp_path, width, height):
         assert "Never display" not in str(screen.display)
         expect("[Panes]", b"\r")
         expect("[History]", b"\t\t\t")
-        expect("Prior work", b"Prior")
+        expect("Prior work", b"history-branch")
+        expect("worktree repo", b"\x1bOC")
+        expect("created HEAD history-branch", b"\x1bOC")
         expect("No live pane", b"\r")
         expect("Home", b"\x1b", closed=True)
         expect("Check release", b"\0A")

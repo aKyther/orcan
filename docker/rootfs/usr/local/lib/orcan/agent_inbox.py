@@ -18,6 +18,14 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+
+def observe(root: Path, task: dict, event: str, commit: str | None = None) -> None:
+    if task.get("project") or commit is not None or "git" in task:
+        from orcan import task_git
+
+        task_git.observe(root, task, event, commit)
+
+
 STATES = ("proposals", "inbox", "processing", "review", "done", "failed")
 DEFAULT_POLICY = "approve"
 
@@ -58,6 +66,7 @@ def propose(workspace_root: Path, task: dict[str, Any], *, policy: str | None = 
     task["execution"] = execution
     task["status"] = "approved" if resolved_policy == "auto" else "proposed"
     task.setdefault("created_at", time.time())
+    observe(workspace_root, task, "created")
 
     dest_state = "inbox" if resolved_policy == "auto" else "proposals"
     dest_dir = _state_dir(workspace_root, dest_state, ensure=True)
@@ -80,6 +89,7 @@ def approve(workspace_root: Path, task_id: str) -> Path:
         raise ValueError(f"task {task_id} has policy=draft — cannot be approved for execution")
     task["status"] = "approved"
     task["approved_at"] = time.time()
+    observe(workspace_root, task, "approved")
     dest_dir = _state_dir(workspace_root, "inbox", ensure=True)
     dest = dest_dir / f"{task_id}.json"
     dest.write_text(json.dumps(task, indent=2) + "\n", encoding="utf-8")
@@ -106,6 +116,7 @@ def claim(workspace_root: Path, task_id: str, claimant: str) -> dict[str, Any] |
     task["status"] = "processing"
     task["claimed_by"] = claimant
     task["claimed_at"] = time.time()
+    observe(workspace_root, task, "claimed")
     dest.write_text(json.dumps(task, indent=2) + "\n", encoding="utf-8")
     return task
 
@@ -136,7 +147,12 @@ def claim_next(workspace_root: Path, claimant: str) -> dict[str, Any] | None:
 
 
 def complete(
-    workspace_root: Path, task_id: str, *, outcome: str, result: dict[str, Any] | None = None
+    workspace_root: Path,
+    task_id: str,
+    *,
+    outcome: str,
+    result: dict[str, Any] | None = None,
+    commit: str | None = None,
 ) -> Path:
     """Move processing/<id>.json -> done|review|failed/<id>.json with the result attached."""
     if outcome not in ("done", "review", "failed"):
@@ -147,6 +163,7 @@ def complete(
     task = json.loads(src.read_text(encoding="utf-8"))
     task["status"] = outcome
     task["completed_at"] = time.time()
+    observe(workspace_root, task, "completed", commit)
     if result is not None:
         task["result"] = result
     dest_dir = _state_dir(workspace_root, outcome, ensure=True)

@@ -60,6 +60,18 @@ class Item:
     launch: str = field(default="", repr=False)
     project: str = ""
     related: tuple[Scope, ...] = ()
+    git: dict | None = None
+
+    def git_lines(self) -> list[str]:
+        if not self.git:
+            return []
+        rows = [f"worktree {self.git['worktree']}"]
+        for event, value in self.git.items():
+            if isinstance(value, dict):
+                rows.append(f"{event} HEAD {value['branch'] or 'detached'} {value['revision']}")
+        if commit := self.git.get("result_commit"):
+            rows.append(f"result commit {commit}")
+        return rows
 
     @property
     def workspaces(self) -> set[str]:
@@ -72,6 +84,8 @@ class Item:
     def public(self) -> dict:
         result = asdict(self)
         del result["launch"]
+        if not self.git:
+            del result["git"]
         if not self.related:
             del result["related"]
         if not self.project:
@@ -107,7 +121,17 @@ class Item:
         aliases = "  ".join(f"{scope.workspace} {scope.project}".strip() for scope in self.related)
         return "  ".join(
             filter(
-                None, (self.workspace, state, date, project, self.title, self.reference, aliases)
+                None,
+                (
+                    self.workspace,
+                    state,
+                    date,
+                    project,
+                    self.title,
+                    self.reference,
+                    aliases,
+                    *self.git_lines(),
+                ),
             )
         )
 
@@ -117,6 +141,7 @@ class Snapshot:
     items: list[Item] = field(default_factory=list)
     warnings: set[str] = field(default_factory=set)
     records: int = 0
+    include_git: bool = False
 
     def read(self, path: Path) -> tuple[str, float] | None:
         """Skip special files, links and partial/oversized records."""
@@ -216,6 +241,11 @@ class Snapshot:
                 if not when and state == "inbox":
                     when = timestamp(task.get("created_at"))
                 when = when or timestamp(modified)
+                git = None
+                if self.include_git and "git" in task:
+                    from orcan.attention_history import task_git
+
+                    git = task_git(task)
                 self.items.append(
                     Item(
                         name,
@@ -224,7 +254,8 @@ class Snapshot:
                         clean(task.get("title")) or "Task",
                         when,
                         clean(path.stem),
-                        project=Path(clean(task.get("project"))).name,
+                        project=git["project"] if git else Path(clean(task.get("project"))).name,
+                        git=git,
                     )
                 )
 
@@ -299,7 +330,7 @@ class Snapshot:
 def snapshot(*, history: bool = False) -> Snapshot:
     from orcan.attention_tmux import live_panes
 
-    result = Snapshot()
+    result = Snapshot(include_git=history)
     sessions = {}
     enabled = []
     try:

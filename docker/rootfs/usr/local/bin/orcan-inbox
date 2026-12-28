@@ -17,15 +17,15 @@ import sys
 import time
 from pathlib import Path
 
-sys.path.insert(0, "/usr/local/lib")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 
-from orcan.agent_executor import (  # noqa: E402
+from orcan.agent_executor import (
     ClaudeExecutor,
     CodexExecutor,
     ShellExecutor,
     dispatch_once,
 )
-from orcan.agent_inbox import approve, claim, complete, list_tasks, propose  # noqa: E402
+from orcan.agent_inbox import approve, claim, complete, list_tasks, propose
 
 EXECUTORS = {"claude": ClaudeExecutor, "codex": CodexExecutor, "shell": ShellExecutor}
 
@@ -79,7 +79,10 @@ def cmd_claim(args: argparse.Namespace, root: Path) -> int:
 
 def cmd_complete(args: argparse.Namespace, root: Path) -> int:
     result = json.loads(args.result) if args.result else None
-    path = complete(root, args.task_id, outcome=args.outcome, result=result)
+    try:
+        path = complete(root, args.task_id, outcome=args.outcome, result=result, commit=args.commit)
+    except (ValueError, FileNotFoundError) as exc:
+        return die(str(exc))
     print(f"{args.outcome}: {args.task_id}  -> {path}")
     return 0
 
@@ -97,7 +100,9 @@ def cmd_list(args: argparse.Namespace, root: Path) -> int:
 def cmd_watch(args: argparse.Namespace, root: Path) -> int:
     executor = EXECUTORS[args.executor]()
     claimant = args.claimant
-    print(f"watching {root}/.orcan/tasks/inbox (executor={args.executor}, interval={args.interval}s)")
+    print(
+        f"watching {root}/.orcan/tasks/inbox (executor={args.executor}, interval={args.interval}s)"
+    )
     while True:
         completed = dispatch_once(root, executor, claimant)
         if completed is not None:
@@ -108,14 +113,20 @@ def cmd_watch(args: argparse.Namespace, root: Path) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--workspace-root", default="", help="Defaults to $ORCAN_WORKSPACE_ROOT or cwd")
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument(
+        "--workspace-root", default="", help="Defaults to $ORCAN_WORKSPACE_ROOT or cwd"
+    )
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_propose = sub.add_parser("propose", help="Write a structured task manifest")
     p_propose.add_argument("--title", required=True)
     p_propose.add_argument("--workspace", default="")
-    p_propose.add_argument("--project", default="")
+    p_propose.add_argument(
+        "--project", default="", help="Unique configured project name for checkout observations"
+    )
     p_propose.add_argument("--goal", default="")
     p_propose.add_argument("--context", default="")
     p_propose.add_argument("--decision", action="append", default=[])
@@ -136,10 +147,13 @@ def main() -> int:
     p_complete = sub.add_parser("complete", help="Mark a claimed task done/review/failed")
     p_complete.add_argument("task_id")
     p_complete.add_argument("--outcome", required=True, choices=("done", "review", "failed"))
+    p_complete.add_argument("--commit", help="Explicit result commit, full Git object ID")
     p_complete.add_argument("--result", default="", help="JSON object")
 
     p_list = sub.add_parser("list", help="List tasks in one state")
-    p_list.add_argument("state", choices=("proposals", "inbox", "processing", "review", "done", "failed"))
+    p_list.add_argument(
+        "state", choices=("proposals", "inbox", "processing", "review", "done", "failed")
+    )
 
     p_watch = sub.add_parser("watch", help="Poll inbox/, claim + execute one task at a time")
     p_watch.add_argument("--executor", default="claude", choices=("claude", "codex", "shell"))
