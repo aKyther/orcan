@@ -230,7 +230,7 @@ class Snapshot:
 
     def brief(self, name: str, text: str, at: str, *, archived: bool = False) -> None:
         fields = {}
-        for line in text.split("\n"):
+        for line in text.splitlines():
             if not line.strip() and not fields:
                 continue
             key, sep, value = line.partition(":")

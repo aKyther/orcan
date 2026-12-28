@@ -297,7 +297,7 @@ def test_popup_exact_client_and_pane(config, tmp_path, width, height):
         y = len(screen.display)
         return f"\x1b[<0;{x};{y}M\x1b[<0;{x};{y}m".encode()
 
-    def expect(text, keys=b"", *, closed=False):
+    def expect(text, keys=b"", *, closed=False, row=""):
         if keys:
             os.write(fd, keys)
         end = time.monotonic() + 12
@@ -305,7 +305,7 @@ def test_popup_exact_client_and_pane(config, tmp_path, width, height):
             if select.select([fd], [], [], 0.1)[0]:
                 stream.feed(os.read(fd, 65536))
                 display = "\n".join(screen.display)
-                if text in display and (not closed or "╭" not in display):
+                if text in display and row in display and (not closed or "╭" not in display):
                     return
         details = tmux(
             "display",
@@ -471,12 +471,12 @@ def test_popup_exact_client_and_pane(config, tmp_path, width, height):
             assert f"{clients[1][0].pid} alpha %0" in state
 
         tmux("link-window", "-d", "-s", "other:Writer", "-t", "alpha:")
-        expect("Filter working", click("Run:1"))
+        expect("Filter working", click("Run:1"), row="claude  working")
         assert "claude" in str(screen.display) and "codex" not in str(screen.display)
         expect("Writer", b"\r", closed=True)
         check_link(claude)
         tmux("unlink-window", "-t", "alpha:Writer")
-        expect("Filter permission_requested", click("Ask:1"))
+        expect("Filter permission_requested", click("Ask:1"), row="codex  permission_requested")
         assert "codex" in str(screen.display) and "claude" not in str(screen.display)
         expect("Run:1", b"\x1b", closed=True)
         for pane in (codex, claude):
@@ -524,9 +524,9 @@ def test_popup_exact_client_and_pane(config, tmp_path, width, height):
         )
         expect("Builder", b"\0N", closed=True)
         assert "? " in screen.display[-1]
-        expect("Filter turn_ended", click("End:1"))
+        expect("Filter turn_ended", click("End:1"), row="claude  turn_ended")
         expect("End:1", b"\x1b", closed=True)
-        expect("Filter permission_requested", click("Ask:1"))
+        expect("Filter permission_requested", click("Ask:1"), row="codex  permission_requested")
         clients[1][0].terminate()
         clients[1][0].wait(timeout=5)
         reader.join(timeout=2)

@@ -186,3 +186,25 @@ def test_wal_and_linked_database_do_not_create_sidecars(spaces):
     assert not data.items
     assert "Decision memory unavailable" in data.warnings
     assert set(folder.iterdir()) == before
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("separator", ["\r", "\n", "\r\n", "\u2028"])
+def test_brief_separators_never_expose_body(spaces, separator):
+    root, _ = spaces
+    (root / ".manifest.json").write_text("{}")
+    recap = [BIN / "orcan-memory", "--workspace", root, "recap", "--file", "-"]
+    content = separator.join(("Project: Alpha", "Next: Test", "BODY_SENTINEL"))
+    saved = json.loads(subprocess.check_output(recap, input=content.encode(), timeout=6))
+    for state in ("brief", "archived"):
+        if state == "archived":
+            subprocess.check_output(
+                [*recap, "--expected-sha256", saved["sha256"]],
+                input=b"Project: Replacement\n",
+                timeout=6,
+            )
+        raw = cli("--history", "--json")
+        assert "BODY_SENTINEL" not in raw
+        rows = [row for row in json.loads(raw)["items"] if row["state"] == state]
+        assert [row["title"] for row in rows] == ["Alpha · Test"]
+        assert not json.loads(cli("--history", "--filter", "BODY_SENTINEL", "--json"))["items"]
