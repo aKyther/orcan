@@ -272,7 +272,7 @@ def picker(screen, client: int, server: int, state: str = "") -> None:
             draw(screen, 3 + i - offset, item.line(), curses.A_REVERSE if i == index else 0)
         if rows:
             item = rows[index]
-            lines = [f"{item.source} {item.reference}  {item.title}", *item.git_lines()]
+            lines = [f"{item.source} {item.reference}  {item.title}", *item.git_lines(compact=True)]
             hint = f"←→ {detail % len(lines) + 1}/{len(lines)} " if item.git else ""
             draw(screen, height - 4, hint + lines[detail % len(lines)], curses.A_BOLD)
         draw(screen, height - 3, notice or " · ".join(sorted(data.warnings)))

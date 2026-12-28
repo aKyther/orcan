@@ -129,3 +129,25 @@ def test_changed_checkout_rejects_result(checkout):
     agent_inbox.complete(root, path.stem, outcome="done")
     saved = attention.snapshot(history=True).items[0].git
     assert "claimed" in saved and "completed" not in saved and "result_commit" not in saved
+
+
+def test_redirected_worktree_pointer_cannot_claim_another_repository(checkout, tmp_path):
+    root, tree, _ = checkout
+    task = agent_inbox.propose(root, {"project": "payment"}, policy="auto")
+    agent_inbox.claim(root, task.stem, "worker")
+    other = tmp_path / "other"
+    other.mkdir()
+    git(other, "init", "-q")
+    git(other, "commit", "--allow-empty", "-qm", "unrelated")
+    revision = git(other, "rev-parse", "HEAD")
+    pointer = tree / ".git"
+    inode = pointer.stat().st_ino
+    pointer.write_text("gitdir: " + git(other, "rev-parse", "--absolute-git-dir") + "\n")
+    assert pointer.stat().st_ino == inode
+    assert git(tree, "rev-parse", "HEAD") == revision
+    with pytest.raises(ValueError):
+        agent_inbox.complete(root, task.stem, outcome="done", commit=revision)
+    assert agent_inbox.list_tasks(root, "processing")
+    agent_inbox.complete(root, task.stem, outcome="done")
+    (row,) = attention.snapshot(history=True).items
+    assert "completed" not in row.git and revision not in row.line()

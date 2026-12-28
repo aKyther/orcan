@@ -62,13 +62,14 @@ class Item:
     related: tuple[Scope, ...] = ()
     git: dict | None = None
 
-    def git_lines(self) -> list[str]:
+    def git_lines(self, *, compact: bool = False) -> list[str]:
         if not self.git:
             return []
         rows = [f"worktree {self.git['worktree']}"]
         for event, value in self.git.items():
             if isinstance(value, dict):
-                rows.append(f"{event} HEAD {value['branch'] or 'detached'} {value['revision']}")
+                revision = value["revision"][:12] if compact else value["revision"]
+                rows.append(f"{event} HEAD {revision} {value['branch'] or 'detached'}")
         if commit := self.git.get("result_commit"):
             rows.append(f"result commit {commit}")
         return rows

@@ -263,7 +263,7 @@ def test_popup_exact_client_and_pane(config, tmp_path, width, height):
     agent_inbox.propose(tmp_path / "beta", {"title": "Check release"})
     checkout = tmp_path / "closed/repo"
     checkout.mkdir()
-    subprocess.run(["git", "init", "-q", "-b", "history-branch", checkout], check=True)
+    subprocess.run(["git", "init", "-q", "-b", "history-branch-" + "x" * 80, checkout], check=True)
     subprocess.run(
         [
             "git",
@@ -280,6 +280,9 @@ def test_popup_exact_client_and_pane(config, tmp_path, width, height):
         ],
         check=True,
     )
+    revision = subprocess.check_output(
+        ["git", "-C", checkout, "rev-parse", "HEAD"], text=True
+    ).strip()
     done = agent_inbox.propose(
         tmp_path / "closed", {"title": "Prior work", "project": "repo"}, policy="auto"
     )
@@ -387,7 +390,7 @@ def test_popup_exact_client_and_pane(config, tmp_path, width, height):
         expect("[History]", b"\t\t\t")
         expect("Prior work", b"history-branch")
         expect("worktree repo", b"\x1bOC")
-        expect("created HEAD history-branch", b"\x1bOC")
+        expect(f"created HEAD {revision[:12]} history-branch", b"\x1bOC")
         expect("No live pane", b"\r")
         expect("Home", b"\x1b", closed=True)
         expect("Check release", b"\0A")

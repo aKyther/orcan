@@ -64,8 +64,16 @@ def git(path: Path, *args: str) -> str:
 
 
 def identity(path: Path) -> str:
-    info = (path / ".git").stat()
-    return hashlib.sha256(f"{path}:{info.st_dev}:{info.st_ino}".encode()).hexdigest()
+    # A linked worktree's .git file can be redirected in place.
+    local, common = git(
+        path, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"
+    ).splitlines()
+    digest = hashlib.sha256()
+    for entry in (path / ".git", Path(local), Path(common)):
+        resolved = entry.resolve(strict=True)
+        info = resolved.stat()
+        digest.update(f"{resolved}:{info.st_dev}:{info.st_ino}\0".encode())
+    return digest.hexdigest()
 
 
 def observe(root: Path, task: dict, event: str, commit: str | None = None) -> None:
@@ -95,7 +103,7 @@ def observe(root: Path, task: dict, event: str, commit: str | None = None) -> No
             or git(path, "cat-file", "-t", commit) != "commit"
         ):
             raise ValueError
-        if identity(path) != key or git(path, "rev-parse", "--verify", ref) != revision:
+        if git(path, "rev-parse", "--verify", ref) != revision or identity(path) != key:
             raise ValueError
         if event == "created":
             saved = task["git"] = {"project": name, "worktree": path.name, "checkout": key}
