@@ -71,18 +71,18 @@ def processes(warnings: set[str]) -> dict[int, Process]:
     return result
 
 
-def assignments(warnings: set[str]) -> dict[int, tuple[str, str, str] | None]:
+def assignments(warnings: set[str]) -> dict[int, tuple[str, str, str, str] | None]:
     try:
         config = Path(os.environ.get("ORCAN_CONFIG") or workspaces.DEFAULT_CONFIG)
         if not config.is_file() or config.stat().st_size > 4 * 1024 * 1024:
             raise ValueError
-        spaces = {}
+        spaces = set()
         for index, ws in enumerate(workspaces.iter_workspaces(workspaces.load_config(config))):
             if index >= MAX_WORKSPACES:
                 warnings.add("Workspace list limited")
                 break
             if ws["root"]:
-                spaces[ws["name"], ws["root"]] = clean(ws["name"])
+                spaces.add((ws["name"], ws["root"]))
         lines = attention_tmux.tmux("list-panes", "-a", "-F", PANES, timeout=0.4).split("\n")
         if len(lines) > 512:
             raise ValueError
@@ -91,9 +91,8 @@ def assignments(warnings: set[str]) -> dict[int, tuple[str, str, str] | None]:
             server, pane, pid, dead, name, root = line.split("\t")
             if dead != "0":
                 continue
-            workspace = spaces.get((name, root))
             key = int(pid)
-            value = (server, pane, workspace) if workspace else None
+            value = (server, pane, name, root) if (name, root) in spaces else None
             if result.setdefault(key, value) != value:
                 result[key] = None
         return result
@@ -114,32 +113,32 @@ def owner(pid: int, table: dict[int, Process], panes: dict) -> tuple | None:
     return None
 
 
-def counters() -> diagnostics.Counters:
-    def counter(name: str, prefix: bytes = b"") -> int | None:
-        try:
-            number = next(
-                int(line.removeprefix(prefix))
-                for line in read(CGROUP / name).splitlines()
-                if line.startswith(prefix)
-            )
-            return number if number >= 0 else None
-        except (ValueError, OSError, StopIteration):
-            return None
+def counter(name: str, prefix: bytes = b"") -> int | None:
+    try:
+        number = next(
+            int(line.removeprefix(prefix))
+            for line in read(CGROUP / name).splitlines()
+            if line.startswith(prefix)
+        )
+        return number if number >= 0 else None
+    except (ValueError, OSError, StopIteration):
+        return None
 
-    return diagnostics.Counters(
-        counter("cpu.stat", b"usage_usec "), counter("memory.current"), None
-    )
+
+def cpu_sample() -> tuple[int | None, float]:
+    return counter("cpu.stat", b"usage_usec "), time.monotonic()
 
 
 def sample() -> dict:
     warnings = set()
     roots = assignments(warnings)
     before = processes(warnings)
-    initial = counters()
-    start = time.monotonic()
+    first, start = cpu_sample()
     time.sleep(0.2)
-    current = counters()
-    elapsed = time.monotonic() - start
+    last, end = cpu_sample()
+    elapsed = end - start
+    initial = diagnostics.Counters(first, None, None)
+    current = diagnostics.Counters(last, counter("memory.current"), None)
     after = processes(warnings)
     end_roots = assignments(warnings)
     group = diagnostics.resource_sample(time.time(), elapsed, initial, current)
@@ -164,7 +163,7 @@ def sample() -> dict:
         target = owner(pid, after, stable)
         workspace = None
         if paired and target and owner(pid, before, stable) == target:
-            workspace = target[2]
+            workspace = clean(target[2]) or None
         row = buckets.setdefault(
             workspace, {"workspace": workspace, "processes": 0, "rss_bytes": 0, "cpu_cores": None}
         )

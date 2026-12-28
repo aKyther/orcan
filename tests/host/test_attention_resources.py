@@ -109,3 +109,41 @@ def test_changed_binding_and_idle_paths(counters, monkeypatch):
     for args in ([], ["--history"], ["--agents"]):
         monkeypatch.setattr("sys.argv", ["orcan-attention", *args])
         assert attention.main() == 0
+
+
+def test_slow_memory_does_not_change_cpu_interval(counters, monkeypatch):
+    _, group = counters
+    now = [0.0]
+
+    def read(path):
+        if path == group / "cpu.stat":
+            return f"usage_usec {int(now[0] * 1000000)}".encode()
+        assert path == group / "memory.current"
+        now[0] += 0.1
+        return b"123"
+
+    monkeypatch.setattr(resources, "read", read)
+    monkeypatch.setattr(resources.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(resources.time, "sleep", lambda delay: now.__setitem__(0, now[0] + delay))
+    data = resources.sample()
+    assert data["elapsed_seconds"] == pytest.approx(0.2)
+    assert data["cgroup"]["cpu_cores"] == pytest.approx(1.0)
+    assert now[0] == pytest.approx(0.3)
+
+
+def test_same_workspace_name_changed_root_is_unassigned(counters, monkeypatch):
+    proc, _ = counters
+    process(proc, 1, 0, 1)
+    process(proc, 2, 1, 2)
+    config = proc.parent / "config.json"
+
+    def change_root(_):
+        config.write_text(config.read_text().replace("/one", "/private"))
+
+    lines = iter(["10\t%1\t1\t0\tone\t/one", "10\t%1\t1\t0\tone\t/private"])
+    monkeypatch.setattr(resources.time, "sleep", change_root)
+    monkeypatch.setattr(resources.attention_tmux, "tmux", lambda *a, **kw: next(lines))
+    data = resources.sample()
+    (row,) = data["estimates"]
+    assert row["workspace"] is None and row["processes"] == 2
+    assert "/private" not in json.dumps(data) and "/one" not in json.dumps(data)
