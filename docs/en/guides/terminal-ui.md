@@ -147,10 +147,9 @@ title or pane ID to filter. **Tab** cycles through four views.
   changes, exhausted or failed. It also shows recent permission requests,
   turn endings, interruptions and turn errors from tracked agents.
 - **History** shows recent saved records by time in UTC, including drafts,
-  queued and processing tasks, completed task titles, the current **Project**
-  and **Next** lines from each brief, and the latest managed review state per
-  configured checkout. Task times come from the corresponding transition
-  when available. Other times use the file modification time.
+  queued and completed tasks, current and archived brief headings, explicit
+  decisions and the latest managed review state per configured checkout.
+  [Search work history](#search-work-history) even after a session closes.
 - **Panes** lists live targets, also shown at the end of History. Within each
   session, **current** and **recent 1**, **recent 2** follow tmux's window
   visit order. Other windows show **live**. Brackets indicate a session
@@ -213,6 +212,52 @@ Limits per snapshot are 64 workspaces, 32 projects per workspace, 512 files
 of up to 64 KiB each and 512 panes. Per task state, Orcan samples at most
 512 directory entries and reads up to 24 recent files from that sample.
 Check warnings for incomplete results.
+
+#### Search work history
+
+Press **Ctrl+Space A**, then **Tab** for History. Type words in any order
+to match all of them, ignoring case. Combine a workspace, project and part
+of a title. Use **Ctrl+U** to clear and **Ctrl+R** to reload. From the host
+use `orcan attention --history --filter "payments retry"`. Add `--json`
+for structured records. Filtering uses the same bounded snapshot in both
+interfaces. It does not search private text or retrieve omitted records.
+
+| Record | Shared metadata and time (UTC) |
+| --- | --- |
+| Task | Title, ID, state and project when supplied. Transition time when available, otherwise file modification time. |
+| Brief | Start the brief with consecutive `Project:` and `Next:` lines. The current brief uses file modification time. An `archived` brief uses the UTC archive time in its filename. |
+| Decision | Only notes with the exact tag `decision`. The list shows the title, ID, workspace or project and last update time. |
+| Managed review | Checkout name, state, revision when known and file modification time. |
+
+To save a decision inside the container, replace the example paths and
+values. Use a short title that is safe to show in a shared terminal.
+
+```bash
+orcan-memory --project /path/to/checkout remember retry-policy --tag decision \
+  --title "Retry transient failures" --text "Use three attempts."
+orcan-attention --history --filter "decision retry"
+orcan-memory --project /path/to/checkout show retry-policy
+```
+
+Use `--workspace /path/to/workspace` instead of `--project` for a workspace
+decision. Only an explicit `show` in this example reads the full note for
+display. History omits note bodies, other tags, source lists, brief bodies
+and task results. It uses existing records, without a separate index.
+Revising or deleting a decision changes what appears in History.
+
+Git worktrees share project memory. One decision appears once with any
+additional workspace and project names in JSON `related`. **Enter** lists
+live panes from the related workspaces. Select a pane explicitly. A closed
+session leaves saved records searchable while its workspace is enabled
+and its files remain available.
+
+Only History loads archives and decisions. It reads up to 24 recent archive
+files from a sample of 512 directory entries per workspace, within the
+shared file budget. It resolves up to 64 distinct project paths and reads
+up to 200 notes per store and 512 decisions overall. Memory lookup has a
+three-second budget checked between operations. Missing stores stay absent.
+Links, busy databases, unsupported journal formats and incomplete reads can
+leave gaps. Check `warnings` before assuming a decision was never recorded.
 
 #### Interactive agent signals
 

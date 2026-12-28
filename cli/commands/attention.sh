@@ -2,25 +2,32 @@
 # shellcheck shell=bash
 
 orcan_cmd_attention() {
-    local arg container
+    local arg container value=0
     for arg in "$@"; do
+        if (( value )); then
+            value=0
+            continue
+        fi
         case "${arg}" in
             -h|--help)
                 cat <<'HELP'
-usage: orcan attention [--history | --agents] [--json]
+usage: orcan attention [--history | --agents] [--filter TEXT] [--json]
 
 Show tasks, managed reviews and recent agent signals across workspaces.
   --agents   Show last observed interactive agent signals on live tmux panes.
-  --history  Include recent tasks, briefs, reviews and live tmux panes instead.
+  --history  Include tasks, current and archived briefs, decisions, reviews and panes.
+  --filter TEXT  Match all words in displayed metadata, ignoring case.
   --json     Emit a machine-readable snapshot with warnings.
 
 Requires a running container. In tmux press Ctrl+Space, then A to navigate.
 HELP
                 return 0 ;;
-            --agents|--history|--json) ;;
-            *) orcan_usage_error "usage: orcan attention [--history | --agents] [--json]" ;;
+            --filter) value=1 ;;
+            --agents|--history|--json|--filter=*) ;;
+            *) orcan_usage_error "usage: orcan attention [--history | --agents] [--filter TEXT] [--json]" ;;
         esac
     done
+    if (( value )); then orcan_usage_error "--filter requires text"; fi
     orcan_require_docker
     orcan_load_config
     container="$(orcan_running_container_name)"

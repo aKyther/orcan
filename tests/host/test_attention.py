@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pyte
 import pytest
-from orcan import agent_inbox, attention, attention_tmux, review
+from orcan import agent_inbox, attention, attention_tmux, memory, review
 
 ROOT = Path(__file__).resolve().parents[2]
 BIN = ROOT / "docker/rootfs/usr/local/bin"
@@ -214,6 +214,7 @@ def test_switch_rejects_replaced_client_or_moved_pane(monkeypatch):
 
 @pytest.mark.integration
 def test_cli_dispatch_and_json(config, tmp_path):
+    agent_inbox.propose(tmp_path / "beta", {"title": "Please skip"})
     agent_inbox.propose(tmp_path / "alpha", {"title": "Please review", "goal": "private"})
     help_text = subprocess.check_output(["./bin/orcan", "attention", "--help"], cwd=ROOT, text=True)
     assert "--history" in help_text
@@ -228,7 +229,7 @@ def test_cli_dispatch_and_json(config, tmp_path):
             shift 2
             "$@"
         }
-        orcan_cmd_attention --history --json
+        orcan_cmd_attention --history --filter "ALPHA please" --json
     """
     raw = subprocess.check_output(
         ["bash", "-c", script],
@@ -236,7 +237,7 @@ def test_cli_dispatch_and_json(config, tmp_path):
         text=True,
         env={**os.environ, "PATH": f"{BIN}:{os.environ['PATH']}"},
     )
-    assert json.loads(raw)["items"][0]["title"] == "Please review"
+    assert [row["title"] for row in json.loads(raw)["items"]] == ["Please review"]
     assert "private" not in raw
 
 
@@ -251,6 +252,14 @@ class Screen(pyte.Screen):
 )
 @pytest.mark.parametrize("width,height", [(80, 24), (120, 30)])
 def test_popup_exact_client_and_pane(config, tmp_path, width, height):
+    memory.remember(
+        tmp_path / "beta", "transport", "Adopt HTTPS", "Never display", ["decision"], []
+    )
+    archives = tmp_path / "closed/.orcan/brief-history"
+    archives.mkdir(parents=True)
+    (archives / "20251112T120000.000000Z-abcd1234.md").write_text(
+        "Project: Mobile\nNext: Restore sync\nNever display"
+    )
     agent_inbox.propose(tmp_path / "beta", {"title": "Check release"})
     done = agent_inbox.propose(tmp_path / "closed", {"title": "Prior work"}, policy="auto")
     agent_inbox.claim(tmp_path / "closed", done.stem, "worker")
@@ -348,6 +357,13 @@ def test_popup_exact_client_and_pane(config, tmp_path, width, height):
         assert tmux("show", "-gv", "@orcan_reader") in {str(proc.pid) for proc, _ in clients}
         expect("[Attention]", b"\0A")
         expect("[History]", b"\t")
+        expect("Restore sync", b"mobile restore")
+        assert "Never display" not in str(screen.display)
+        expect("No live pane", b"\r")
+        expect("Adopt HTTPS", b"\x15transport")
+        assert "Never display" not in str(screen.display)
+        expect("[Panes]", b"\r")
+        expect("[History]", b"\t\t\t")
         expect("Prior work", b"Prior")
         expect("No live pane", b"\r")
         expect("Home", b"\x1b", closed=True)

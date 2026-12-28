@@ -24,7 +24,7 @@ Open or stop a session:
   down      Stop Orcan and its running sessions
 
 Find information:
-  attention Show tasks, reviews and agent signals (--agents, --history, --json)
+  attention Show tasks, decisions and agent signals (--agents, --history, --filter, --json)
   status    Show version, file locations, running state and installed assistants
   logs      Follow container logs
   url       Print the browser terminal address

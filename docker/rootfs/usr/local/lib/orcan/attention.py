@@ -39,6 +39,12 @@ def timestamp(value: object) -> str:
 
 
 @dataclass(frozen=True)
+class Scope:
+    workspace: str
+    project: str = ""
+
+
+@dataclass(frozen=True)
 class Item:
     workspace: str
     source: str
@@ -52,10 +58,24 @@ class Item:
     agent_state: str = ""
     signal_at: str = ""
     launch: str = field(default="", repr=False)
+    project: str = ""
+    related: tuple[Scope, ...] = ()
+
+    @property
+    def workspaces(self) -> set[str]:
+        return {self.workspace, *(scope.workspace for scope in self.related)}
+
+    def matches(self, query: str) -> bool:
+        text = self.line().casefold()
+        return all(word in text for word in query.casefold().split())
 
     def public(self) -> dict:
         result = asdict(self)
         del result["launch"]
+        if not self.related:
+            del result["related"]
+        if not self.project:
+            del result["project"]
         return result
 
     @property
@@ -83,7 +103,13 @@ class Item:
             )
         date = self.at[:16].replace("T", " ")
         state = f"review/{self.state}" if self.source == "review" else self.state
-        return "  ".join(filter(None, (self.workspace, state, date, self.title, self.reference)))
+        project = self.project if self.source != "brief" else ""
+        aliases = "  ".join(f"{scope.workspace} {scope.project}".strip() for scope in self.related)
+        return "  ".join(
+            filter(
+                None, (self.workspace, state, date, project, self.title, self.reference, aliases)
+            )
+        )
 
 
 @dataclass
@@ -198,8 +224,24 @@ class Snapshot:
                         clean(task.get("title")) or "Task",
                         when,
                         clean(path.stem),
+                        project=Path(clean(task.get("project"))).name,
                     )
                 )
+
+    def brief(self, name: str, text: str, at: str, *, archived: bool = False) -> None:
+        fields = {}
+        for line in text.split("\n"):
+            if not line.strip() and not fields:
+                continue
+            key, sep, value = line.partition(":")
+            if not sep or key not in ("Project", "Next") or key in fields:
+                break
+            fields[key] = clean(value)
+        project = fields.get("Project", "")
+        title = " · ".join(filter(None, (project, fields.get("Next"))))
+        if title:
+            state = "archived" if archived else "brief"
+            self.items.append(Item(name, "brief", state, title, at, project=project))
 
     def workspace(self, ws: dict, config: Path) -> None:
         from orcan.review import review_state_path
@@ -208,19 +250,12 @@ class Snapshot:
         root = Path(ws["root"])
         if not root.is_absolute() or "\0" in str(root) or not root.is_dir():
             self.warnings.add(f"{name} workspace unavailable")
-        elif (root / ".orcan").is_symlink():
+        elif root.is_symlink() or (root / ".orcan").is_symlink():
             self.warnings.add(f"{name} linked metadata skipped")
         else:
             directory = root / ".orcan"
             if brief := self.read(directory / "session-brief.md"):
-                fields = {}
-                for line in brief[0].splitlines():
-                    key, sep, value = line.partition(":")
-                    if sep and key in ("Project", "Next"):
-                        fields.setdefault(key, clean(value))
-                title = " · ".join(filter(None, (fields.get("Project"), fields.get("Next"))))
-                if title:
-                    self.items.append(Item(name, "brief", "brief", title, timestamp(brief[1])))
+                self.brief(name, brief[0], timestamp(brief[1]))
             self.tasks(name, directory / "tasks")
 
         if len(ws["projects"]) > 32:
@@ -261,11 +296,12 @@ class Snapshot:
         return [item for item in self.items if history or item.attention]
 
 
-def snapshot() -> Snapshot:
+def snapshot(*, history: bool = False) -> Snapshot:
     from orcan.attention_tmux import live_panes
 
     result = Snapshot()
     sessions = {}
+    enabled = []
     try:
         config = Path(os.environ.get("ORCAN_CONFIG") or workspaces.DEFAULT_CONFIG).resolve()
         if not config.is_file() or config.stat().st_size > 4 * 1024 * 1024:
@@ -277,6 +313,8 @@ def snapshot() -> Snapshot:
             if index >= MAX_WORKSPACES:
                 result.warnings.add("Workspace limit reached")
                 break
+            if history:
+                enabled.append(ws)
             if ws["root"]:
                 sessions[(ws["name"], ws["root"])] = clean(ws["name"])
             try:
@@ -285,6 +323,10 @@ def snapshot() -> Snapshot:
                 result.warnings.add("Workspace metadata unavailable")
     except (OSError, ValueError, TypeError, RuntimeError):
         result.warnings.add("Workspace configuration unavailable")
+    if history:
+        from orcan.attention_history import extend
+
+        extend(result, enabled)
     result.items.sort(key=lambda item: item.at, reverse=True)
     result.items.extend(live_panes(sessions, result.warnings))
     return result
@@ -295,6 +337,9 @@ def main() -> int:
     views = parser.add_mutually_exclusive_group()
     views.add_argument("--history", action="store_true", help="show recent records and live panes")
     views.add_argument("--agents", action="store_true", help="show tracked interactive launches")
+    parser.add_argument(
+        "--filter", default="", metavar="TEXT", help="match words in displayed metadata"
+    )
     parser.add_argument("--json", action="store_true", help="output a JSON snapshot")
     parser.add_argument("--popup", nargs=2, type=int, help=argparse.SUPPRESS)
     parser.add_argument("--status", action="store_true", help=argparse.SUPPRESS)
@@ -318,8 +363,10 @@ def main() -> int:
         from orcan.attention_tmux import popup
 
         return popup(*args.popup, args.state)
-    data = snapshot()
+    data = snapshot(history=args.history)
     rows = [item for item in data.items if item.agent] if args.agents else data.rows(args.history)
+    if args.filter:
+        rows = [item for item in rows if item.matches(args.filter)]
     if args.json:
         print(
             json.dumps({"items": [row.public() for row in rows], "warnings": sorted(data.warnings)})

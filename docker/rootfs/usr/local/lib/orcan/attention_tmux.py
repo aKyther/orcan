@@ -231,15 +231,19 @@ def picker(screen, client: int, server: int, state: str = "") -> None:
     data = snapshot()
     view, index, query, notice = 3 if state else 0, 0, "", ""
     workspace = None
+    history_loaded = False
     while True:
         height, width = screen.getmaxyx()
         page = max(1, height - 7)
+        if view == 1 and not history_loaded:
+            data = snapshot(history=True)
+            history_loaded = True
         rows = data.rows(history=view != 0)
         if view == 2:
             rows = [
                 row
                 for row in rows
-                if row.target and (workspace is None or row.workspace == workspace)
+                if row.target and (workspace is None or row.workspace in workspace)
             ]
         if view == 3:
             rows = [row for row in rows if row.agent]
@@ -247,7 +251,7 @@ def picker(screen, client: int, server: int, state: str = "") -> None:
                 matches = [row for row in rows if row.agent_state == state]
                 rows = list(linked_targets(matches, session).values())
         if query:
-            rows = [row for row in rows if query.casefold() in row.line().casefold()]
+            rows = [row for row in rows if row.matches(query)]
         index = max(0, min(index, len(rows) - 1))
         offset = index // page * page
         screen.erase()
@@ -255,7 +259,8 @@ def picker(screen, client: int, server: int, state: str = "") -> None:
         tabs = ("Attention", "History", "Panes", "Agents")
         heading = "   ".join(f"[{tab}]" if i == view else tab for i, tab in enumerate(tabs))
         draw(screen, 0, f"{heading}    {index + 1 if rows else 0}/{len(rows)}   UTC", curses.A_BOLD)
-        prompt = f"Filter {state or workspace or 'all'} > {query}"
+        label = ", ".join(sorted(workspace)) if workspace else "all"
+        prompt = f"Filter {state or label} > {query}"
         draw(screen, 1, prompt)
         if not rows:
             message = (
@@ -284,7 +289,8 @@ def picker(screen, client: int, server: int, state: str = "") -> None:
             view, workspace, index, query = 3, None, 0, ""
         elif key == "\x12":
             session = client_context(client, server)[1] if state else ""
-            data, index = snapshot(), 0
+            history_loaded = view == 1
+            data, index = snapshot(history=history_loaded), 0
         elif key == "\x15":
             query, workspace, index = "", None, 0
         elif key in ("\r", "\n", curses.KEY_ENTER) and rows:
@@ -293,8 +299,8 @@ def picker(screen, client: int, server: int, state: str = "") -> None:
                 if switch(client, server, selected.target, selected.launch, state):
                     return
                 notice = "Target unavailable. Ctrl+R refreshes the list."
-            elif any(row.target and row.workspace == selected.workspace for row in data.items):
-                view, workspace, index, query = 2, selected.workspace, 0, ""
+            elif any(row.target and row.workspace in selected.workspaces for row in data.items):
+                view, workspace, index, query = 2, selected.workspaces, 0, ""
             else:
                 notice = "No live pane for this workspace."
         elif key in (curses.KEY_UP, curses.KEY_DOWN, curses.KEY_PPAGE, curses.KEY_NPAGE):
