@@ -1,0 +1,43 @@
+#!/usr/bin/python3 -I
+"""Fake terminal client emitting vendor-shaped events without a model."""
+
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+agent = Path(sys.argv[0]).name
+assert agent in ("claude", "codex")
+assert os.isatty(0) and os.environ.get("ORCAN_ATTENTION_RUN")
+if agent == "claude":
+    assert sys.argv[1] == "--plugin-dir"
+    assert (Path(sys.argv[2]) / "hooks/hooks.json").is_file()
+    assert sys.argv[3:] == ["--settings", '{"hooks":{}}']
+hook = ["orcan-attention-hook", agent]
+
+
+def send(name):
+    event = {
+        "hook_event_name": name,
+        "session_id": "private-session",
+        "prompt": "private-input",
+        "last_assistant_message": "private-response",
+        "transcript_path": "/private-transcript",
+        "tool_input": {"x": "private-argument"},
+    }
+    if agent == "codex":
+        event["turn_id"] = "private-turn"
+    result = subprocess.run(hook, input=json.dumps(event).encode(), capture_output=True, check=True)
+    assert not result.stdout and not result.stderr
+
+
+send("SessionStart")
+send("UserPromptSubmit")
+if agent == "codex":
+    send("PermissionRequest")
+elif os.environ.get("TURN_END"):
+    send("Stop")
+subprocess.run(["tmux", "wait-for", "-S", "ready-" + agent], check=True)
+time.sleep(60)

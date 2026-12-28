@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 from itertools import islice
 from pathlib import Path
 
-from orcan import agent_inbox, workspaces
+from orcan import agent_inbox, agent_signals, workspaces
 from orcan.review import review_state_path
 
 MAX_WORKSPACES = 64
@@ -49,14 +49,39 @@ class Item:
     reference: str = ""
     target: str = ""
     visit_rank: int | None = None
+    agent: str = ""
+    agent_state: str = ""
+    signal_at: str = ""
+    launch: str = field(default="", repr=False)
+
+    def public(self) -> dict:
+        result = asdict(self)
+        del result["launch"]
+        return result
 
     @property
     def attention(self) -> bool:
+        if self.agent:
+            return self.agent_state in agent_signals.ALERTS
         return (self.source == "task" and self.state in TASK_ALERTS) or (
             self.source == "review" and self.state in REVIEW_ALERTS
         )
 
     def line(self) -> str:
+        if self.agent:
+            return "  ".join(
+                filter(
+                    None,
+                    (
+                        self.workspace,
+                        self.agent,
+                        self.agent_state,
+                        self.signal_at[11:19],
+                        self.title,
+                        self.target,
+                    ),
+                )
+            )
         date = self.at[:16].replace("T", " ")
         state = f"review/{self.state}" if self.source == "review" else self.state
         return "  ".join(filter(None, (self.workspace, state, date, self.title, self.reference)))
@@ -266,7 +291,9 @@ def snapshot() -> Snapshot:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("--history", action="store_true", help="show recent records and live panes")
+    views = parser.add_mutually_exclusive_group()
+    views.add_argument("--history", action="store_true", help="show recent records and live panes")
+    views.add_argument("--agents", action="store_true", help="show tracked interactive launches")
     parser.add_argument("--json", action="store_true", help="output a JSON snapshot")
     parser.add_argument("--popup", nargs=2, type=int, help=argparse.SUPPRESS)
     args = parser.parse_args()
@@ -275,17 +302,18 @@ def main() -> int:
 
         return popup(*args.popup)
     data = snapshot()
-    rows = data.rows(args.history)
+    rows = [item for item in data.items if item.agent] if args.agents else data.rows(args.history)
     if args.json:
         print(
-            json.dumps({"items": [asdict(row) for row in rows], "warnings": sorted(data.warnings)})
+            json.dumps({"items": [row.public() for row in rows], "warnings": sorted(data.warnings)})
         )
     else:
-        print(
-            "Recent records and live panes (UTC)"
-            if args.history
-            else "Attention · saved tasks and reviews (UTC)"
-        )
+        if args.agents:
+            print("Tracked interactive agents · last signal (UTC)")
+        elif args.history:
+            print("Recent records and live panes (UTC)")
+        else:
+            print("Attention · tasks, reviews and recent agent signals (UTC)")
         for row in rows:
             print(row.line())
         if not rows:

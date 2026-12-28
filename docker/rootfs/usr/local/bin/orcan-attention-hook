@@ -1,0 +1,32 @@
+#!/usr/bin/python3 -IS
+"""A silent observer. Never supply hook output, decisions or exit code 2."""
+
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+started = time.monotonic_ns()
+try:
+    raw = sys.stdin.buffer.read(1024 * 1024 + 1)
+    if len(raw) > 1024 * 1024:
+        while sys.stdin.buffer.read(65536):
+            pass
+    elif os.environ.get("ORCAN_ATTENTION_RUN"):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+        from orcan.agent_signals import handle
+
+        handle(sys.argv[1], raw, started)
+except (
+    ImportError,
+    OSError,
+    ValueError,
+    TypeError,
+    RecursionError,
+    KeyError,
+    IndexError,
+    subprocess.SubprocessError,
+):
+    # The event may contain private content. Never report parser errors to the agent.
+    sys.exit(0)

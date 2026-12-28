@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Show Codex and Claude Code turn signals and permission requests in tmux Attention and `orcan attention --agents`.
 - Add Orcan Attention to tmux and the CLI for cross-workspace tasks, managed reviews, recent work and live pane navigation.
 - Explain how to select and copy text across screens in tmux help.
 - Show the Codex Ctrl+O shortcut for copying the last completed response in tmux help.

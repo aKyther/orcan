@@ -47,7 +47,7 @@ def render_plaintext() -> str:
     lines.append("PageUp/PageDown move it by one page. Wheel scrolls.")
     lines.append("Release to copy. To cancel, press Esc and wait for")
     lines.append("the highlight to clear before releasing.")
-    lines.append("Ctrl+Space A · Attention, history and live panes")
+    lines.append("Ctrl+Space A · Attention, agents, history and panes")
     lines.append("Codex · Ctrl+O copies the last completed response.")
     lines.append("Press Enter to close…")
     return "\n".join(lines) + "\n"

@@ -1,0 +1,5 @@
+{
+  "name": "orcan-attention",
+  "description": "Publish interactive turn signals in the launching tmux pane.",
+  "version": "1.0.0"
+}

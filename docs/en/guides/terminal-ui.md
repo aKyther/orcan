@@ -140,11 +140,12 @@ then `[`, to enter tmux copy mode explicitly.
 ### Orcan Attention
 
 In **orcan enter**, press **Ctrl+Space**, then **A**. Type part of a workspace,
-title or pane ID to filter. **Tab** cycles through three views.
+title or pane ID to filter. **Tab** cycles through four views.
 
 - **Attention** shows task proposals awaiting approval, tasks returned for
   review or marked failed, and managed reviews awaiting an answer, requesting
-  changes, exhausted or failed.
+  changes, exhausted or failed. It also shows recent permission requests,
+  turn endings, interruptions and turn errors from tracked agents.
 - **History** shows recent saved records by time in UTC, including drafts,
   queued and processing tasks, completed task titles, the current **Project**
   and **Next** lines from each brief, and the latest managed review state per
@@ -155,6 +156,10 @@ title or pane ID to filter. **Tab** cycles through three views.
   visit order. Other windows show **live**. Brackets indicate a session
   without a matching configured workspace. This order has no timestamps
   and disappears with the session.
+- **Agents** lists interactive launches with a verified live pane. Press
+  **Ctrl+A** inside the popup to jump here. Type an agent name, workspace
+  or signal to filter. Press **Enter** to visit that launch. If it has
+  been replaced, refresh with **Ctrl+R** and choose again.
 
 Use **↑** and **↓** or **PageUp** and **PageDown** to move. **Enter** on a
 record lists that workspace's panes. Select a pane and press **Enter** to
@@ -180,6 +185,55 @@ Limits per snapshot are 64 workspaces, 32 projects per workspace, 512 files
 of up to 64 KiB each and 512 panes. Per task state, Orcan samples at most
 512 directory entries and reads up to 24 recent files from that sample.
 Check warnings for incomplete results.
+
+#### Interactive agent signals
+
+Start `codex` or `claude` normally in an interactive Orcan tmux shell.
+Open **Ctrl+Space**, then **A**, then **Ctrl+A**. From the host, run
+`orcan attention --agents --json`. Live pane rows keep their window
+visit information in `state` and `visit_rank`. The additional fields are
+`agent`, `agent_state` and `signal_at` (UTC). The popup is a snapshot.
+Refresh to see later events.
+
+| Last signal | What it tells you |
+| --- | --- |
+| `working` | The client reported a prompt submission or tool activity. |
+| `permission_requested` | A permission decision was requested. Check the pane. A hook or user may already have answered. |
+| `turn_ended` | The client emitted Stop. Check the answer for the task outcome. Another hook may continue the turn. |
+| `interrupted` | The client reported an interruption. |
+| `turn_error` | Claude Code reported a turn failure. |
+| `unknown` | The wrapper registered a launch but has no current turn signal. |
+| `stale` | The last observation is at least 15 minutes old. It drops out of Attention and stays in Agents while the launch is verifiable. |
+
+These are last observations. Quiet panes do not generate approval alerts.
+An unrelated tool completion may follow a permission request. Codex exposes
+no general turn failure hook in the tested version. If the client omits
+a final event, a working signal can become stale. A process that exits or
+loses its verified foreground identity drops out of Agents. You can still
+visit an untracked pane from Panes. Until the first hook runs, Agents
+only lists launches whose executable matches the selected binary or the
+Node interpreter of the Codex npm launcher. The first hook can also
+confirm the packaged native Codex executable or a script's direct
+interpreter. Other launcher handoffs may leave the pane untracked.
+Later hooks must match the executable confirmed by the first hook.
+
+Orcan uses [Codex system hooks](https://developers.openai.com/codex/hooks/)
+and an additive [Claude Code plugin](https://code.claude.com/docs/en/plugins-reference)
+with [command hooks](https://code.claude.com/docs/en/hooks). The reference
+clients were Codex 0.178.0 and Claude Code 2.1.348. Existing user and brief
+hooks remain in place. Custom versions, disabled hooks, direct binaries,
+unsupported command lines and the optional executor wrapper may lack signals.
+Start a fresh wrapped launch after changing client versions or switching
+to a different conversation if observations stop.
+
+The observer uses one volatile tmux pane option. It records process and
+launch identity, timing, event state and per-launch digests of identifiers.
+It discards the hook payload, including any prompt, tool input or response.
+It never opens the transcript or reads pane text. Codex turn IDs help reject
+late events. Claude Code does not supply a shared turn ID on these events,
+so delayed events within the same conversation cannot always be separated.
+No diagnostics collector, Redis, background poller or additional model call
+is needed.
 
 ### Prefix bindings (after `C-Space`)
 

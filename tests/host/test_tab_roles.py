@@ -301,7 +301,9 @@ def test_interactive_aliases_and_role_hooks_in_private_tmux(tmp_path):
             claude, codex = captures()
             assert "Exact custom review" in claude["role"]
             assert "Keep me" in codex["role"] and "Exact custom review" in codex["role"]
-            assert claude["args"][2:] == ["--dangerously-skip-permissions", "--model", "demo", "a prompt"]
+            plugin = ["--plugin-dir", str(ROOTFS / "opt/orcan/attention-claude")]
+            assert claude["args"][:2] == plugin
+            assert claude["args"][4:] == ["--dangerously-skip-permissions", "--model", "demo", "a prompt"]
             assert codex["args"][:4] == ["--yolo", "-m", "demo", "b prompt"]
             assert all(item["tty"] and item["cwd"] == str(tmp_path) for item in captures())
             wait_for(lambda: tmux("capture-pane", "-p", "-t", scratch).count("ROLE-EXIT:19"), 2)
@@ -332,7 +334,7 @@ def test_interactive_aliases_and_role_hooks_in_private_tmux(tmp_path):
             assert "Orcan could not load" in tmux("capture-pane", "-p", "-t", scratch)
 
             # Replace the private server, then resume while in a role tab.
-            # The clients receive only their original resume arguments.
+            # Resume adds no role and preserves the original client arguments.
             tmux("kill-server")
             # A separate socket prevents the outgoing server's unlink from
             # racing the replacement in this fixture.
@@ -350,7 +352,7 @@ def test_interactive_aliases_and_role_hooks_in_private_tmux(tmp_path):
             tmux("send-keys", "-t", resumed, "Enter")
             wait_for(lambda: len(captures()), 8)
             assert [item["args"] for item in captures()[5:]] == [
-                ["--resume", "example"], ["--continue"], ["resume", "--last"],
+                ["--resume", "example"], [*plugin, "--continue"], ["resume", "--last"],
             ]
             assert all(not item["role"] for item in captures()[5:])
 

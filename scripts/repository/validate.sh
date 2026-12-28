@@ -59,6 +59,9 @@ require_file "cli/commands/enter.sh"
 require_file "cli/commands/attach.sh"
 require_file "cli/commands/attention.sh"
 require_file "docker/rootfs/usr/local/bin/orcan-attention"
+require_file "docker/rootfs/usr/local/bin/orcan-attention-hook"
+require_file "docker/rootfs/etc/codex/hooks.json"
+require_file "docker/rootfs/opt/orcan/attention-claude/hooks/hooks.json"
 require_file "VERSION"
 require_file "plugins/cockpit/pyproject.toml"
 require_file "plugins/cockpit/uv.lock"
@@ -336,6 +339,8 @@ for script in \
     docker/rootfs/usr/local/lib/orcan/role_launch.py \
     docker/rootfs/usr/local/bin/orcan-inbox \
     docker/rootfs/usr/local/bin/orcan-attention \
+    docker/rootfs/usr/local/bin/orcan-attention-hook \
+    docker/rootfs/usr/local/lib/orcan/agent_signals.py \
     docker/rootfs/usr/local/lib/orcan/attention.py \
     docker/rootfs/usr/local/lib/orcan/attention_tmux.py \
     docker/rootfs/usr/local/lib/orcan/workspaces.py \

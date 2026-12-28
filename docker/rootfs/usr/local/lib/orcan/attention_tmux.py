@@ -9,13 +9,15 @@ import subprocess
 import time
 from collections.abc import Mapping
 
-from orcan.attention import Item, clean, snapshot
+from orcan import agent_signals
+from orcan.attention import Item, clean, snapshot, timestamp
 
 TARGET = re.compile(r"\$[0-9]+:@[0-9]+\.%[0-9]+")
 IDENTITY = "#{session_id}:#{window_id}.#{pane_id}"
 # Escape record separators in tmux, before splitting the machine-readable fields.
 PANE_FORMAT = (
-    IDENTITY + "\t#{pane_dead}\t#{window_active}\t#{window_stack_index}"
+    IDENTITY + "\t#{pid}\t#{pane_pid}\t#{s/[\r\n\t]/?/:@orcan_attention}"
+    "\t#{pane_dead}\t#{window_active}\t#{window_stack_index}"
     "\t#{s/[\r\n\t]/?/:ORCAN_WORKSPACE_NAME}\t#{s/[\r\n\t]/?/:ORCAN_WORKSPACE_ROOT}"
     "\t#{s/[\r\n\t]/?/:session_name}"
     "\t#{window_index}.#{pane_index} #{s/[\r\n\t]/?/:window_name}"
@@ -60,11 +62,12 @@ def live_panes(sessions: Mapping[tuple[str, str], str], warnings: set[str]) -> l
     panes = []
     for line in lines[:512]:
         fields = line.split("\t")
-        if len(fields) != 8:
+        if len(fields) != 11:
             continue
-        target, dead, active, stack, name, root, session, window = fields
+        target, server, owner, raw, dead, active, stack, name, root, session, window = fields
         if not TARGET.fullmatch(target) or dead != "0":
             continue
+        signal = agent_signals.current(raw, server, target.split(".")[1], owner)
         workspace = sessions.get((name, root), f"[{clean(session)}]")
         rank = int(stack) if re.fullmatch(r"[0-9]{1,9}", stack) else 0
         # In tmux an unvisited window also has stack index zero.
@@ -79,12 +82,16 @@ def live_panes(sessions: Mapping[tuple[str, str], str], warnings: set[str]) -> l
                 reference=target,
                 target=target,
                 visit_rank=visit,
+                agent=signal.agent if signal else "",
+                agent_state=signal.state if signal else "",
+                signal_at=timestamp(signal.at) if signal else "",
+                launch=signal.run if signal else "",
             )
         )
     return sorted(panes, key=lambda p: (p.workspace, p.visit_rank is None, p.visit_rank))
 
 
-def switch(client_pid: int, server_pid: int, target: str) -> bool:
+def switch(client_pid: int, server_pid: int, target: str, launch: str = "") -> bool:
     if not TARGET.fullmatch(target):
         return False
     try:
@@ -99,6 +106,12 @@ def switch(client_pid: int, server_pid: int, target: str) -> bool:
         actual = tmux("display-message", "-p", "-t", target, "#{pid} " + IDENTITY + " #{pane_dead}")
         if actual != f"{server_pid} {target} 0":
             return False
+        if launch:
+            value = tmux("display-message", "-p", "-t", target, "#{pane_pid} #{@orcan_attention}")
+            owner, _, raw = value.partition(" ")
+            signal = agent_signals.current(raw, str(server_pid), target.split(".")[1], owner)
+            if not signal or signal.run != launch:
+                return False
         tmux("switch-client", "-c", names[0], "-t", target)
         return True
     except TMUX_ERRORS:
@@ -131,19 +144,22 @@ def picker(screen, client: int, server: int) -> None:
                 for row in rows
                 if row.target and (workspace is None or row.workspace == workspace)
             ]
+        if view == 3:
+            rows = [row for row in rows if row.agent]
         if query:
             rows = [row for row in rows if query.casefold() in row.line().casefold()]
         index = max(0, min(index, len(rows) - 1))
         offset = index // page * page
         screen.erase()
 
-        tabs = ("Attention", "History", "Panes")
+        tabs = ("Attention", "History", "Panes", "Agents")
         heading = "   ".join(f"[{tab}]" if i == view else tab for i, tab in enumerate(tabs))
         draw(screen, 0, f"{heading}    {index + 1 if rows else 0}/{len(rows)}   UTC", curses.A_BOLD)
         prompt = f"Filter {workspace or 'all'} > {query}"
         draw(screen, 1, prompt)
         if not rows:
-            draw(screen, 3, "No matches. Tab changes view. Ctrl+U clears the filter.")
+            message = "No tracked launches." if view == 3 and not query else "No matches."
+            draw(screen, 3, message + " Tab changes view. Ctrl+U clears the filter.")
         for i, item in enumerate(rows[offset : offset + page], offset):
             draw(screen, 3 + i - offset, item.line(), curses.A_REVERSE if i == index else 0)
         if rows:
@@ -151,7 +167,7 @@ def picker(screen, client: int, server: int) -> None:
             draw(screen, height - 4, f"{item.source} {item.reference}  {item.title}", curses.A_BOLD)
         draw(screen, height - 3, notice or " · ".join(sorted(data.warnings)))
         draw(screen, height - 2, "Type to filter   Tab view   ↑↓ move   Enter choose   Esc close")
-        draw(screen, height - 1, "PgUp/PgDn page   Ctrl+U clear   Ctrl+R refresh")
+        draw(screen, height - 1, "Ctrl+A agents   PgUp/PgDn page   Ctrl+U clear   Ctrl+R refresh")
         screen.move(1 if height > 1 else 0, min(width - 1, len(prompt)))
         screen.refresh()
         key = screen.get_wch()
@@ -159,7 +175,9 @@ def picker(screen, client: int, server: int) -> None:
         if key == "\x1b":
             return
         if key == "\t":
-            view, workspace, index, query = (view + 1) % 3, None, 0, ""
+            view, workspace, index, query = (view + 1) % len(tabs), None, 0, ""
+        elif key == "\x01":
+            view, workspace, index, query = 3, None, 0, ""
         elif key == "\x12":
             data, index = snapshot(), 0
         elif key == "\x15":
@@ -167,7 +185,7 @@ def picker(screen, client: int, server: int) -> None:
         elif key in ("\r", "\n", curses.KEY_ENTER) and rows:
             selected = rows[index]
             if selected.target:
-                if switch(client, server, selected.target):
+                if switch(client, server, selected.target, selected.launch):
                     return
                 notice = "Target unavailable. Ctrl+R refreshes the list."
             elif any(row.target and row.workspace == selected.workspace for row in data.items):

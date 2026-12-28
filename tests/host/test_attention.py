@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import pty
@@ -216,7 +217,7 @@ def test_popup_exact_client_and_pane(config, tmp_path, width, height):
         "HOME": str(tmp_path),
         "ORCAN_CONFIG": str(config),
         "TERM": "xterm-256color",
-        "PATH": f"{BIN}:{os.environ['PATH']}",
+        "PATH": f"{tmp_path}:{BIN}:/usr/local/bin:/usr/bin:/bin",
         "LANG": "C.UTF-8",
         "PYTHONDONTWRITEBYTECODE": "1",
     }
@@ -313,6 +314,87 @@ def test_popup_exact_client_and_pane(config, tmp_path, width, height):
         actual = tmux("list-panes", "-a", "-F", attention_tmux.IDENTITY).splitlines()
         assert sorted(row["target"] for row in panes) == sorted(actual)
         assert sum(row["title"].endswith("?here") for row in panes) == 3
+
+        # Fake agents run concurrently through the real interactive adapter.
+        for agent in ("claude", "codex"):
+            (tmp_path / agent).symlink_to(ROOT / "tests/host/fixtures/attention-client")
+        (tmp_path / "tmux").symlink_to(shutil.which("tmux"))
+        fake_path = f"PATH={tmp_path}:{BIN}:/usr/bin:/bin"
+        claude = tmux(
+            "new-window",
+            "-dP",
+            "-F",
+            "#{pane_id}",
+            "-t",
+            "other:",
+            "-n",
+            "Writer",
+            "-e",
+            fake_path,
+            "orcan-role-launch",
+            "claude",
+            "--settings",
+            '{"hooks":{}}',
+        )
+        codex = tmux(
+            "new-window",
+            "-dP",
+            "-F",
+            "#{pane_id}",
+            "-t",
+            "alpha:",
+            "-n",
+            "Builder",
+            "-e",
+            fake_path,
+            "orcan-role-launch",
+            "codex",
+        )
+        tmux("wait-for", "ready-codex")
+        tmux("wait-for", "ready-claude")
+
+        def agents():
+            raw = subprocess.check_output(
+                [BIN / "orcan-attention", "--agents", "--json"],
+                env={**env, "TMUX": socket},
+                timeout=5,
+            )
+            assert b"private-" not in raw and b"launch" not in raw
+            return {row["agent"]: row["agent_state"] for row in json.loads(raw)["items"]}
+
+        assert agents() == {"codex": "permission_requested", "claude": "working"}
+        for pane in (codex, claude):
+            encoded = tmux("display", "-p", "-t", pane, "#{@orcan_attention}")
+            assert b"private-" not in base64.urlsafe_b64decode(encoded)
+
+        expect("permission_requested", b"\0A")
+        expect("[Agents]", b"\x01")
+        expect("1/1", b"claude")
+        tmux(
+            "respawn-pane",
+            "-k",
+            "-t",
+            claude,
+            "-e",
+            fake_path,
+            "-e",
+            "TURN_END=1",
+            "orcan-role-launch",
+            "claude",
+            "--settings",
+            '{"hooks":{}}',
+        )
+        tmux("wait-for", "ready-claude")
+        assert agents()["claude"] == "turn_ended"
+        expect("Target unavailable", b"\r")
+        expect("turn_ended", b"\x12")
+        expect("permission_requested", b"\x15")
+        expect("1/1", b"codex")
+        expect("Builder", b"\r", closed=True)
+        state = tmux("list-clients", "-F", "#{client_pid} #{session_name} #{pane_id}").splitlines()
+        assert f"{clients[0][0].pid} alpha {codex}" in state
+        tmux("respawn-pane", "-k", "-t", codex, "sleep 30")
+        assert agents() == {"claude": "turn_ended"}
     finally:
         subprocess.run([*base, "kill-server"], env=env, check=False)
         for process, master in clients:
