@@ -11,6 +11,7 @@ import shutil
 import signal
 import subprocess
 import termios
+import threading
 import time
 from pathlib import Path
 
@@ -202,7 +203,7 @@ def test_switch_rejects_replaced_client_or_moved_pane(monkeypatch):
 
     def tmux(*args):
         calls.append(args[0])
-        return "12 34 /dev/pts/9" if args[0] == "list-clients" else "12 $1:@4.%3 0"
+        return "12 34 /dev/pts/9 $1 %0" if args[0] == "list-clients" else "12 $1:@4.%3 0"
 
     monkeypatch.setattr(attention_tmux, "tmux", tmux)
     assert not attention_tmux.switch(34, 12, "$1:@2.%3; run-shell bad")
@@ -297,7 +298,14 @@ def test_popup_exact_client_and_pane(config, tmp_path, width, height):
                 display = "\n".join(screen.display)
                 if text in display and (not closed or "╭" not in display):
                     return
-        pytest.fail(f"Missing {text!r} status={screen.display[-1]!r} in {screen.display!r}")
+        details = tmux(
+            "display",
+            "-p",
+            "#{@orcan_reader} #{@orcan_due} #{@orcan_valid} #{T:@orcan_clock} #{@orcan_turn_ended}",
+        )
+        pytest.fail(
+            f"Missing {text!r} {details} status={screen.display[-1]!r} in {screen.display!r}"
+        )
 
     conf = []
     for name in ("options", "keybindings", "theme", "status"):
@@ -324,7 +332,20 @@ def test_popup_exact_client_and_pane(config, tmp_path, width, height):
         expect("Run:0")
         expect("No recent agent alerts", b"\0N")
         expect("Run:0", b"\x1b")
-        attach()
+
+        def drain(master):
+            # A real terminal consumes output even while another client navigates.
+            try:
+                while os.read(master, 65536):
+                    pass
+            except OSError:
+                pass  # The PTY closed.
+
+        reader = threading.Thread(target=drain, args=(attach(),), daemon=True)
+        reader.start()
+        tmux("set", "-gu", "@orcan_reader")
+        tmux("source-file", str(CONF / "status.conf"))
+        assert tmux("show", "-gv", "@orcan_reader") in {str(proc.pid) for proc, _ in clients}
         expect("[Attention]", b"\0A")
         expect("[History]", b"\t")
         expect("Prior work", b"Prior")
@@ -420,9 +441,25 @@ def test_popup_exact_client_and_pane(config, tmp_path, width, height):
             termios.tcsetwinsize(fd, (24, 80))
             clients[0][0].send_signal(signal.SIGWINCH)
             expect("Run:1")
+
+        def check_link(pane):
+            deadline = time.monotonic() + 5
+            while True:
+                state = tmux(
+                    "list-clients", "-F", "#{client_pid} #{session_name} #{pane_id}"
+                ).splitlines()
+                if f"{clients[0][0].pid} other {pane}" in state or time.monotonic() >= deadline:
+                    break
+                time.sleep(0.05)
+            assert f"{clients[0][0].pid} other {pane}" in state
+            assert f"{clients[1][0].pid} alpha %0" in state
+
+        tmux("link-window", "-d", "-s", "other:Writer", "-t", "alpha:")
         expect("Filter working", click("Run:1"))
         assert "claude" in str(screen.display) and "codex" not in str(screen.display)
-        expect("Run:1", b"\x1b", closed=True)
+        expect("Writer", b"\r", closed=True)
+        check_link(claude)
+        tmux("unlink-window", "-t", "alpha:Writer")
         expect("Filter permission_requested", click("Ask:1"))
         assert "codex" in str(screen.display) and "claude" not in str(screen.display)
         expect("Run:1", b"\x1b", closed=True)
@@ -430,6 +467,11 @@ def test_popup_exact_client_and_pane(config, tmp_path, width, height):
             encoded = tmux("display", "-p", "-t", pane, "#{@orcan_attention}")
             assert b"private-" not in base64.urlsafe_b64decode(encoded)
 
+        tmux("select-window", "-t", "other:Build")
+        tmux("link-window", "-d", "-s", "alpha:Builder", "-t", "other:")
+        expect("Builder", b"\0N", closed=True)
+        check_link(codex)
+        tmux("unlink-window", "-t", "other:Builder")
         expect("permission_requested", b"\0A")
         expect("[Agents]", b"\x01")
         expect("1/1", b"claude")
@@ -469,9 +511,9 @@ def test_popup_exact_client_and_pane(config, tmp_path, width, height):
         expect("Filter turn_ended", click("End:1"))
         expect("End:1", b"\x1b", closed=True)
         expect("Filter permission_requested", click("Ask:1"))
-        second, descriptor = clients.pop()
-        os.close(descriptor)
-        second.wait(timeout=5)
+        clients[1][0].terminate()
+        clients[1][0].wait(timeout=5)
+        reader.join(timeout=2)
         tmux("respawn-pane", "-k", "-t", codex, "sleep 30")
         expect("Target unavailable", b"\r")
         expect("No matches", b"\x12")

@@ -138,22 +138,43 @@ def refresh_status() -> int:
     return 0
 
 
+def client_context(client: int, server: int) -> tuple[str, str, str]:
+    lines = tmux(
+        "list-clients", "-F", "#{pid} #{client_pid} #{client_name} #{session_id} #{pane_id}"
+    )
+    matches = [
+        line.split() for line in lines.splitlines() if line.startswith(f"{server} {client} ")
+    ]
+    if len(matches) != 1 or len(matches[0]) != 5:
+        raise OSError("Client unavailable")
+    _, _, name, session, pane = matches[0]
+    if not (
+        re.fullmatch(r"/dev/pts/[0-9]+", name)
+        and re.fullmatch(r"\$[0-9]+", session)
+        and re.fullmatch(r"%[0-9]+", pane)
+    ):
+        raise OSError("Invalid client")
+    return name, session, pane
+
+
+def linked_targets(panes: list[Item], session: str) -> dict[int, Item]:
+    """Stay in this client's session when a window has several links."""
+    targets = {}
+    for item in panes:
+        pane = int(item.target.split("%")[1])
+        if pane not in targets or item.target.startswith(session + ":"):
+            targets[pane] = item
+    return targets
+
+
 def next_alert(client: int, server: int) -> int:
     try:
-        lines = tmux("list-clients", "-F", "#{pid} #{client_pid} #{client_name} #{pane_id}")
-        matches = [
-            line.split() for line in lines.splitlines() if line.startswith(f"{server} {client} ")
-        ]
-        if len(matches) != 1 or len(matches[0]) != 4:
-            return 1
-        _, _, name, current = matches[0]
-        if not re.fullmatch(r"/dev/pts/[0-9]+", name) or not re.fullmatch(r"%[0-9]+", current):
-            return 1
+        name, session, current = client_context(client, server)
         warnings = set()
-        targets = {}
-        for item in live_panes({}, warnings):
-            if item.agent_state in agent_signals.ALERTS:
-                targets.setdefault(int(item.target.split("%")[1]), item)
+        alerts = [
+            item for item in live_panes({}, warnings) if item.agent_state in agent_signals.ALERTS
+        ]
+        targets = linked_targets(alerts, session)
         here = int(current[1:])
         other = targets.keys() - {here}
         if warnings:
@@ -177,14 +198,7 @@ def switch(
     if not TARGET.fullmatch(target):
         return False
     try:
-        clients = tmux("list-clients", "-F", "#{pid} #{client_pid} #{client_name}")
-        names = [
-            line.split(" ", 2)[2]
-            for line in clients.split("\n")
-            if line.startswith(f"{server_pid} {client_pid} ")
-        ]
-        if len(names) != 1 or not re.fullmatch(r"/dev/pts/[0-9]+", names[0]):
-            return False
+        name, _, _ = client_context(client_pid, server_pid)
         actual = tmux("display-message", "-p", "-t", target, "#{pid} " + IDENTITY + " #{pane_dead}")
         if actual != f"{server_pid} {target} 0":
             return False
@@ -194,7 +208,7 @@ def switch(
             signal = agent_signals.current(raw, str(server_pid), target.split(".")[1], owner)
             if not signal or signal.run != launch or (state and signal.state != state):
                 return False
-        tmux("switch-client", "-c", names[0], "-t", target)
+        tmux("switch-client", "-c", name, "-t", target)
         return True
     except TMUX_ERRORS:
         return False
@@ -213,6 +227,7 @@ def draw(screen, y: int, text: str, style: int = 0) -> None:
 def picker(screen, client: int, server: int, state: str = "") -> None:
     curses.set_escdelay(40)
     screen.keypad(True)
+    session = client_context(client, server)[1] if state else ""
     data = snapshot()
     view, index, query, notice = 3 if state else 0, 0, "", ""
     workspace = None
@@ -229,11 +244,8 @@ def picker(screen, client: int, server: int, state: str = "") -> None:
         if view == 3:
             rows = [row for row in rows if row.agent]
             if state:
-                unique = {}
-                for row in rows:
-                    if row.agent_state == state:
-                        unique.setdefault(row.launch, row)
-                rows = list(unique.values())
+                matches = [row for row in rows if row.agent_state == state]
+                rows = list(linked_targets(matches, session).values())
         if query:
             rows = [row for row in rows if query.casefold() in row.line().casefold()]
         index = max(0, min(index, len(rows) - 1))
@@ -271,6 +283,7 @@ def picker(screen, client: int, server: int, state: str = "") -> None:
         elif key == "\x01":
             view, workspace, index, query = 3, None, 0, ""
         elif key == "\x12":
+            session = client_context(client, server)[1] if state else ""
             data, index = snapshot(), 0
         elif key == "\x15":
             query, workspace, index = "", None, 0
@@ -300,6 +313,6 @@ def picker(screen, client: int, server: int, state: str = "") -> None:
 def popup(client: int, server: int, state: str = "") -> int:
     try:
         curses.wrapper(picker, client, server, state)
-    except (KeyboardInterrupt, curses.error):
+    except (KeyboardInterrupt, curses.error, *TMUX_ERRORS):
         return 1
     return 0

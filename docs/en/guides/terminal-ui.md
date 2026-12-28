@@ -180,6 +180,7 @@ Tabs keep the native activity dot, title and role. A split window shows
 one additional colored marker, in priority order: **?** permission request,
 **!** turn error, **×** interrupted, **E** turn ended, **R** working.
 Each tracked pane counts once, including windows linked across sessions.
+For linked windows, counter clicks and **N** prefer the current session.
 Errors and interruptions have markers and appear in Attention without
 increasing any of the three counters.
 
