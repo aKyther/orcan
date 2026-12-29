@@ -4,6 +4,43 @@ You can let Orcan run long project checks in the background while you keep
 working with your assistant. The optional executor sends a short report with
 the result and a few failure messages. It keeps full output on disk.
 
+## Short local checks
+
+For quick feedback, agents use the project's normal test command with quiet
+output when available. They report the scope, counts, relevant warnings and
+checkout state. A reviewer independently checks the critical case and expands
+coverage where needed. Project requirements still apply.
+
+These workspace and role instructions work with Redis disabled. They do
+not intercept commands or isolate concurrent edits. Use the executor for
+a check against a committed revision while the checkout keeps changing.
+
+### Optional compact JUnit output
+
+If quiet mode still prints many passing cases, use `orcan-verify` inside a
+prepared container. Check availability with `orcan-verify --help` before
+choosing the command. From the Orcan source root, the pilot is also available
+as `./docker/rootfs/usr/local/bin/orcan-verify` before rebuilding the image.
+
+```bash
+orcan-verify -- pytest -q tests --junitxml='{junit}'
+orcan-verify --json --minimum 5 -- pytest -q tests --junitxml='{junit}'
+```
+
+The wrapper runs the trusted command in place without Redis, isolation or
+reuse. It substitutes one fresh temporary report path for `{junit}`. It
+discards stdout, stderr and the XML after summarizing. Keep the normal
+command if you need logs, warnings or permanent reports. Choose before
+running the tests to avoid repeating failed work.
+
+Success shows passed/total, skips, initial Git state, duration and raw output
+bytes. HEAD and dirty flag checks cannot detect every concurrent edit.
+Failures return JSON with up to three failing case names. Use
+`--failure-tail` before `--` only if the last 1024 output bytes are safe
+to share on failure. A nonzero runner exit takes precedence. Reported
+failures, errors, missing or invalid XML, reports over 32 MiB and too few
+non-skipped cases (default one) prevent success.
+
 ## Enable the plugin
 
 When you are ready to start Orcan, enable the executor for this start.

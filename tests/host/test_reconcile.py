@@ -106,6 +106,28 @@ class ApplyWorkspacesTests(unittest.TestCase):
             report.workspaces[0].symlinks_created, [str(self.ws_root / "app")]
         )
 
+    def test_local_checks_are_independent_of_redis(self) -> None:
+        from unittest.mock import patch
+
+        cfg = _cfg([_ws("demo", self.ws_root, [])])
+        for flag, expected in (("0", "DISABLED"), ("1", "ENABLED configuration")):
+            with patch.dict(os.environ, {"ORCAN_REDIS_ENABLED": flag}):
+                self._apply(cfg)
+            body = (self.ws_root / "AGENTS.md").read_text()
+            self.assertEqual(body, (self.ws_root / "CLAUDE.md").read_text())
+            self.assertIn(expected, body)
+            self.assertEqual(body.count("## Compact local checks"), 1)
+            self.assertIn("project test command and its quiet mode first", body)
+            self.assertIn("real exit status", body)
+            self.assertIn("orcan-verify --help", body)
+            self.assertIn("in place without isolation", body)
+            self.assertIn("ready executor for the exact commit", body)
+            self.assertIn("Keep successful logs out of model context", body)
+        custom = self.ws_root / "CLAUDE.md"
+        custom.write_text("Custom instructions")
+        self._apply(cfg)
+        self.assertEqual(custom.read_text(), "Custom instructions")
+
     def test_replaces_real_directory_blocking_symlink_slot(self) -> None:
         cfg = _cfg(
             [

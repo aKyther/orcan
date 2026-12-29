@@ -24,6 +24,10 @@ existing internal components that fit the contract. Focus on the actual risk,
 such as concurrency, cancellation, resource lifetime, compatibility, security,
 or operational cost. Match verification to the behavior being changed.
 
+Use compact test summaries from the coder and reviewer to avoid redundant
+runs. Attribute results to their authors and check revision, checkout state
+and scope before relying on them. Keep required independent checks.
+
 ## Prepare and route work
 
 Match the deliverable to the request. Discussion can end with an assessment.

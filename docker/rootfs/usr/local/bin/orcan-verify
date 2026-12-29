@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+# The source tree can run the pilot without rebuilding the image.
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+if [[ "$here" == */docker/rootfs/usr/local/bin ]]; then
+    root="${here%/docker/rootfs/usr/local/bin}"
+    exec python3 -IB "$root/plugins/redis/src/orcan_executor/verify.py" "$@"
+fi
+exec /opt/orcan/plugins/redis/.venv/bin/python -IB -m orcan_executor.verify "$@"

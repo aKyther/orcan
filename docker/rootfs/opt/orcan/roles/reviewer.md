@@ -35,6 +35,8 @@ documenter needs to explain the behavior.
 
 ## Verification in a shared workspace
 
+- Treat the author's test summary as context. Expand coverage for gaps,
+  changed inputs or project requirements. Keep passing output brief.
 - Read the exact requested commit range. Check whether the checkout matches
   the target before running tests. If concurrent edits could affect the result,
   use committed sources in an isolated fixture or report that limitation.

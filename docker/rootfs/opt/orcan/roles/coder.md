@@ -65,6 +65,10 @@ tests. For changes that cross layers, verify one representative outcome through
 the normal user or caller entry point. Use the existing project procedure for
 repeatable builds and tests.
 
+Use quiet test output. Share the tested scope, pass/fail/skip counts,
+relevant warnings and checkout state. Keep passing case logs out of handoffs.
+Distinguish a local run before commit from verification of the committed SHA.
+
 When a reviewer is available and the assignment or repository rules authorize
 review, ask for an independent check of the committed changes. Prioritize
 changes that cross layers or affect behavior existing users rely on. Share the

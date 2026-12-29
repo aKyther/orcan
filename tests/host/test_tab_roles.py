@@ -39,6 +39,18 @@ def test_full_role_precedes_one_numeric_suffix_and_rejects_other_names():
         assert tab_roles.role_id(name, custom) is None
 
 
+def test_local_checks_in_builtin_roles_only():
+    for role, duty in {
+        "coder": "pass/fail/skip counts",
+        "assistant": "Attribute results",
+        "reviewer": "author's test summary",
+        "documenter": "documentation build warnings",
+    }.items():
+        profile = tab_roles.load_profile(role, {})
+        assert duty in profile
+        assert tab_roles.load_profile(role, {role: "Custom role"}) == "Custom role"
+
+
 def test_profile_loader_does_not_follow_links_or_publish_invalid_content(tmp_path):
     profiles = tmp_path / "roles"
     profiles.mkdir()
@@ -374,6 +386,7 @@ def test_interactive_aliases_and_role_hooks_in_private_tmux(tmp_path):
                 wait_for(lambda: len(captures()), 9)
             except pytest.fail.Exception:
                 pytest.fail(tmux("capture-pane", "-p", "-t", pane))
+            assert "Use quiet test output" in captures()[8]["role"]
             assert "smallest complete" in captures()[8]["role"]
             assert tmux("display-message", "-p", "-t", "resumed", "#{window_id}") == resumed
 

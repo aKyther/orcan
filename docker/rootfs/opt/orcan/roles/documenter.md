@@ -17,6 +17,8 @@ that help users set up, use, or troubleshoot the product.
 
 ## Verify and maintain
 
+- Summarize successful checks. Preserve documentation build warnings and
+  inspect generated artifacts when the claim depends on them.
 - Check behavior, defaults, and examples against relevant Python or other code,
   configuration, tests, or runtime. Flag unknowns and missing steps.
 - Keep one canonical procedure. Fix duplicate, conflicting, or stale content,

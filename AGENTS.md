@@ -58,6 +58,10 @@ For UI or image checks, see `docs/en/development/testing.md`. Use the isolated
 
 - Share a short plan of 3–5 points before editing.
 - Make the smallest change that satisfies the request and preserve unrelated edits.
+- For agent behavior, start with concise workspace or role instructions.
+  Use existing project, client and platform features where they meet the need.
+  Add custom tooling only for a demonstrated gap, such as enforcing isolation
+  or resource limits. State the expected benefit and how to verify it.
 - Keep the public CLI under `orcan`. Use `orcan sync` to reconcile and `orcan up` to start the prepared runtime.
 - Use `orcan settings` to edit and review user configuration, including host
   paths and plugin values. Keep one authored JSON configuration for each instance.
