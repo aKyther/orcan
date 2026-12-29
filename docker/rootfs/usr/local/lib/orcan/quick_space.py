@@ -44,9 +44,11 @@ def space(selected=None):
                         with opened(entry.name, fd) as child:
                             require(os.path.samestat(info, os.fstat(child)))
                             before = row["allocated_bytes"]
+                            single = row["single_link_bytes"]
                             scan(child, row, depth + 1)
                             if depth == 0 and OWNED.fullmatch(entry.name):
                                 sizes[entry.name] = row["allocated_bytes"] - before
+                                exclusive[entry.name] = row["single_link_bytes"] - single
                             if depth == 0 and entry.name.startswith("tmp"):
                                 row["temporary_directories"] += 1
                     elif stat.S_ISREG(info.st_mode) and key not in seen:
@@ -69,6 +71,7 @@ def space(selected=None):
                 "allocated_bytes": 0,
                 "single_link_bytes": 0,
                 "delete_estimate_bytes": None,
+                "cleanup_estimate_bytes": None,
                 "unreferenced": [],
                 "unreferenced_bytes": None,
                 "temporary_directories": 0,
@@ -80,6 +83,7 @@ def space(selected=None):
                 with registry._directory_fd(folder.name, parent) as fd:
                     require(mount(fd) == mount_id)
                     sizes = {}
+                    exclusive = {}
                     scan(fd, row)
                     row["interrupted"] = [
                         s for s in JOURNALS if os.path.lexists(folder / (s + ".json"))
@@ -102,7 +106,9 @@ def space(selected=None):
                     if r and not row["interrupted"]:
                         require(known <= sizes.keys())
                         row["delete_estimate_bytes"] = row["single_link_bytes"]
+                        if r.status != "cleaned":
+                            row["cleanup_estimate_bytes"] = exclusive[r.tree.name]
             except (OSError, ValueError, TypeError, RuntimeError, AttributeError):
-                row.update(state="unknown", delete_estimate_bytes=None)
+                row.update(state="unknown", delete_estimate_bytes=None, cleanup_estimate_bytes=None)
                 result["complete"] = False
     return result

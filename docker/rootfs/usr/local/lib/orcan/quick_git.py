@@ -227,10 +227,10 @@ def number(repo, value):
     return match[1]
 
 
-def api(endpoint, fields):
+def api(endpoint, fields, *, timeout=30):
     # Project only identifiers. Do not retain PR text, user data or diagnostics.
     return json.loads(
-        run(["gh", "api", "--hostname", host(), endpoint, "--jq", fields], Path("/"), 30)
+        run(["gh", "api", "--hostname", host(), endpoint, "--jq", fields], Path("/"), timeout)
     )
 
 

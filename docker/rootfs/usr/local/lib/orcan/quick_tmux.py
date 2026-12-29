@@ -211,12 +211,13 @@ def show_projects(screen, r):
     return ""
 
 
-def manage(screen, key):
+def manage(screen, key, *, expected=None):
     from orcan import quick_branch as branch
     from orcan import quick_registry as registry
 
     r = registry.lookup(key)
     require(r, "Review unavailable")
+    require(expected is None or expected == r, "Review changed. Reload the list.")
     screen.erase()
     draw(screen, 0, r.name + "  " + r.status, curses.A_BOLD)
     draw(screen, 1, f"{r.host}/{r.repo} #{r.pr}")
@@ -229,6 +230,12 @@ def manage(screen, key):
     draw(screen, 7, "S suspend   A archive   X clean archived tree   Esc back")
     draw(screen, 8, "P projects   I disk space   Z permanent Delete (all generations)")
     draw(screen, 9, "After closing the popup: Ctrl+Space L returns to your last session.")
+    if r.private or r.extra:
+        draw(
+            screen,
+            16,
+            f"P: inspect {len(r.private)} private and {len(r.extra)} shared extras before removal.",
+        )
     if r.checked_base_branch and r.checked_base_branch != r.base_branch:
         draw(screen, 15, "New base (Refresh accepts): " + r.checked_base_branch, curses.A_BOLD)
     state = branch.status(r)
@@ -288,6 +295,8 @@ def manage(screen, key):
             3,
             f"Unreferenced bytes: {row['unreferenced_bytes'] if row['unreferenced_bytes'] is not None else 'unknown'}",
         )
+        cleanup = row["cleanup_estimate_bytes"]
+        draw(screen, 5, f"Cleanup estimate: {cleanup if cleanup is not None else 'unknown'} bytes")
         estimate = row["delete_estimate_bytes"]
         draw(
             screen,
@@ -429,7 +438,7 @@ def picker(screen, pid, server):
                     draw(screen, 3 + i - start, label, curses.A_REVERSE if i == index else 0)
                 if not filtered:
                     draw(screen, 3, "No matches")
-            draw(screen, size + 3, note, curses.A_BOLD)
+            draw(screen, size + 3, note or ("" if selected else "Ctrl+L lifecycle"), curses.A_BOLD)
             draw(
                 screen,
                 size + 4,
@@ -447,6 +456,11 @@ def picker(screen, pid, server):
                     return
                 selected = None
                 query = ""
+            elif key == "\x0c" and not selected:
+                from orcan.quick_lifecycle import menu
+
+                menu(screen)
+                data = None
             elif key == "\t" and not selected:
                 tab = (tab + 1) % len(modes)
                 index = 0

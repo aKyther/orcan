@@ -386,6 +386,10 @@ def execute(
     else:
         selected = registry.find(target)
         require(selected, "Review unavailable")
+        if action in ("archive", "cleanup", "delete"):
+            require(target in (selected.key, selected.name), "Review changed. Check again.")
+            if expected is None:
+                expected = selected
         key = selected.key
         root = registry.registry()
     with registry.locked(root / key):
@@ -597,6 +601,7 @@ def message(error):
 
 
 HELP = {
+    "lifecycle": "List review age, tmux sessions and optional main PR state and disk estimates (JSON)",
     "space": "Inspect allocated bytes, interrupted operations and unreferenced checkouts",
     "projects": "List mounted checkouts",
     "list": "List active and historical review records",
@@ -625,7 +630,23 @@ def main():
     commands = parser.add_subparsers(dest="action")
     for name, description in HELP.items():
         cmd = commands.add_parser(name, help=description, allow_abbrev=False)
-        if name not in ("projects", "list", "inbox", "space"):
+        if name == "lifecycle":
+            cmd.add_argument(
+                "target",
+                metavar="REVIEW",
+                nargs="?",
+                help="Inspect one name or key including local changes",
+            )
+            cmd.add_argument(
+                "--days", type=int, default=14, help="Record age threshold in days (default 14)"
+            )
+            cmd.add_argument(
+                "--remote", action="store_true", help="Ask gh for up to five main PR states"
+            )
+            cmd.add_argument(
+                "--space", action="store_true", help="Estimate Cleanup and Delete separately"
+            )
+        elif name not in ("projects", "list", "inbox", "space"):
             cmd.add_argument("target", metavar="PROJECT" if name == "open" else "REVIEW")
         if name == "add":
             options = cmd.add_mutually_exclusive_group()
@@ -644,7 +665,11 @@ def main():
             cmd.add_argument("--confirm", action="store_true")
     args = parser.parse_args()
     try:
-        if args.action == "space":
+        if args.action == "lifecycle":
+            from orcan.quick_lifecycle import report
+
+            result = report(args.target, args.days, args.remote, args.space)
+        elif args.action == "space":
             from orcan.quick_space import space
 
             result = space()

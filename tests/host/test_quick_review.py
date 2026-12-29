@@ -75,7 +75,11 @@ def fixture(tmp_path, monkeypatch, request):
 set -eu
 if [[ $0 == */gh ]]; then
     [[ "$1 $2 $3" == "api --hostname git.example.test" ]] || exit 1
-    if [[ $4 == search/* ]]; then
+    if [[ ${6-} == *".merged"* ]]; then
+        [[ $4 == repos/team/payments-api/pulls/1842 ]] || exit 1
+        echo request >> "$HOME/queries"
+        cat "$HOME/lifecycle"
+    elif [[ $4 == search/* ]]; then
         echo '["https://git.example.test/team/payments-api/pull/1842","https://other.invalid/i/r/pull/1"]'
     elif [[ $4 == repos/team/tools/pulls/1842 ]]; then
         cat "$HOME/tools-api"
@@ -468,6 +472,18 @@ def test_private_popup(fixture, tmp_path, width, height):
             switched("home")
             expect("Ready")
             expect("Quick Review", b"\x00R")
+            (tmp_path / "lifecycle").write_text(json.dumps(pr_metadata(r)))
+            expect("Lifecycle", b"\x0c")
+            expect("live", b"payments")
+            assert not (tmp_path / "queries").exists()
+            expect("Main PR: merged", b"\x10")
+            expect("Cleanup ~", b"\x04")
+            expect("Branch feature/payment", b"\r")
+            expect("Esc cancels", b"a")
+            expect("Lifecycle", b"\x1b")
+            assert registry.lookup(r.key) == r
+            expect("Quick Review", b"\x1b")
+            switched("home")
             expect("active", b"\t")
             expect("[History]", b"\t")
             expect("load review requests", b"\t")
@@ -2639,3 +2655,170 @@ def test_stream_limits_before_checkout(fixture, monkeypatch):
     assert source.git(r.tree, "write-tree") == before
     assert source.git(r.tree, "rev-parse", "HEAD") == r.head
     assert not (r.folder / "refresh.json").exists()
+
+
+def pr_metadata(r):
+    return [
+        int(r.pr),
+        f"https://{r.host}/{r.repo}/pull/{r.pr}",
+        r.repo,
+        r.base_repo_id,
+        "closed",
+        True,
+    ]
+
+
+def test_lifecycle_cli(fixture, tmp_path):
+    env, _, _ = fixture
+
+    def cli(*args):
+        return json.loads(subprocess.check_output([CLI, "lifecycle", *args], env=env, timeout=10))
+
+    assert cli()["items"] == [] and not registry.registry()
+    r = opened()
+    second_project(tmp_path)
+    quick.execute("add", r.key, "group/tools", mode="pr", pr="1842")
+    quick.execute("add", r.key, "group/tools")
+    r = registry.lookup(r.key)
+    extra = r.attachments()[0]
+    (extra.tree / "private").write_text("never emit")
+    (r.tree / "ignored").write_text("never emit")
+    shared = source.project("group/tools")
+    outside = tmp_path / "outside"
+    outside.write_bytes(b"a" * 65536)
+    (r.tree / "linked").symlink_to(outside)
+    os.link(outside, r.tree / "hard")
+    before = snapshot_files(r.folder)
+    original = snapshot_files(shared)
+    local = cli()["items"][0]
+    assert local["main_pr"] == "unchecked" and local["session"] == "unknown"
+    assert local["extra_prs"] == ["team/tools#1842"] and local["shared_mounts"] == 1
+    assert "local_work" not in local and "allocated_bytes" not in local
+    assert not (tmp_path / "queries").exists()
+    assert cli(r.key, "--remote")["items"][0]["main_pr"] == "unknown"
+    # No head repository fields are available after the fork disappears.
+    (tmp_path / "lifecycle").write_text(json.dumps(pr_metadata(r)))
+    result = cli(r.name, "--remote", "--space", "--days", "2")
+    row = result["items"][0]
+    assert result["space_complete"] and row["main_pr"] == "merged"
+    assert all(c["dirty"] for c in row["local_work"])
+    expected = sum(
+        p.stat().st_blocks * 512
+        for p in r.tree.rglob("*")
+        if not p.is_symlink() and p.is_file() and p.stat().st_nlink == 1
+    )
+    assert 0 < row["cleanup_estimate_bytes"] == expected < row["delete_estimate_bytes"]
+    assert str(tmp_path) not in json.dumps(result) and "never emit" not in json.dumps(result)
+    assert snapshot_files(r.folder) == before and snapshot_files(shared) == original
+    assert (tmp_path / "queries").read_text().splitlines() == ["request", "request"]
+    assert cli(r.key, "--remote")["items"][0]["main_pr"] == "merged"
+    for args in (["--days", "0"], ["--apply"], ["--confirm"]):
+        assert subprocess.run(
+            [CLI, "lifecycle", *args], check=False, env=env, capture_output=True, timeout=5
+        ).returncode
+    quick.execute("archive", r.key, confirm=True)
+    with pytest.raises(source.Refused):
+        quick.execute("cleanup", r.key, confirm=True)
+    assert (extra.tree / "private").read_text() == "never emit"
+    # Interrupted updates do not have a reliable estimate.
+    (r.folder / "refresh.json").write_text("{}")
+    row = cli(r.key, "--space")["items"][0]
+    assert row["interrupted"] == ["refresh"]
+    assert row["cleanup_estimate_bytes"] is row["delete_estimate_bytes"] is None
+
+
+def test_lifecycle_states_and_sessions(fixture, monkeypatch):
+    from dataclasses import replace
+    from datetime import UTC, datetime, timedelta
+
+    from orcan import quick_lifecycle as life
+
+    r = opened()
+    meta = pr_metadata(r)
+    monkeypatch.setattr(source, "api", lambda *a, **kw: meta)
+    assert life.main_pr(r, 1) == "merged"
+    meta[-1] = False
+    assert life.main_pr(r, 1) == "closed"
+    meta[-2] = "open"
+    assert life.main_pr(r, 1) == "open"
+    for i, bad in enumerate(
+        [1843, "https://evil.invalid/team/payments-api/pull/1842", "wrong/name", 11, "other", True]
+    ):
+        old, meta[i] = meta[i], bad
+        assert life.main_pr(r, 1) == "unknown"
+        meta[i] = old
+    assert life.main_pr(replace(r, host="else.invalid"), 1) == "unknown"
+    assert life.main_pr(replace(r, base_repo_id=0), 1) == "unknown"
+
+    path = r.folder / "review.json"
+
+    def age(when):
+        raw = json.loads(path.read_text())
+        raw["updated"] = when.isoformat()
+        registry.write(path, json.dumps(raw))
+
+    now = datetime.now(UTC)
+    age(now - timedelta(days=14))
+    assert life.report()["items"][0]["inactive_hint"] is True
+    assert life.report(days=15)["items"][0]["inactive_hint"] is False
+    live = ["$7", "renamed", r.key, str(r.root)]
+    for sessions, expected in [
+        ([live], "live"),
+        ([live, live], "unknown"),
+        ([["$1", r.name, "", ""]], "unknown"),
+    ]:
+        monkeypatch.setattr(quick_tmux, "sessions", lambda rows=sessions: rows)
+        row = life.report()["items"][0]
+        assert row["session"] == expected and row["inactive_hint"] is None
+    monkeypatch.setattr(quick_tmux, "sessions", list)
+    for date in (now + timedelta(days=1), now.replace(tzinfo=None)):
+        age(date)
+        row = life.report()["items"][0]
+        assert row["age_days"] is row["inactive_hint"] is None
+
+
+def test_lifecycle_many_budget_and_identity(fixture, monkeypatch):
+    from dataclasses import replace
+
+    from orcan import quick_lifecycle as life
+
+    r = opened()
+    for i in range(1, 100):
+        item = replace(r, pr=str(i), name=r.name if i == 1 else f"{i}-review")
+        item.folder.mkdir(mode=0o700)
+        item.save()
+    (registry.registry() / ("f" * 64)).symlink_to(r.folder)
+    calls = []
+
+    def api(endpoint, fields, timeout):
+        assert 0 < timeout <= 3
+        calls.append(endpoint)
+        raise TimeoutError
+
+    monkeypatch.setattr(source, "api", api)
+    monkeypatch.setattr(source, "git", lambda *args, **kw: pytest.fail("unexpected Git"))
+    result = life.report(remote=True)
+    assert len(result["items"]) == 100 and result["skipped_records"] == 1
+    assert len(calls) == 5 and result["unchecked"] == 95
+    assert sum(row["duplicate_name"] for row in result["items"]) == 2
+    assert len({row["key"] for row in result["items"]}) == 100
+    with pytest.raises(source.Refused, match="ambiguous"):
+        life.report(r.name)
+    clock = iter((0, 1, 7))
+    with monkeypatch.context() as m:
+        from types import SimpleNamespace
+
+        m.setattr(life, "time", SimpleNamespace(monotonic=lambda: next(clock)))
+        assert life.report(remote=True)["unchecked"] == 99
+    entries, _ = life.inventory()
+    changed = replace(r, status="archived")
+    changed.save()
+    with pytest.raises(source.Refused, match="changed"):
+        quick_tmux.manage(None, r.key, expected=entries[r.key])
+    with pytest.raises(source.Refused, match="changed"):
+        quick.execute("cleanup", r.key, confirm=True, expected=entries[r.key])
+    # CLI target resolved before replacement but locked after it.
+    monkeypatch.setattr(registry, "find", lambda _: r)
+    with pytest.raises(source.Refused, match="changed"):
+        quick.execute("cleanup", r.key, confirm=True)
+    assert r.tree.exists()

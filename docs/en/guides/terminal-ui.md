@@ -159,6 +159,7 @@ have more than 256 projects, select the project first.
    project link. Treat PR files and instructions as untrusted. A worktree
    shares the container's permissions. Inspect changes before running code.
 
+Press **Ctrl+L** for the [review lifecycle list](#review-lifecycle).
 **Tab** cycles through **New**, **Active**, **History** and **Inbox**.
 Type to filter, **Ctrl+U** to clear and **Esc** to go back or close.
 Active lists reviews marked active even when their shells have exited.
@@ -401,6 +402,57 @@ Refresh no longer creates a full checkout per revision. Cleanup removes only
 the current archived main worktree. Older generations from previous releases,
 Git objects, workspace metadata and tool caches continue to occupy space.
 
+#### Review lifecycle
+
+To find old reviews, open **Ctrl+Space R → Ctrl+L**. The first list is
+local. Type to filter, move with **↑↓** or **PgUp/PgDn**, and press
+**Ctrl+U** to clear the filter. **Ctrl+R** reloads local data and discards
+temporary lookup results. **Esc** returns to the picker.
+
+A star marks a record last updated at least 14 days ago with no matching
+tmux session. These rows come first. Age counts full days since a registry
+write, which can include a Check or an archive. Editing files or working
+in an existing shell may leave that date unchanged. Detached and renamed
+sessions can still be live. Missing time zone data, a future timestamp,
+a live session or uncertain session identity prevents an inactivity hint.
+The list counts skipped unreadable or incomplete records separately.
+
+| Key | What happens |
+| --- | --- |
+| **Ctrl+P** | Ask GitHub about the selected main PR. Repeat to retry. Additional PRs stay unchecked. |
+| **Ctrl+D** | Measure the current instance with [Space](#inspect-space-and-recover-interrupted-operations). Compare MiB and the two estimates on the selected row. |
+| **Enter** or **Ctrl+G** | Inspect one review. Use **P** to check extra projects and **I** to measure only this review. |
+
+The lifecycle lookup checks the host, base repository name and ID, and
+PR number and URL. It can report `open`, `closed` or `merged` even after
+the source fork disappears. An API error, unavailable identity or mismatched
+response gives `unknown`. An unqueried row shows `unchecked`. This lookup
+does not fetch Git objects, update the registry or change push checks.
+
+For JSON inside the container, start with the local list. Adjust the age
+threshold or choose a single name or full key to inspect more closely.
+
+```bash
+orcan-quick-review lifecycle --days 30
+orcan-quick-review lifecycle --remote --space
+orcan-quick-review lifecycle 1842-payments-api --remote --space
+```
+
+`--remote` checks up to the first five rows within a six-second budget,
+at most three seconds per request. Use the full key to retry one row or
+resolve a duplicate name. Only a single-review report examines local Git
+state in the primary and additional private checkouts. In `local_work`,
+inspect `dirty` and `head_differs_from_pin`. A null value means unavailable.
+Shared mounts stay outside the scan.
+
+**A closed PR or an old record never proves that work can be discarded.**
+Check all local branches, files, extra PRs and older generations first.
+Save work and close the session yourself. In actions, **A** archives
+without removing files. **X** requests Cleanup of a clean archived primary
+checkout. **Z** requests permanent deletion of the entire review, including
+private extra projects. Each action requires its own confirmation for one
+review. There is no bulk removal.
+
 #### Inspect space and recover interrupted operations
 
 Run `orcan-quick-review space` inside the container. This read-only JSON report
@@ -412,6 +464,10 @@ are partial. Concurrent activity can also change the result.
 - `unreferenced` and `unreferenced_bytes` cover older or orphaned checkout,
   workspace and project directories. They may contain valuable local commits.
   `temporary_directories` counts possible staging remnants.
+- `cleanup_estimate_bytes` counts single-link regular-file blocks only in
+  the current primary checkout. It excludes the private Git store, older
+  checkouts and extra projects. A size does not mean Cleanup would pass
+  the local work and active-use checks.
 - `delete_estimate_bytes` counts single-link file blocks potentially freed by
   deleting the **entire** review. It excludes shared hardlinks and external
   caches. Filesystem compression, snapshots and shared extents can change
