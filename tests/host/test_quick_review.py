@@ -2417,12 +2417,25 @@ def test_legacy_delete_and_selected_space(fixture, monkeypatch):
     assert not r.folder.exists()
 
 
-@pytest.mark.parametrize("phase", ["record", "tracked", "newer", "diverged"])
+@pytest.mark.parametrize(
+    "phase",
+    [
+        "intent",
+        "branch",
+        "manifest",
+        "legacy",
+        "ambiguous",
+        "record",
+        "tracked",
+        "newer",
+        "diverged",
+    ],
+)
 def test_double_refresh_interruption(fixture, tmp_path, monkeypatch, phase):
     from orcan import quick_branch as branch
     from orcan import quick_refresh
 
-    env, git, update = fixture
+    _, git, update = fixture
     r = opened()
     repo = source.project("group/payments")
     (repo / "file").write_text("B")
@@ -2436,29 +2449,57 @@ def test_double_refresh_interruption(fixture, tmp_path, monkeypatch, phase):
             real(*args, **kwargs)
             raise Crash
         result = real(*args, **kwargs)
+        if phase == "branch" and args[1:4] == ("update-ref", "--no-deref", branch.ref(r)):
+            raise Crash
         if args[1:4] == ("read-tree", "-m", "-u"):
             raise Crash
         return result
 
     rename = os.replace
+    recovering = False
 
-    def stop_after_record(src, dest):
+    legacy = phase in ("legacy", "ambiguous")
+
+    def stop_after_write(src, dest):
         rename(src, dest)
-        if phase != "tracked" and Path(dest) == r.folder / "review.json":
+        stop = {"intent": "refresh.json", "manifest": ".manifest.json"}.get(
+            "manifest" if legacy else phase, "review.json"
+        )
+        if recovering and phase != "tracked" and Path(dest).name == stop:
             raise Crash
 
     with monkeypatch.context() as m:
-        m.setattr(os, "replace", stop_after_record)
+        m.setattr(os, "replace", stop_after_write)
         m.setattr(quick_refresh, "git", cut)
         with pytest.raises(Crash):
             quick.execute("refresh", r.key, confirm=True)
+        (repo / "file").write_text("C")
+        git("add", "file")
         c = update()
+        recovering = True
         with pytest.raises(Crash):
             quick.execute("refresh", r.key, confirm=True)
     saved = registry.lookup(r.key)
-    assert (saved.head, saved.latest_head) == (b, c)
+    if legacy or phase in ("intent", "branch", "manifest"):
+        assert saved == r
+    else:
+        assert (saved.head, saved.latest_head) == (b, c)
     journal = r.folder / "refresh.json"
     assert journal.exists()
+    if legacy:
+        intent = json.loads(journal.read_text())
+        intent.pop("observed")
+        registry.write(journal, json.dumps(intent))
+        real(r.store, "update-ref", "-d", branch.VERIFIED, c)
+        if phase == "ambiguous":
+            rewind_to(tmp_path, git, b)
+            with pytest.raises(source.Refused):
+                quick.execute("refresh", r.key, confirm=True)
+            assert journal.exists() and registry.lookup(r.key) == r
+            assert (r.tree / "file").read_text() == "B"
+            return
+    if phase == "manifest":
+        rewind_to(tmp_path, git, b)
     if phase in ("newer", "diverged"):
         parent = c if phase == "newer" else b
         other = source.git(
@@ -2480,24 +2521,55 @@ def test_double_refresh_interruption(fixture, tmp_path, monkeypatch, phase):
                 quick.execute("refresh", r.key, confirm=True)
             assert journal.exists() and real(r.store, "rev-parse", tracking) == other
             return
-    quick.execute("refresh", r.key, confirm=True)
+    restored = quick.execute("refresh", r.key, confirm=True)
+    assert restored["head"] == b and restored["latest_head"] == c
+    assert "separate Refresh" in restored["notice"]
+    assert (r.tree / "file").read_text() == "B"
     assert not journal.exists()
     assert real(r.store, "rev-parse", tracking) == (other if phase == "newer" else c)
     if phase == "newer":
         return
-    run = private_push_transport(env, tmp_path)
-    remote = tmp_path / "base.git"
-    ref = branch.ref(r)
-    run(remote, "update-ref", ref, b)
+    if phase == "legacy":
+        assert quick.execute("refresh", r.key, confirm=True)["head"] == c
+        assert (r.tree / "file").read_text() == "C"
+        return
+    assert_rewind_blocked(fixture, tmp_path, r, b, c, expire=phase == "tracked")
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_check_survives_expired_tracking(fixture, tmp_path, legacy):
+    from orcan import quick_branch as branch
+
+    _, _, update = fixture
+    r = opened()
+    c = update()
+    assert quick.execute("check", r.key)["remote_head"] == c
+    if legacy:
+        source.git(r.store, "update-ref", "-d", branch.VERIFIED, c)
+    assert_rewind_blocked(fixture, tmp_path, r, r.head, c, expire=True)
+
+
+def rewind_to(tmp_path, git, b):
     api = tmp_path / "api"
     row = json.loads(api.read_text())
     row[4] = b
     api.write_text(json.dumps(row))
     git("update-ref", "refs/pull/1842/head", b)
-    if phase == "tracked":
-        # Tracking and its reflog are not the only evidence of verified C.
-        real(r.store, "update-ref", tracking, b)
-        real(r.store, "reflog", "expire", "--expire=all", tracking)
+
+
+def assert_rewind_blocked(fixture, tmp_path, r, b, c, *, expire):
+    from orcan import quick_branch as branch
+
+    env, git, _ = fixture
+    run = private_push_transport(env, tmp_path)
+    remote = tmp_path / "base.git"
+    ref = branch.ref(r)
+    run(remote, "update-ref", ref, b)
+    rewind_to(tmp_path, git, b)
+    if expire:
+        tracking = branch.tracking(r)
+        source.git(r.store, "update-ref", tracking, b)
+        source.git(r.store, "reflog", "expire", "--expire=all", tracking)
     assert quick.execute("check", r.key)["remote_state"] == "rewritten"
     run(r.tree, "merge", "--ff-only", c)
     assert "rewound" in run(r.tree, "push", ok=False)

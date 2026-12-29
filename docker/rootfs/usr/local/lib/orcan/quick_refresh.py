@@ -79,11 +79,8 @@ def finish_tracking(r, intent):
     # A concurrent fetch may already have advanced beyond the saved tip.
     if tracked != r.head:
         require(branch.relation(r, tip, tracked) in ("current", "behind"), STOP)
-    evidence = branch.verified(r)
     require(branch.continuous(r, tip if tracked == r.head else tracked), STOP)
-    if evidence != tip:
-        require(not evidence or branch.relation(r, evidence, tip) == "behind", STOP)
-        git(r.store, "update-ref", "--no-deref", branch.VERIFIED, tip, evidence or branch.ZERO)
+    branch.remember(r, tip)
     if tracked == r.head:
         git(r.store, "update-ref", "--no-deref", ref, tip, r.head)
 
@@ -126,6 +123,56 @@ def finish(r):
     return new
 
 
+def recover_observation(r, new, intent, current):
+    # After the local branch moved, replay the verified observation even
+    # if the network is down or the author has since rewound the branch.
+    if current == new.head and "observed" in intent:
+        pair = intent["observed"]
+        require(
+            isinstance(pair, list)
+            and len(pair) == 2
+            and all(isinstance(v, str) and re.fullmatch(source.OID, v) for v in pair),
+            STOP,
+        )
+        base, tip = pair
+        require(branch.verified(r) == tip, STOP)
+        for sha in pair:
+            require(git(r.store, "rev-parse", "refs/quick/pins/" + sha) == sha, STOP)
+    else:
+        base, tip, target = branch.observe(r)
+        require(
+            target == new.base_branch,
+            "Base branch changed during recovery. Inspect the PR before retrying.",
+        )
+        if (base, tip) != (new.base, new.head):
+            source.fetch(r.store, r.repo, r.pr, base, tip)
+        if "observed" not in intent:
+            # A 5.1.0 journal stored only a hash of the proposed record.
+            # Unexplained pins could include a newer, now withdrawn head.
+            require(
+                not git(
+                    r.store,
+                    "rev-list",
+                    "--max-count=1",
+                    "--glob=refs/quick/pins/*",
+                    "--not",
+                    base,
+                    tip,
+                    new.base,
+                    r.base,
+                ),
+                STOP,
+            )
+    require(
+        branch.relation(r, new.head, tip) in ("current", "behind") and branch.continuous(r, tip),
+        "Cannot prove the saved head leads to the current PR. Inspect the branch.",
+    )
+    branch.remember(r, tip)
+    if (base, tip) != (new.base, new.head):
+        new.latest_base, new.latest_head = base, tip
+        new.changed = "updated"
+
+
 def publish(r, new, intent, *, retry):
     from orcan.quick_review import checkout, idle_tree, quiet, verify_tree
 
@@ -160,22 +207,7 @@ def publish(r, new, intent, *, retry):
             exact_files(r, new.head if at_target else old)
         except source.Refused as error:
             raise source.Refused(STOP) from error
-        if current != new.head:
-            base, tip, target = branch.observe(r)
-            require(
-                target == new.base_branch,
-                "Base branch changed during recovery. Inspect the PR before retrying.",
-            )
-            if (base, tip) != (new.base, new.head):
-                source.fetch(r.store, r.repo, r.pr, base, tip)
-            if tip != new.head:
-                require(
-                    branch.relation(r, new.head, tip) == "behind" and branch.continuous(r, tip),
-                    "Cannot prove the saved head leads to the current PR. Inspect the branch.",
-                )
-            if (base, tip) != (new.base, new.head):
-                new.latest_base, new.latest_head = base, tip
-                new.changed = "updated"
+        recover_observation(r, new, intent, current)
     if not at_target:
         # Exercise the same parser and limits on the proposed index before
         # read-tree can change either the real index or the working files.
@@ -184,6 +216,7 @@ def publish(r, new, intent, *, retry):
             git(r.tree, "read-tree", new.head, index=index)
             require(not branch.scan_index(r, index), STOP)
     with new.publishing():
+        intent["observed"] = [new.latest_base, new.latest_head]
         intent["after"] = fingerprint(new)
         quiet(r)
         idle_tree(r.tree)

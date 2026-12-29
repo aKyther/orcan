@@ -212,7 +212,9 @@ review, GitHub repository IDs, source and base branches, advertised tip and
 fast-forward ancestry. It needs GitHub access. A successful push updates
 the tracking ref. The guard checks that ref and its retained Git reflog
 tips too. If the author rewinds a published fix, Check reports the rewrite
-and preserves the evidence. Inspect the PR before deciding what to do.
+and preserves the evidence. Check and Refresh also keep the last verified
+head in a private Git ref, so expiring the tracking reflog cannot erase
+that observation. Inspect the PR before deciding what to do.
 Do not clear the reflog or override the guard. Local evidence depends on
 retained Git metadata and cannot detect changes never observed locally.
 
@@ -423,8 +425,11 @@ are partial. Concurrent activity can also change the result.
   the branch moved. It can require renewed GitHub verification. If the
   author advanced from the interrupted target B to C, Orcan verifies the
   same PR destination and ancestry, finishes B, and reports the newer
-  revision. Run a separate Refresh for C after inspection. A rewrite or
-  uncertain history blocks recovery.
+  revision. Run a separate Refresh for C after inspection. If another
+  interruption follows the local branch update, retry the same command.
+  Orcan checks the saved observation against private refs before finishing
+  B. Older 5.1.0 journals may require a fresh connection. If the pins or
+  history are ambiguous, Orcan stops and leaves the journal in place.
 - If files are mixed, a Git lock remains, identity changed, or a record is
   incomplete, preserve the directory. Inspect local status, the index, refs
   and pins, and back up work before manual recovery. Do not reset the tree

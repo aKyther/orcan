@@ -485,7 +485,13 @@ def execute(
                 require(git(r.store, "rev-parse", "refs/quick/pins/" + head) == head)
                 require(git(r.store, "rev-parse", "refs/quick/pins/" + base) == base)
                 forward = branch.continuous(r, head)
+                if not forward and (prior := branch.checked_head(r)):
+                    # Preserve the last successful Check before recording a rewind.
+                    saved = branch.verified(r)
+                    if not saved or branch.relation(r, saved, prior) == "behind":
+                        branch.remember(r, prior)
                 if forward:
+                    branch.remember(r, head)
                     git(
                         r.store,
                         "update-ref",

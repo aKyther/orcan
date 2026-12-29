@@ -185,14 +185,29 @@ def verified(r):
     return git(r.store, "for-each-ref", "--format=%(objectname)", VERIFIED)
 
 
+def remember(r, tip):
+    """Advance the private witness only along a proven line of descent."""
+    saved = verified(r)
+    if saved == tip:
+        return
+    require(not saved or relation(r, saved, tip) == "behind", REWIND)
+    git(r.store, "update-ref", "--no-deref", VERIFIED, tip, saved or ZERO)
+
+
+def checked_head(r):
+    # A 5.1.0 Check could leave its only surviving observation in review.json.
+    if isinstance(r, registry.Review) and not r.remote_rewritten:
+        return r.latest_head
+    return ""
+
+
 def continuous(r, tip):
     # A successful ordinary push advances the tracking ref. Git may also move
     # it backwards on a manual fetch. Include its retained tips, never messages.
     tracked = git(r.store, "rev-parse", "--verify", tracking(r))
     history = git(r.store, "reflog", "show", "--format=%H", tracking(r)).splitlines()
-    tips = set(history) | {tracked, r.head}
-    # A newer tip observed while finishing a pinned refresh survives both
-    # a later Check and a manual fetch that expires the tracking reflog.
+    tips = set(history) | {tracked, r.head, checked_head(r) or r.head}
+    # Check and Refresh observations survive tracking resets and reflog expiry.
     saved = verified(r)
     if saved:
         tips.add(saved)
