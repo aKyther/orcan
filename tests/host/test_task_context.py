@@ -3,6 +3,7 @@
 import json
 import os
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -57,6 +58,35 @@ def cli(cwd, *args):
     return subprocess.check_output(
         [BIN / "orcan-task-context", *args], cwd=cwd, text=True, timeout=8
     )
+
+
+def test_selected_manifest_read_once_before_ranking(project, monkeypatch):
+    root, one, two, _ = project
+    selected, shared, title = [
+        agent_inbox.propose(root, {"project": "payments", "title": name, "files": files})
+        for name, files in (
+            ("Retry", ["retry.py"]),
+            ("Other", ["retry.py"]),
+            ("Retry again", []),
+        )
+    ]
+    reads = []
+    manifest = task_context.Snapshot.manifest
+
+    def track(snapshot, path):
+        record = manifest(snapshot, path)
+        if record:
+            reads.append(path)
+        return record
+
+    monkeypatch.setattr(task_context.Snapshot, "manifest", track)
+    result = task_context.select(
+        root, one, "payments", {one, two}, selected.stem, "", time.monotonic() + 3
+    )
+    tasks = [item["source"] for item in result["items"] if item["kind"] == "task"]
+    assert tasks == [selected.stem, shared.stem, title.stem]
+    assert reads.count(selected) == 1
+    assert len(reads) == 3
 
 
 def test_task_and_query_references(project, tmp_path):

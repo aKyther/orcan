@@ -100,12 +100,14 @@ def task_records(
     identifier: str,
     snapshot: Snapshot,
     deadline: float,
+    *,
+    skip_id: str = "",
 ):
     directory = root / ".orcan/tasks"
     if (root / ".orcan").is_symlink() or directory.is_symlink():
         snapshot.warnings.add("Linked tasks skipped")
         return
-    seen = set()
+    seen = {skip_id} if skip_id else set()
     for state in reversed(agent_inbox.STATES):
         folder = directory / state
         if folder.is_symlink():
@@ -219,8 +221,10 @@ def select(
             kind = "test" if "tests" in parts or parts[-1].startswith("test_") else "file"
             add({"kind": kind, "source": name, "reason": f"Referenced by {source}"})
 
-    def records(task_id=""):
-        return task_records(root, project, label, boundaries, key, task_id, snapshot, deadline)
+    def records(task_id="", *, skip_id=""):
+        return task_records(
+            root, project, label, boundaries, key, task_id, snapshot, deadline, skip_id=skip_id
+        )
 
     selected_files = []
     if identifier:
@@ -235,9 +239,7 @@ def select(
     if query and time.monotonic() < deadline:
         words = terms(query, query=True)
         ranked = []
-        for item, files, modified in records():
-            if item["source"] == identifier:
-                continue
+        for item, files, modified in records(skip_id=identifier):
             common = set(selected_files).intersection(files)
             hits = words & terms(item["title"] + " " + " ".join(files))
             git = item.get("git", {})
