@@ -118,7 +118,8 @@ def test_slow_memory_does_not_change_cpu_interval(counters, monkeypatch):
     def read(path):
         if path == group / "cpu.stat":
             return f"usage_usec {int(now[0] * 1000000)}".encode()
-        assert path == group / "memory.current"
+        if path != group / "memory.current":
+            raise FileNotFoundError
         now[0] += 0.1
         return b"123"
 
@@ -147,3 +148,42 @@ def test_same_workspace_name_changed_root_is_unassigned(counters, monkeypatch):
     (row,) = data["estimates"]
     assert row["workspace"] is None and row["processes"] == 2
     assert "/private" not in json.dumps(data) and "/one" not in json.dumps(data)
+
+
+def test_cpu_quota_throttling_pressure_and_disk(counters, monkeypatch):
+    _, group = counters
+    (group / "cpu.max").write_text("350000 100000")
+    (group / "memory.max").write_text("6442450944")
+    (group / "cpu.stat").write_text("usage_usec 0\nnr_periods 50\nnr_throttled 20")
+    (group / "cpu.pressure").write_text("some avg10=24.50 avg60=2\nfull avg10=1.5")
+    (group / "io.pressure").write_text("some avg10=0.00")
+    (group / "memory.pressure").write_text("some avg10=nan")
+    monkeypatch.setattr(
+        resources.time, "sleep",
+        lambda _: (group / "cpu.stat").write_text("usage_usec 5\nnr_periods 52\nnr_throttled 21"),
+    )
+    from types import SimpleNamespace
+    monkeypatch.setattr(resources.shutil, "disk_usage", lambda _: SimpleNamespace(free=5, total=9))
+    data = resources.sample()
+    limits = data["constraints"]
+    assert limits["cpu_quota_cores"] == 3.5
+    assert limits["memory_limit_bytes"] == 6 * 2**30
+    assert limits["root_filesystem"] == {"free_bytes": 5, "total_bytes": 9}
+    assert limits["pressure_some_avg10_pct"] == {"cpu": 24.5, "memory": None, "io": 0.0}
+    assert "Throttled periods: 1/2" in str(resources.lines(data))
+
+
+def test_unlimited_reset_and_missing_metrics(counters, monkeypatch):
+    _, group = counters
+    (group / "cpu.max").write_text("max 100000")
+    (group / "memory.max").write_text("max")
+    (group / "cpu.stat").write_text("nr_periods 99\nnr_throttled 77")
+    monkeypatch.setattr(
+        resources.time, "sleep",
+        lambda _: (group / "cpu.stat").write_text("nr_periods 1\nnr_throttled 0"),
+    )
+    data = resources.sample()
+    limits = data["constraints"]
+    assert limits["cpu_quota_cores"] == limits["memory_limit_bytes"] == "max"
+    assert limits["periods"] is None and limits["throttled_periods"] is None
+    assert "Throttled periods: n/a" in str(resources.lines(data))

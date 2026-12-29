@@ -377,6 +377,7 @@ resolve credentials. See [Settings TUI and startup plan](../guides/settings.md).
 ### Storage maintenance
 
 - `orcan storage` reports executor storage and cache ownership.
+- `orcan storage audit [--category NAME]` inventories runtime and cache allocations, counting hardlinks once per scan. Use `--category project_runtime` to focus on project tools.
 - `orcan storage clean [--apply] [--archived-reports]` previews or applies completed
   artifact expiry. The optional report cleanup removes only declared untracked
   JUnit files with identical archived evidence.

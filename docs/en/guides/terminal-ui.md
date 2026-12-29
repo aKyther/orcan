@@ -390,6 +390,16 @@ cgroup v2 root. One core means one fully occupied logical CPU during the
 sample. The process count covers readable, non-zombie processes in the
 visible PID namespace. These scopes can differ. Do not add them together.
 
+The next lines show the visible cgroup's CPU quota and memory limit.
+`max` means no limit set here. Missing measurements appear as `n/a`.
+**Throttled periods** shows how many CPU quota periods saw throttling
+out of the periods observed during the short sample. It does not measure
+time lost. Refresh several times during a slowdown. **PSI some** shows the
+10-second average percentage of time at least one task waited for CPU,
+memory or I/O. **Free on /** covers the root filesystem only. Mounted
+project volumes may have different free space. JSON exposes these fields
+under `constraints`.
+
 Workspace rows are estimates. Orcan reads Linux process statistics twice,
 about 200 ms apart. It follows parent PIDs to a live pane and checks its
 workspace, PID and start time across both observations. Each visible PID

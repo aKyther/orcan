@@ -3,6 +3,7 @@
 import os
 import shutil
 import stat as stat_mode
+import time
 from pathlib import Path
 
 from .settings import artifact_root, minimum_free_mb, state_dir, storage_limit_mb, worktree_root
@@ -49,7 +50,10 @@ def require_capacity() -> None:
             )
 
 
-def size(path: Path, *, limit: int | None = 150000, stop_after_bytes: int | None = None) -> dict:
+def size(
+    path: Path, *, limit: int | None = 150000, stop_after_bytes: int | None = None,
+    observe=None, deadline: float | None = None,
+) -> dict:
     """Stream metadata without following links; hardlinked files count once.
 
     Reports bound their entry count. Neither report completeness nor checkout
@@ -71,7 +75,9 @@ def size(path: Path, *, limit: int | None = 150000, stop_after_bytes: int | None
                     break
                 pending = parents.pop()
                 continue
-            if limit is not None and entries >= limit:
+            if (limit is not None and entries >= limit) or (
+                deadline is not None and time.monotonic() >= deadline
+            ):
                 incomplete = True
                 break
             try:
@@ -86,6 +92,8 @@ def size(path: Path, *, limit: int | None = 150000, stop_after_bytes: int | None
                     parents.append(pending)
                     pending = children
                 else:
+                    if observe is not None and stat_mode.S_ISREG(metadata.st_mode):
+                        observe(os.fspath(current), metadata)
                     if metadata.st_nlink > 1:
                         identity = (metadata.st_dev, metadata.st_ino)
                         if identity in seen:
@@ -106,10 +114,10 @@ def size(path: Path, *, limit: int | None = 150000, stop_after_bytes: int | None
     return {"allocated_bytes": total, "entries": entries, "incomplete": incomplete}
 
 
-def report() -> dict:
+def categories() -> dict[str, Path]:
     root = state_dir()
     cache = Path(os.environ.get("XDG_CACHE_HOME", str(Path.home() / ".cache")))
-    categories = {
+    return {
         "job_artifacts": artifact_root(),
         "local_job_metadata": root / "jobs",
         "executor_worktrees": worktree_root(),
@@ -120,21 +128,26 @@ def report() -> dict:
             os.environ.get("GRADLE_USER_HOME", str(Path.home() / ".gradle"))
         ),
     }
+
+
+def report() -> dict:
     disks = capacity()
     trees = worktree_capacity()
+    measured = {worktree_root(): trees}
+    rows = []
+    for name, path in categories().items():
+        if path not in measured:
+            measured[path] = size(path)
+        rows.append({
+            "name": name, "path": str(path),
+            "owner": "shared" if name.startswith("shared_") else "executor",
+            **measured[path],
+        })
     return disks | {
         "ready": disks["ready"],
         "worktrees": trees,
         "detail_budget_bytes": storage_limit_mb("detail_budget_mb") * 1024**2,
-        "categories": [
-            {
-                "name": name,
-                "path": str(path),
-                "owner": "shared" if name.startswith("shared_") else "executor",
-                **size(path),
-            }
-            for name, path in categories.items()
-        ],
+        "categories": rows,
         "notes": [
             "Worktree sizes are informational; incomplete accounting does not block jobs.",
             "Categories may overlap or share hardlinks; do not sum them as recoverable space.",

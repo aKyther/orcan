@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import stat
 import time
 from dataclasses import dataclass
@@ -113,20 +114,64 @@ def owner(pid: int, table: dict[int, Process], panes: dict) -> tuple | None:
     return None
 
 
-def counter(name: str, prefix: bytes = b"") -> int | None:
+def cpu_sample() -> tuple[dict[bytes, int], float]:
+    counters = {}
     try:
-        number = next(
-            int(line.removeprefix(prefix))
-            for line in read(CGROUP / name).splitlines()
-            if line.startswith(prefix)
-        )
-        return number if number >= 0 else None
-    except (ValueError, OSError, StopIteration):
+        for line in read(CGROUP / "cpu.stat").splitlines():
+            parts = line.split()
+            if len(parts) == 2 and parts[1].isdigit():
+                counters[parts[0]] = int(parts[1])
+    except OSError:
+        pass
+    return counters, time.monotonic()
+
+
+def limit(name: str) -> float | int | str | None:
+    try:
+        fields = read(CGROUP / name).split()
+        if fields[0] == b"max":
+            return "max"
+        value = int(fields[0])
+        if name == "cpu.max":
+            period = int(fields[1])
+            return value / period if value > 0 and period > 0 else None
+        return value if value >= 0 else None
+    except (OSError, ValueError, IndexError):
         return None
 
 
-def cpu_sample() -> tuple[int | None, float]:
-    return counter("cpu.stat", b"usage_usec "), time.monotonic()
+def pressure(resource: str) -> float | None:
+    try:
+        for line in read(CGROUP / f"{resource}.pressure").splitlines():
+            if line.startswith(b"some "):
+                for part in line.split():
+                    if part.startswith(b"avg10="):
+                        value = float(part[6:])
+                        return value if 0 <= value <= 100 else None
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def constraints(first: dict, last: dict) -> dict:
+    def delta(key):
+        if key in first and last.get(key, -1) >= first[key]:
+            return last[key] - first[key]
+        return None
+
+    try:
+        disk = shutil.disk_usage("/")
+        files = {"free_bytes": disk.free, "total_bytes": disk.total}
+    except OSError:
+        files = None
+    return {
+        "cpu_quota_cores": limit("cpu.max"),
+        "memory_limit_bytes": limit("memory.max"),
+        "periods": delta(b"nr_periods"),
+        "throttled_periods": delta(b"nr_throttled"),
+        "pressure_some_avg10_pct": {key: pressure(key) for key in ("cpu", "memory", "io")},
+        "root_filesystem": files,
+    }
 
 
 def sample() -> dict:
@@ -137,8 +182,11 @@ def sample() -> dict:
     time.sleep(0.2)
     last, end = cpu_sample()
     elapsed = end - start
-    initial = diagnostics.Counters(first, None, None)
-    current = diagnostics.Counters(last, counter("memory.current"), None)
+    initial = diagnostics.Counters(first.get(b"usage_usec"), None, None)
+    memory = limit("memory.current")
+    current = diagnostics.Counters(
+        last.get(b"usage_usec"), memory if isinstance(memory, int) else None, None
+    )
     after = processes(warnings)
     end_roots = assignments(warnings)
     group = diagnostics.resource_sample(time.time(), elapsed, initial, current)
@@ -180,6 +228,7 @@ def sample() -> dict:
     return {
         "elapsed_seconds": elapsed,
         "cgroup": {"cpu_cores": group.cpu_cores, "memory_bytes": group.memory_bytes},
+        "constraints": constraints(first, last),
         "visible_processes": len(after) or None,
         "estimates": sorted(buckets.values(), key=lambda row: row["workspace"] or ""),
         "warnings": sorted(warnings),
@@ -188,11 +237,28 @@ def sample() -> dict:
 
 def lines(data: dict) -> list[str]:
     def metric(number, scale=1):
+        if number == "max":
+            return "max"
         return "n/a" if number is None else f"{number / scale:.2f}"
 
     group = data["cgroup"]
+    limits = data["constraints"]
+    psi = limits["pressure_some_avg10_pct"]
+    disk = limits["root_filesystem"]
+    periods = limits["periods"]
+    limited = limits["throttled_periods"]
+    fraction = "n/a" if not periods or limited is None else f"{limited}/{periods}"
+    free = metric(disk["free_bytes"] if disk else None, 2**30)
     output = [
         f"Cgroup v2: {metric(group['cpu_cores'])} cores  {metric(group['memory_bytes'], 2**20)} MiB",
+        (
+            f"Limits: CPU {metric(limits['cpu_quota_cores'])} cores  "
+            f"RAM {metric(limits['memory_limit_bytes'], 2**20)} MiB"
+        ),
+        f"Throttled periods: {fraction}   Free on /: {free} GiB",
+        "PSI some (10s, %): " + "  ".join(
+            f"{name.upper()} {metric(value)}" for name, value in psi.items()
+        ),
         f"Visible processes: {data['visible_processes'] or 'n/a'}   Sample: {data['elapsed_seconds']:.2f}s",
         "Estimates by pane ancestry. Shared RSS may overlap.",
         " CPU cores    RSS MiB    PIDs   Workspace",

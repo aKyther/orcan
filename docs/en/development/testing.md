@@ -468,6 +468,25 @@ cover partial publication, durable outbox replay, stale/coalesced samples and
 sanitized connection failures. No live broker is restarted.
 
 
+## Native tmux latency
+
+From the checkout on Linux with tmux installed, compare a baseline and
+two hidden windows producing terminal output. Run each several times
+under similar host load.
+
+```bash
+uv run --no-project python scripts/dev/tmux-latency.py --samples 100
+uv run --no-project python scripts/dev/tmux-latency.py --samples 100 --writers 2
+```
+
+The script loads the repository settings on a temporary private tmux server
+with a 120×30 pseudo-terminal. It measures each keystroke until the probe's
+response reaches the PTY. Compare JSON `p50_ms`, `p95_ms`, `p99_ms` and the
+maximum `p100_ms`. This excludes screen rendering, network and Docker attach.
+The optional `--workers 1` adds a busy CPU loop. Use it only with spare
+capacity. `--nice 10` increases the nice value of synthetic generators only.
+They share system resources with other sessions.
+
 ## Cockpit responsiveness
 
 The deterministic regression blocks discovery, Git details and brief reads while

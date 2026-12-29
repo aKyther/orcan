@@ -133,7 +133,8 @@ def parser():
     )
     history.add_argument("--hours", type=int, default=3)
     storage = commands.add_parser("storage", help="Storage report and guarded TTL cleanup")
-    storage.add_argument("action", nargs="?", choices=["report", "clean"], default="report")
+    storage.add_argument("action", nargs="?", choices=["report", "audit", "clean"], default="report")
+    storage.add_argument("--category", help="Limit audit to one category")
     storage.add_argument(
         "--apply", action="store_true", help="Apply expired-job cleanup; default is preview"
     )
@@ -349,7 +350,13 @@ def main(argv=None):
 
             if (args.apply or args.archived_reports) and args.action != "clean":
                 raise ValueError("--apply requires storage clean")
-            if args.action == "clean":
+            if args.category is not None and args.action != "audit":
+                raise ValueError("--category requires storage audit")
+            if args.action == "audit":
+                from .storage_audit import audit
+
+                emit(audit(category=args.category))
+            elif args.action == "clean":
                 from .retention import prune
                 from .snapshots import prune_snapshots
 

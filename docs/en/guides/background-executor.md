@@ -1246,6 +1246,21 @@ not an estimate of recoverable space. Overlapping paths and hardlinks can
 appear in several categories. Scans stop at 150,000 entries per category;
 `incomplete: true` means the measurement is partial. File contents are not read.
 
+Run `orcan storage audit` for a read-only inventory across categories,
+including project runtimes, Cargo, npm and pnpm. Inside the container use
+`orcan-executor storage audit`. The audit works without a Redis worker.
+It lists up to 20 largest runtimes with a breakdown by tool. Names appear
+when the configured workspace or checkout matches the runtime ID.
+
+The first category to encounter a regular file receives its allocated bytes.
+The audit counts each device and inode pair once. `repeated_reference_bytes`
+counts subsequent references, including hardlinks and overlapping paths.
+It cannot identify separate copies with identical content or predict savings.
+The scan shares a budget of 150,000 entries and checks a five-second deadline
+between entries. If `incomplete` is true, rerun a single category, for example
+`orcan storage audit --category project_runtime`. Separate runs do not share
+file identities, so their totals may overlap. The audit never deletes files.
+
 `orcan storage docker` reports Docker images, containers, volumes and builder
 cache using the existing build storage diagnostic. It does not delete data and
 can run without a running Orcan container. Daemon free space can be unknown
