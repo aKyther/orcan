@@ -612,8 +612,9 @@ if another window takes its name. **Ctrl+R** refreshes, **Ctrl+U** clears
 filters and **Esc** returns. To start a closed workspace, use **Ctrl+Space**,
 then **s**.
 
-The bottom bar counts recent signals across all sessions on this instance's
-tmux server. Click **Run** (`working`), **Ask** (`permission_requested`)
+At 120 columns or wider, the bottom bar counts recent signals across all
+sessions on this instance's tmux server. Narrower clients hide the counters
+to make room for tabs. Tab markers and shortcuts still work. Click **Run** (`working`), **Ask** (`permission_requested`)
 or **End** (`turn_ended`) to open Agents with that exact filter. A request
 may already have been answered. A turn ending says nothing about task
 success. **Ctrl+R** refreshes the filtered list. **Ctrl+U** clears the

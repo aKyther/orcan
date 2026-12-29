@@ -377,6 +377,14 @@ def test_popup_exact_client_and_pane(config, tmp_path, width, height):
         clients.append((process, master))
         return master
 
+    def resize(columns):
+        screen.resize(lines=height, columns=columns)
+        termios.tcsetwinsize(fd, (height, columns))
+        clients[0][0].send_signal(signal.SIGWINCH)
+
+    def no_counts():
+        assert not any(label in screen.display[-1] for label in ("Run:", "Ask:", "End:"))
+
     def click(label):
         x = screen.display[-1].index(label) + 2
         y = len(screen.display)
@@ -423,9 +431,34 @@ def test_popup_exact_client_and_pane(config, tmp_path, width, height):
         tmux("new-window", "-t", "other:", "-n", "Previous", "sleep 60")
         tmux("select-window", "-t", "other:1")
         fd = attach()
-        expect("Run:0")
+        expect("Home" if width < 120 else "Run:0")
+        if width < 120:
+            no_counts()
         expect("No recent agent alerts", b"\0N")
-        expect("Run:0", b"\x1b")
+        expect("Home", b"\x1b", closed=True)
+        if width == 120:
+            # Put a native tab under the former right-hand click ranges.
+            old_run = screen.display[-1].index("Run:")
+            resize(119)
+            extra = tmux(
+                "new-window",
+                "-dP",
+                "-F",
+                "#{window_id}",
+                "-n",
+                "x" * 80 + "Target",
+                "echo Selected; sleep 60",
+            )
+            expect("Target")
+            no_counts()
+            assert screen.display[-1].index("Target") >= old_run
+            expect("Selected", click("Target"))
+            tmux("kill-window", "-t", extra)
+            resize(80)
+            expect("Home")
+            no_counts()
+            resize(120)
+            expect("Run:0", row="End:0")
 
         def drain(master):
             # A real terminal consumes output even while another client navigates.
@@ -556,15 +589,16 @@ def test_popup_exact_client_and_pane(config, tmp_path, width, height):
             return {row["agent"]: row["agent_state"] for row in json.loads(raw)["items"]}
 
         assert agents() == {"codex": "permission_requested", "claude": "working"}
+        if width < 120:
+            # Keep the agent tab visible ahead of the long test window names.
+            tmux("swap-window", "-d", "-s", "other:Writer", "-t", "other:Previous")
+            expect("R ", row="Writer")
+            no_counts()
+            resize(120)
         expect("Ask:1")
         if "Run:1" not in screen.display[-1]:
             expect("Run:1")
         assert "Ask:1" in screen.display[-1]
-        if width == 120:
-            screen.resize(lines=24, columns=80)
-            termios.tcsetwinsize(fd, (24, 80))
-            clients[0][0].send_signal(signal.SIGWINCH)
-            expect("Run:1")
 
         def check_link(pane):
             deadline = time.monotonic() + 5
