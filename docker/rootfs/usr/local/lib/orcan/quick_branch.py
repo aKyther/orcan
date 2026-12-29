@@ -1,5 +1,6 @@
 """Private source branch, cached observations and the explicit push guard."""
 
+import json
 import os
 import re
 from pathlib import Path
@@ -194,6 +195,63 @@ def remember(r, tip):
     git(r.store, "update-ref", "--no-deref", VERIFIED, tip, saved or ZERO)
 
 
+PENDING = (
+    "Interrupted PR observation. Retry Check or the interrupted Refresh. Inspect pins if it fails."
+)
+
+
+def observation_identity(r):
+    # A failed Check can still update the timestamp and availability fields.
+    from orcan.quick_refresh import identity
+
+    return [
+        r.key,
+        r.generation,
+        r.head,
+        r.base,
+        r.base_branch,
+        r.base_repo_id,
+        r.head_repo_id,
+        r.head_repo,
+        r.head_branch,
+        identity(r),
+    ]
+
+
+def fetch_observation(r, base, tip, *, download):
+    """Under the review lock, preserve a fetched head before accepting another."""
+    path = r.folder / "observation.json"
+    owner = observation_identity(r)
+    if os.path.lexists(path):
+        prior = json.loads(registry.read(path))
+        require(isinstance(prior, dict) and prior.get("owner") == owner, PENDING)
+        saved = prior.get("tip")
+        require(isinstance(saved, str) and re.fullmatch(source.OID, saved), PENDING)
+        if saved != tip:
+            # The prior transfer may have finished before its witness was written.
+            # Only the previous head pin can establish that observation.
+            require(
+                git(r.store, "rev-parse", "--verify", "refs/quick/pins/" + saved) == saved, PENDING
+            )
+            witness = verified(r)
+            if not witness or relation(r, saved, witness) not in ("current", "behind"):
+                require(continuous(r, saved), PENDING)
+                remember(r, saved)
+    registry.write(path, json.dumps({"owner": owner, "tip": tip}))
+    if download:
+        try:
+            source.fetch(r.store, r.repo, r.pr, base, tip)
+        except source.ERRORS:
+            # No imported head means the transport failed before verification.
+            # Never discard the marker on an uncertain or partially imported ref.
+            if not git(r.store, "for-each-ref", "--format=%(objectname)", "refs/quick/pins/" + tip):
+                path.unlink()
+            raise
+    for sha in (base, tip):
+        require(git(r.store, "rev-parse", "--verify", "refs/quick/pins/" + sha) == sha, PENDING)
+    return path
+
+
 def checked_head(r):
     # A 5.1.0 Check could leave its only surviving observation in review.json.
     if isinstance(r, registry.Review) and not r.remote_rewritten:
@@ -274,6 +332,7 @@ def pre_push(args, stream):
             ),
             "Finish interrupted Quick Review operation first",
         )
+        require(not os.path.lexists(parent / "observation.json"), PENDING)
         review.verify()
         r = next((x for x in [review, *review.attachments()] if x.folder == folder), None)
         require(

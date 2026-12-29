@@ -418,9 +418,12 @@ def execute(
                 **branch.status(r),
                 "projects": projects.describe(r),
                 "refresh_pending": pending,
+                "observation_pending": os.path.lexists(r.folder / "observation.json"),
                 "add_pending": adding,
                 "open_pending": os.path.lexists(opening),
             }
+        if action == "cleanup":
+            require(not os.path.lexists(r.folder / "observation.json"), branch.PENDING)
         if os.path.lexists(opening):
             require(
                 action in ("open", "resume", "delete"), "Interrupted setup. Retry Open or Resume."
@@ -481,13 +484,12 @@ def execute(
             try:
                 base, head, base_branch = branch.observe(r)
                 previous_remote = git(r.store, "rev-parse", "--verify", branch.tracking(r))
-                if (base, head) != (r.base, r.head) and (base, head) != (
-                    r.latest_base,
-                    r.latest_head,
-                ):
-                    source.fetch(r.store, r.repo, r.pr, base, head)
-                require(git(r.store, "rev-parse", "refs/quick/pins/" + head) == head)
-                require(git(r.store, "rev-parse", "refs/quick/pins/" + base) == base)
+                marker = branch.fetch_observation(
+                    r,
+                    base,
+                    head,
+                    download=(base, head) not in ((r.base, r.head), (r.latest_base, r.latest_head)),
+                )
                 forward = branch.continuous(r, head)
                 if not forward and (prior := branch.checked_head(r)):
                     # Preserve the last successful Check before recording a rewind.
@@ -504,6 +506,7 @@ def execute(
                         head,
                         previous_remote,
                     )
+                marker.unlink()
             except ERRORS:
                 r.unavailable = True
                 r.changed = ""

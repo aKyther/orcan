@@ -2441,6 +2441,8 @@ def test_legacy_delete_and_selected_space(fixture, monkeypatch):
         "manifest",
         "legacy",
         "ambiguous",
+        "legacy-merged",
+        "legacy-control",
         "record",
         "tracked",
         "newer",
@@ -2474,7 +2476,7 @@ def test_double_refresh_interruption(fixture, tmp_path, monkeypatch, phase):
     rename = os.replace
     recovering = False
 
-    legacy = phase in ("legacy", "ambiguous")
+    legacy = phase in ("legacy", "ambiguous", "legacy-merged", "legacy-control")
 
     def stop_after_write(src, dest):
         rename(src, dest)
@@ -2507,6 +2509,38 @@ def test_double_refresh_interruption(fixture, tmp_path, monkeypatch, phase):
         intent.pop("observed")
         registry.write(journal, json.dumps(intent))
         real(r.store, "update-ref", "-d", branch.VERIFIED, c)
+        if phase in ("legacy-merged", "legacy-control"):
+            # D contains C, while the author's E may have forked at B.
+            d = update()
+            git("switch", "-q", "--detach", b if phase == "legacy-merged" else c)
+            (repo / "file").write_text("E")
+            git("add", "file")
+            e = update()
+            api = tmp_path / "api"
+            row = json.loads(api.read_text())
+            row[3] = d
+            api.write_text(json.dumps(row))
+            # Make both side branches available to the isolated bare server.
+            git("branch", "new-base", d)
+            git("branch", "author", e)
+            run = private_push_transport(fixture[0], tmp_path)
+            remote = tmp_path / "base.git"
+            ref = branch.ref(r)
+            run(remote, "update-ref", ref, e)
+            if phase == "legacy-control":
+                result = quick.execute("refresh", r.key, confirm=True)
+                assert result["head"] == b and result["latest_head"] == e
+                assert not journal.exists()
+                return
+            with pytest.raises(source.Refused):
+                quick.execute("refresh", r.key, confirm=True)
+            assert journal.exists() and registry.lookup(r.key) == r
+            assert (r.tree / "file").read_text() == "B"
+            run(r.tree, "merge", "--ff-only", e)
+            run(r.tree, "commit", "--allow-empty", "-qm", "test")
+            assert "interrupted" in run(r.tree, "push", ok=False)
+            assert run(remote, "rev-parse", ref) == e
+            return
         if phase == "ambiguous":
             rewind_to(tmp_path, git, b)
             with pytest.raises(source.Refused):
@@ -2822,3 +2856,117 @@ def test_lifecycle_many_budget_and_identity(fixture, monkeypatch):
     with pytest.raises(source.Refused, match="changed"):
         quick.execute("cleanup", r.key, confirm=True)
     assert r.tree.exists()
+
+
+@pytest.mark.parametrize("phase", ["refresh", "check", "after-fetch"])
+def test_observation_interrupted_before_remember(fixture, tmp_path, monkeypatch, phase):
+    from orcan import quick_branch as branch
+    from orcan import quick_refresh
+
+    env, git, update = fixture
+    r = opened()
+    b = r.head
+    if phase == "refresh":
+        (source.project("group/payments") / "file").write_text("B")
+        git("add", "file")
+        b = update()
+        original = quick_refresh.git
+
+        def stop(*args, **kwargs):
+            result = original(*args, **kwargs)
+            if args[1:4] == ("read-tree", "-m", "-u"):
+                raise Crash
+            return result
+
+        with monkeypatch.context() as m:
+            m.setattr(quick_refresh, "git", stop)
+            with pytest.raises(Crash):
+                quick.execute("refresh", r.key, confirm=True)
+
+    c = update()
+    original_fetch = source.fetch
+
+    def stop_fetch(*args):
+        original_fetch(*args)
+        raise Crash
+
+    def stop_remember(review, tip):
+        assert tip == c
+        if phase == "check":
+            raise OSError("ref write failed")
+        raise Crash
+
+    with monkeypatch.context() as m:
+        m.setattr(branch, "remember", stop_remember)
+        if phase == "after-fetch":
+            m.setattr(source, "fetch", stop_fetch)
+        with pytest.raises(OSError if phase == "check" else Crash):
+            quick.execute("refresh" if phase == "refresh" else "check", r.key, confirm=True)
+
+    run = private_push_transport(env, tmp_path)
+    remote = tmp_path / "base.git"
+    ref = branch.ref(r)
+    run(remote, "update-ref", ref, b)
+    rewind_to(tmp_path, git, b)
+    if phase == "refresh":
+        with pytest.raises(source.Refused):
+            quick.execute("refresh", r.key, confirm=True)
+        assert (r.folder / "refresh.json").exists()
+        assert (r.tree / "file").read_text() == "B"
+        assert branch.verified(r) == c
+        run(remote, "update-ref", ref, c)
+        rewind_to(tmp_path, git, c)
+        assert quick.execute("refresh", r.key, confirm=True)["latest_head"] == c
+        run(remote, "update-ref", ref, b)
+        rewind_to(tmp_path, git, b)
+    run(r.tree, "merge", "--ff-only", c)
+    if phase != "refresh":
+        assert "interrupted" in run(r.tree, "push", ok=False).lower()
+    assert quick.execute("check", r.key)["remote_state"] == "rewritten"
+    assert "rewound" in run(r.tree, "push", ok=False)
+    assert run(remote, "rev-parse", ref) == b
+
+
+def test_observation_transport_retry_and_identity(fixture, monkeypatch):
+    from orcan import quick_branch as branch
+
+    _, _, update = fixture
+    r = opened()
+    marker = r.folder / "observation.json"
+    first = update()
+
+    def fail(*args):
+        assert json.loads(marker.read_text())["tip"] == first
+        raise TimeoutError
+
+    with monkeypatch.context() as m:
+        m.setattr(source, "fetch", fail)
+        with pytest.raises(TimeoutError):
+            quick.execute("check", r.key)
+    assert not marker.exists()
+    second = update()
+    assert quick.execute("check", r.key)["latest_head"] == second
+    assert branch.verified(r) == second
+
+    third = update()
+    with monkeypatch.context() as m:
+
+        def stop(*args):
+            raise Crash
+
+        m.setattr(branch, "remember", stop)
+        with pytest.raises(Crash):
+            quick.execute("check", r.key)
+    assert quick.execute("status", r.key)["observation_pending"]
+    assert json.loads(marker.read_text())["tip"] == third
+    saved = marker.read_text()
+    record = json.loads(saved)
+    record["owner"][0] = "f" * 64
+    registry.write(marker, json.dumps(record))
+    with pytest.raises(source.Refused, match="Interrupted PR observation"):
+        quick.execute("check", r.key)
+    assert json.loads(marker.read_text()) == record
+    assert branch.verified(r) == second
+    registry.write(marker, saved)
+    assert quick.execute("check", r.key)["remote_state"] == "verified"
+    assert not marker.exists() and branch.verified(r) == third

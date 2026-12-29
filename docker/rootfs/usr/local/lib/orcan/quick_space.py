@@ -12,7 +12,7 @@ from orcan.quick_git import require
 LIMIT = 100000
 SECONDS = 3
 OWNED = re.compile(r"(tree|project|workspace)-[0-9a-f]{16}")
-JOURNALS = ("refresh", "opening", "adding")
+JOURNALS = ("refresh", "opening", "adding", "observation")
 
 
 def space(selected=None):

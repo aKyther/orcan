@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Quick Review protects a fetched PR head if Check or Refresh stops before recording it. Recovery of a 5.1.0 journal stops if only the new base explains an earlier source commit.
 - Inspect Quick Review workspaces with **Ctrl+Space R → Ctrl+L** or `orcan-quick-review lifecycle`. Compare record age and tmux sessions locally. Request the main PR state and separate Cleanup and Delete estimates when needed. Removal still requires individual confirmation.
 - Quick Review keeps the last verified PR head through repeated Refresh interruptions and tracking reflog expiry. Check and the push guard detect a later rewind even when the local branch moved before the review record was saved.
 - Protect files under uninitialized submodules during review refresh, cleanup and managed worktree removal. Quick Review guards rewound pushes and changed base branches, resumes verified interrupted advances, and supports confirmed Delete on older detached entries. Use **Ctrl+G → I** for selected disk use and **Ctrl+Space L** for the last session. Built-in roles now cover review-specific responsibilities.

@@ -126,6 +126,7 @@ def finish(r):
 def recover_observation(r, new, intent, current):
     # After the local branch moved, replay the verified observation even
     # if the network is down or the author has since rewound the branch.
+    marker = None
     if current == new.head and "observed" in intent:
         pair = intent["observed"]
         require(
@@ -144,30 +145,31 @@ def recover_observation(r, new, intent, current):
             target == new.base_branch,
             "Base branch changed during recovery. Inspect the PR before retrying.",
         )
-        if (base, tip) != (new.base, new.head):
-            source.fetch(r.store, r.repo, r.pr, base, tip)
+        # Old journals lack the observed head. Snapshot pre-existing pins
+        # before fetching the new base. Its history could hide a dropped head.
+        pins = set()
         if "observed" not in intent:
-            # A 5.1.0 journal stored only a hash of the proposed record.
-            # Unexplained pins could include a newer, now withdrawn head.
-            require(
-                not git(
-                    r.store,
-                    "rev-list",
-                    "--max-count=1",
-                    "--glob=refs/quick/pins/*",
-                    "--not",
-                    base,
-                    tip,
-                    new.base,
-                    r.base,
-                ),
-                STOP,
+            pins = set(
+                git(
+                    r.store, "for-each-ref", "--format=%(objectname)", "refs/quick/pins"
+                ).splitlines()
             )
-    require(
-        branch.relation(r, new.head, tip) in ("current", "behind") and branch.continuous(r, tip),
-        "Cannot prove the saved head leads to the current PR. Inspect the branch.",
+            pins.difference_update((r.base, new.base))
+        marker = branch.fetch_observation(
+            r, base, tip, download=(base, tip) != (new.base, new.head)
+        )
+        require(all(re.fullmatch(source.OID, sha) for sha in pins), STOP)
+        while pins:
+            batch = [pins.pop() for _ in range(min(128, len(pins)))]
+            require(not git(r.store, "rev-list", "--max-count=1", *batch, "^" + tip), STOP)
+    forward = branch.relation(r, new.head, tip) in ("current", "behind") and branch.continuous(
+        r, tip
     )
-    branch.remember(r, tip)
+    if forward:
+        branch.remember(r, tip)
+    if marker:
+        marker.unlink()
+    require(forward, "Cannot prove the saved head leads to the current PR. Inspect the branch.")
     if (base, tip) != (new.base, new.head):
         new.latest_base, new.latest_head = base, tip
         new.changed = "updated"

@@ -484,8 +484,14 @@ are partial. Concurrent activity can also change the result.
   revision. Run a separate Refresh for C after inspection. If another
   interruption follows the local branch update, retry the same command.
   Orcan checks the saved observation against private refs before finishing
-  B. Older 5.1.0 journals may require a fresh connection. If the pins or
-  history are ambiguous, Orcan stops and leaves the journal in place.
+  B. Older 5.1.0 journals may require a fresh connection. A commit reachable
+  only through the new base cannot prove continuity of the author's branch.
+  If the pins or history are ambiguous, Orcan stops and keeps the journal.
+- If `status` shows `observation_pending`, a PR lookup stopped before Orcan
+  finished recording the source head. Retry **Check**, or retry **Refresh**
+  with confirmation if `refresh_pending` is also set. Push and Cleanup stay
+  blocked while the observation is unresolved. Preserve the private refs
+  and journal if Orcan cannot verify the earlier head.
 - If files are mixed, a Git lock remains, identity changed, or a record is
   incomplete, preserve the directory. Inspect local status, the index, refs
   and pins, and back up work before manual recovery. Do not reset the tree
