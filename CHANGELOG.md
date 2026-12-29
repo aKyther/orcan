@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Quick Review now requires `--base-branch` for `mark-reviewed` and shows the branch in the confirmation popup. Missing or mismatched Git pins block marking and require a full review.
 - Inspect [Quick Review context](docs/en/guides/terminal-ui.md#main-pr-context) before resuming with **Ctrl+G → V** or `orcan-quick-review context`. See current brief headers, local work and the delta since an explicitly marked pair. GitHub notes and CI require a separate request. Marking is local and grants no approval.
 - Quick Review protects a fetched PR head if Check or Refresh stops before recording it. Recovery of a 5.1.0 journal stops if only the new base explains an earlier source commit.
 - Inspect Quick Review workspaces with **Ctrl+Space R → Ctrl+L** or `orcan-quick-review lifecycle`. Compare record age and tmux sessions locally. Request the main PR state and separate Cleanup and Delete estimates when needed. Removal still requires individual confirmation.

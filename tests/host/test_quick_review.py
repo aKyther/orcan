@@ -527,18 +527,29 @@ def test_private_popup(fixture, tmp_path, width, height):
             expect("Mark reviewed locally?", b"m")
             if "Esc cancels" not in "\n".join(screen.display):
                 expect("Esc cancels")
+            assert "Base branch release/v2" in "\n".join(screen.display)
             assert r.base in "\n".join(screen.display) and r.head in "\n".join(screen.display)
             expect("Resume context", b"\x1b")
             assert not marker.exists()
             expect("Mark reviewed locally?", b"m")
             record = r.folder / "review.json"
             original = record.read_text()
-            registry.write(record, json.dumps({**json.loads(original), "head": r.base}))
+            changed = {"head": r.base} if width == 80 else {"base_branch": "another-base"}
+            registry.write(record, json.dumps({**json.loads(original), **changed}))
             expect("Review changed", b"Y")
             registry.write(record, original)
             assert not marker.exists()
             expect("V resume context", b"\x07")
             expect("Resume context", b"v")
+            expect("Mark reviewed locally?", b"m")
+            pin = "refs/quick/pins/" + r.head
+            source.git(r.store, "update-ref", pin, r.base, r.head)
+            expect("Missing or mismatched Git pins", b"Y")
+            assert not marker.exists()
+            expect("V resume context", b"\x07")
+            expect("Full review: missing or mismatched Git pins", b"v")
+            source.git(r.store, "update-ref", pin, r.head, r.base)
+            expect("Full review: no reviewed pair", b"r")
             expect("Mark reviewed locally?", b"m")
             expect("Marked locally", b"Y")
             assert json.loads(marker.read_text())["head"] == r.head
@@ -3137,7 +3148,16 @@ def test_context_incremental(fixture, tmp_path):
     start = context_cli(here, "context")
     assert start["full_review"] and start["commits"] == [r.head]
     assert not start["dirty"] and "remote" not in start
-    mark = ("mark-reviewed", r.name, "--base", r.base, "--head", r.head)
+    mark = (
+        "mark-reviewed",
+        r.name,
+        "--base",
+        r.base,
+        "--head",
+        r.head,
+        "--base-branch",
+        r.base_branch,
+    )
     context_cli(env, *mark)
     marker = r.folder / "reviewed.json"
     before = marker.read_bytes()
@@ -3169,7 +3189,17 @@ def test_context_incremental(fixture, tmp_path):
 def test_context_local_and_uncertain(fixture, tmp_path):
     env, _, _ = fixture
     r = opened()
-    context_cli(env, "mark-reviewed", r.key, "--base", r.base, "--head", r.head)
+    context_cli(
+        env,
+        "mark-reviewed",
+        r.key,
+        "--base",
+        r.base,
+        "--head",
+        r.head,
+        "--base-branch",
+        r.base_branch,
+    )
     marker = r.folder / "reviewed.json"
     data = json.loads(marker.read_text())
     data["head"] = "a" * 40
@@ -3187,15 +3217,32 @@ def test_context_local_and_uncertain(fixture, tmp_path):
     )
     (r.tree / "private").write_text("PRIVATE_BODY")
     result = context_cli(env, "context", r.name)
-    assert result["full_review"] and result["reason"] == "unproven_history"
+    assert result["full_review"] and result["reason"] == "invalid_pins"
     assert result["local_head"] != result["head"] and result["dirty"]
     assert result["commits"] == [r.head] and "PRIVATE_BODY" not in json.dumps(result)
+    # A real pin still cannot justify an incremental range backwards.
+    data["head"] = result["local_head"]
+    marker.write_text(json.dumps(data))
+    source.git(r.store, "update-ref", "refs/quick/pins/" + data["head"], data["head"])
+    uncertain = context_cli(env, "context", r.name)
+    assert uncertain["full_review"] and uncertain["reason"] == "unproven_history"
     marker.unlink()
     outside = tmp_path / "outside"
     outside.write_text("KEEP")
     marker.symlink_to(outside)
     assert context_cli(env, "context", r.name)["reason"] == "invalid_marker"
-    context_cli(env, "mark-reviewed", r.key, "--base", r.base, "--head", r.head, ok=False)
+    context_cli(
+        env,
+        "mark-reviewed",
+        r.key,
+        "--base",
+        r.base,
+        "--head",
+        r.head,
+        "--base-branch",
+        r.base_branch,
+        ok=False,
+    )
     assert outside.read_text() == "KEEP"
 
 
@@ -3356,5 +3403,70 @@ def test_context_replaced_preview(fixture):
     r.root.rename(r.folder / "original")
     shutil.copytree(r.folder / "original", r.root, symlinks=True)
     with pytest.raises(source.Refused, match="Review changed"):
-        quick.execute("mark-reviewed", r.key, expected=r, pair=(r.base, r.head), preview=preview)
+        quick.execute(
+            "mark-reviewed",
+            r.key,
+            expected=r,
+            revision=(r.base, r.head, r.base_branch),
+            preview=preview,
+        )
     assert not (r.folder / "reviewed.json").exists()
+
+
+def test_context_changed_base_branch(fixture, tmp_path):
+    env, _, update = fixture
+    r = opened()
+    cmd = ("mark-reviewed", r.name, "--base", r.base, "--head", r.head)
+    missing = subprocess.run([CLI, *cmd], env=env, capture_output=True, timeout=10, check=False)
+    assert missing.returncode == 2 and b"--base-branch" in missing.stderr
+    old = (*cmd, "--base-branch", r.base_branch)
+    context_cli(env, *old)
+    marker = r.folder / "reviewed.json"
+    before = marker.read_bytes()
+    api = tmp_path / "api"
+    row = json.loads(api.read_text())
+    row[5] = "another-base"
+    api.write_text(json.dumps(row))
+    quick.execute("check", r.key)
+    quick.execute("refresh", r.key, confirm=True)
+    data = context_cli(env, "context", r.name)
+    assert data["reason"] == "base_changed" and data["base_branch"] == "another-base"
+    assert (data["base"], data["head"]) == (r.base, r.head)
+    assert "base branch changed" in context_cli(env, *old, ok=False)
+    assert marker.read_bytes() == before
+    context_cli(env, *cmd, "--base-branch", data["base_branch"])
+    assert context_cli(env, "context", r.name)["commits"] == []
+    new = update()
+    row[4] = new
+    api.write_text(json.dumps(row))
+    quick.execute("refresh", r.key, confirm=True)
+    delta = context_cli(env, "context", r.name)
+    assert delta["reason"] == "incremental" and delta["commits"] == [new]
+
+
+@pytest.mark.parametrize("target", ["base", "head", "previous"])
+def test_context_pin_integrity(fixture, target):
+    env, _, update = fixture
+    r = opened()
+    cmd = ("mark-reviewed", r.name, "--base-branch", r.base_branch, "--base", r.base, "--head")
+    context_cli(env, *cmd, r.head)
+    marker = r.folder / "reviewed.json"
+    before = marker.read_bytes()
+    head = r.head
+    if target == "previous":
+        head = update()
+        quick.execute("refresh", r.key, confirm=True)
+    sha = r.base if target == "base" else r.head
+    ref = "refs/quick/pins/" + sha
+    other = r.head if target == "base" else r.base
+    for args in ((ref, other), ("-d", ref)):
+        source.git(r.store, "update-ref", *args)
+        result = context_cli(env, "context", r.name)
+        assert result["full_review"] and result["reason"] == "invalid_pins"
+        assert result["range"] == r.base + ".." + head and result["commits"]
+        assert "Git pins" in result["suggestion"]
+        assert "Git pins" in context_cli(env, *cmd, head, ok=False)
+        assert marker.read_bytes() == before
+    source.git(r.store, "update-ref", ref, sha)
+    context_cli(env, *cmd, head)
+    assert context_cli(env, "context", r.key)["reason"] == "incremental"

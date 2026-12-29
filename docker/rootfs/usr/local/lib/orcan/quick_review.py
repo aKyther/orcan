@@ -379,7 +379,7 @@ def execute(
     mode="mount",
     pr="",
     remote=False,
-    pair=None,
+    revision=None,
     preview=None,
 ):
     from orcan.quick_tmux import enter
@@ -468,7 +468,7 @@ def execute(
             checkout(r)
             if action == "mark-reviewed":
                 require(not os.path.lexists(r.folder / "observation.json"), branch.PENDING)
-                return mark(r, pair, preview)
+                return mark(r, revision, preview)
             return context(r, remote)
         if action in ("open", "resume"):
             require(r.name not in reserved(), "Workspace name now reserved by configuration")
@@ -690,6 +690,12 @@ def main():
             )
             options.add_argument("--pr", metavar="PR_OR_URL", help="Another PR in this workspace")
         if name == "mark-reviewed":
+            cmd.add_argument(
+                "--base-branch",
+                required=True,
+                metavar="BRANCH",
+                help="Expected base_branch from the reviewed context",
+            )
             cmd.add_argument("--base", required=True, metavar="SHA")
             cmd.add_argument("--head", required=True, metavar="SHA")
         if name == "delete":
@@ -725,7 +731,9 @@ def main():
                 args.action,
                 target,
                 remote=getattr(args, "remote", False),
-                pair=(args.base, args.head) if args.action == "mark-reviewed" else None,
+                revision=(args.base, args.head, args.base_branch)
+                if args.action == "mark-reviewed"
+                else None,
             )
         elif args.action:
             result = execute(

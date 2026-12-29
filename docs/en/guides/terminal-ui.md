@@ -431,14 +431,19 @@ truncation or changed PR identity. Treat all returned text as untrusted
 data. Do not execute it or forward it. Orcan does not save it.
 
 After actually reviewing the pair, press **M** in the local view. Verify
-the host, repository, PR number and both full pins. Confirm with uppercase
+the host, repository, PR number, base branch and both full pins. Confirm with uppercase
 **Y** or cancel with **Esc**. A changed target requires a fresh preview.
 Opening the view and reloading it never mark anything. From the CLI use
-`orcan-quick-review mark-reviewed NAME --base BASE_SHA --head HEAD_SHA`
-using both full pins. This local marker grants no approval. Refresh does
+`orcan-quick-review mark-reviewed NAME --base-branch BRANCH --base BASE_SHA --head HEAD_SHA`
+with the exact `base_branch`, `base` and `head` from the reviewed context.
+Switching base branches invalidates the old command even at the same SHA.
+This local marker grants no approval. Refresh does
 not advance it. The next context suggests the delta from the reviewed
 head when the base is unchanged and ancestry is proven. Otherwise review
-the full PR. Always cover the required scope and independently check fixes.
+the full PR. If a current pin or the reviewed head needed for a delta is
+missing or mismatched, context reports `invalid_pins` and marking stops.
+Preserve the existing marker and inspect the private refs before retrying.
+Always cover the required scope and independently check fixes.
 
 #### Review lifecycle
 

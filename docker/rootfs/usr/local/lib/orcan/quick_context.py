@@ -34,15 +34,42 @@ def reviewed(r):
     return {k: data[k] for k in ("base", "head", "base_branch")}
 
 
-def mark(r, pair, preview):
-    require(pair == (r.base, r.head), "Pinned revisions changed. Read context again.")
-    require(r.head_repo and source.complete(r.store, *pair), "Cannot verify the pinned history")
+PIN_WARNING = "Missing or mismatched Git pins. Inspect the private refs before marking."
+
+
+def same_base(r, last):
+    return last and (last["base"], last["base_branch"]) == (r.base, r.base_branch)
+
+
+def check_pins(r, last):
+    # The object can still exist after the private ref is lost or redirected.
+    tips = {r.base, r.head}
+    if same_base(r, last):
+        tips.add(last["head"])
+    refs = {"refs/quick/pins/" + sha: sha for sha in tips}
+    rows = git(
+        r.store, "for-each-ref", "--format=%(refname) %(objectname) %(objecttype):%(symref)", *refs
+    )
+    require(
+        set(rows.splitlines()) == {f"{ref} {sha} commit:" for ref, sha in refs.items()}, PIN_WARNING
+    )
+
+
+def mark(r, revision, preview):
+    require(
+        revision == (r.base, r.head, r.base_branch),
+        "Pinned revisions or base branch changed. Read context again.",
+    )
+    require(
+        r.head_repo and source.complete(r.store, r.base, r.head), "Cannot verify the pinned history"
+    )
     prior = reviewed(r)  # Never overwrite an invalid or foreign marker.
     if preview is not None:
         from orcan.quick_refresh import identity
 
         require(preview == (identity(r), prior), "Review changed. Reload context.")
     require(registry.lookup(r.key) == r, "Review changed. Reload context.")
+    check_pins(r, prior)
     saved = {"base": r.base, "head": r.head, "base_branch": r.base_branch}
     registry.write(r.folder / "reviewed.json", json.dumps({"owner": owner(r), **saved}))
     return {"review": r.name, "reviewed": saved}
@@ -53,9 +80,13 @@ def scope(r):
         last = reviewed(r)
     except ERRORS:
         return None, "invalid_marker"
+    try:
+        check_pins(r, last)
+    except ERRORS:
+        return last, "invalid_pins"
     if not last:
         return None, "unmarked"
-    if (last["base"], last["base_branch"]) != (r.base, r.base_branch):
+    if not same_base(r, last):
         return last, "base_changed"
     try:
         if branch.relation(r, last["head"], r.head) in ("current", "behind"):
@@ -92,6 +123,8 @@ def brief(r):
 
 
 def guidance(data):
+    if data["reason"] == "invalid_pins":
+        return PIN_WARNING
     if data["observation_pending"]:
         return "Resolve the interrupted Check before marking."
     if data["dirty"] is not False or data["local_head"] != data["head"]:
@@ -112,7 +145,9 @@ def context(r, remote):
         commits = git(r.store, "rev-list", "--max-count=41", span).splitlines()
         require(all(re.fullmatch(source.OID, s) for s in commits))
     except ERRORS:
-        reason, span, commits = "unproven_history", None, None
+        if reason != "invalid_pins":
+            reason = "unproven_history"
+        span, commits = None, None
     try:
         dirty = branch.dirty(r)
     except ERRORS:
@@ -233,6 +268,7 @@ def local_lines(data):
     reasons = {
         "unmarked": "no reviewed pair",
         "invalid_marker": "invalid marker",
+        "invalid_pins": "missing or mismatched Git pins",
         "base_changed": "base changed",
         "unproven_history": "uncertain history",
     }
@@ -288,6 +324,7 @@ def confirm(screen, r):
     lines = [
         "Mark reviewed locally? No GitHub approval.",
         *textwrap.wrap(f"{r.host}/{r.repo} #{r.pr}", width - 2),
+        *textwrap.wrap("Base branch " + r.base_branch, width - 2),
         "Base " + r.base,
         "Head " + r.head,
         "Y confirms this checked pair. Esc cancels.",
@@ -366,7 +403,7 @@ def view(screen, r):
                 "mark-reviewed",
                 r.key,
                 expected=r,
-                pair=(r.base, r.head),
+                revision=(r.base, r.head, r.base_branch),
                 preview=(paths, data["reviewed"]),
             )
             data = load()
