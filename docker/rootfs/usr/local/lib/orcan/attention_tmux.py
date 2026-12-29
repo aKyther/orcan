@@ -51,9 +51,13 @@ def tmux(*args: str, timeout: float = 2) -> str:
                 process.kill()
 
 
-def live_panes(sessions: Mapping[tuple[str, str], str], warnings: set[str]) -> list[Item]:
+def live_panes(
+    sessions: Mapping[tuple[str, str], str], warnings: set[str], *, signals_only: bool = False
+) -> list[Item]:
+    # Only the shared status refresh can omit ordinary panes before formatting.
+    filters = ("-f", "#{@orcan_attention}") if signals_only else ()
     try:
-        lines = tmux("list-panes", "-a", "-F", PANE_FORMAT).split("\n")
+        lines = tmux("list-panes", "-a", *filters, "-F", PANE_FORMAT).split("\n")
     except TMUX_ERRORS:
         warnings.add("Live tmux panes unavailable")
         return []
@@ -118,7 +122,7 @@ def summarize(panes: list[Item]) -> tuple[dict[str, int], dict[str, str]]:
 def refresh_status() -> int:
     """One bounded read and one batch write, shared by every attached client."""
     warnings = set()
-    counts, markers = summarize(live_panes({}, warnings))
+    counts, markers = summarize(live_panes({}, warnings, signals_only=True))
     now = int(time.time())
     values = {"due": str(now + 4), "valid": str(now + 15)}
     for state, count in counts.items():

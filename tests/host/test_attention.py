@@ -201,6 +201,42 @@ def test_agent_cli_skips_metadata_but_keeps_workspace_names(config, tmp_path, mo
     assert [row["agent"] for row in result["items"]] == ["codex"]
 
 
+@pytest.mark.integration
+@pytest.mark.skipif(not shutil.which("tmux"), reason="needs tmux")
+def test_status_filter_keeps_linked_signals_and_full_pane_list(tmp_path, monkeypatch):
+    commands = []
+    socket = str(tmp_path / "server")
+
+    def private_tmux(*args):
+        return subprocess.check_output(
+            [shutil.which("tmux"), "-S", socket, "-f", "/dev/null", *args],
+            env={"HOME": str(tmp_path), "LANG": "C.UTF-8", "TERM": "xterm"},
+            text=True,
+            timeout=5,
+        ).removesuffix("\n")
+
+    def capture(*args):
+        result = private_tmux(*args)
+        if args[0] == "list-panes":
+            commands.append(result.splitlines())
+        return result
+
+    monkeypatch.setattr(attention_tmux, "tmux", capture)
+    private_tmux("new-session", "-ds", "one", "sleep 30")
+    try:
+        private_tmux("new-session", "-ds", "two", "sleep 30")
+        private_tmux("set", "-p", "-t", "one:", "@orcan_attention", "invalid")
+        private_tmux("link-window", "-d", "-s", "one:", "-t", "two:")
+        assert attention_tmux.refresh_status() == 0
+        assert private_tmux("show", "-gv", "@orcan_working") == "0"
+        assert len(attention_tmux.live_panes({}, set())) == 3
+        filtered, all_rows = commands
+        assert len(filtered) == 2
+        assert filtered == [row for row in all_rows if row.split("\t")[3]]
+    finally:
+        private_tmux("kill-server")
+
+
 def test_counter_refresh_skips_workspace_snapshot(monkeypatch):
     commands = []
 

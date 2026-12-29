@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Limit the shared tmux status refresh to panes carrying an agent signal while keeping the full navigation list.
 - Match literal ownership exclusions by name and prepare each glob once per sync walk.
 - Route implementation requests from the built-in [assistant](docs/en/guides/settings.md#roles-for-tmux-tabs) to a ready coder even when the user omits the role name.
 - Skip workspace record scans for `orcan attention --agents`, status bar agent popups and refreshes in Agents or Panes.
