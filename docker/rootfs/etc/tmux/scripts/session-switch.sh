@@ -14,10 +14,15 @@ fi
 if [[ "${action}" == open ]]; then
     row="$(printf '%s' "$3" | base64 -d)"
     IFS=$'\t' read -r name root session <<< "${row}"
-    if ! ORCAN_TMUX_SWITCH_CLIENT="${client}" cursor-tmux-workspace-attach "${session}" "${root}" "${name}"; then
-        tmux display-message -c "${client}" 'Could not open workspace'
+    ORCAN_TMUX_SWITCH_CLIENT="${client}" cursor-tmux-workspace-attach "${session}" "${root}" "${name}" || {
+        if [[ $? == 73 ]]; then
+            message='Session name in use. Choose a different tmux session name.'
+        else
+            message='Could not open workspace'
+        fi
+        tmux display-message -c "${client}" "$message"
         exit 1
-    fi
+    }
     exit 0
 fi
 

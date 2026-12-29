@@ -180,7 +180,9 @@ order, so manually reordering that list changes the menu too. **> (current)**
 marks this client's session. **(live)** means a session exists, even when
 detached. **(new)** starts a session on selection. Other live sessions
 follow the configured workspaces. An unmanaged tmux session with the same
-name stays separate from the configured workspace.
+name stays separate from the configured workspace. If the requested tmux
+session name is taken, Orcan refuses to open the workspace and leaves the
+other session intact. Choose a different session name to resolve the conflict.
 
 Press **/** and type a literal part of a name. **Enter** filters both
 sections without regard to case. Search again with an empty query to

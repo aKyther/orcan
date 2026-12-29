@@ -279,13 +279,16 @@ def test_new_workspace_tabs_start_in_sole_project_without_moving_existing_panes(
             "PYTHONPATH": str(ROOT / "docker/rootfs/usr/local/lib"),
         }
 
-        def ensure(session="ws"):
+        def ensure(session="ws", *, conflict=False):
             result = subprocess.run(
                 ["bash", "-c", 'tmux() { command tmux -S "$SOCKET" "$@"; }\n' + script,
                  "--", session, str(root), "Workspace"],
                 env=env, capture_output=True, text=True, timeout=10, check=False,
             )
-            assert result.returncode == 0 and socket.exists(), result.stderr
+            if conflict:
+                assert result.returncode == 73 and "Session name in use" in result.stderr, result
+            else:
+                assert result.returncode == 0 and socket.exists(), result.stderr
 
         def tmux(*args, check=True):
             result = subprocess.run(
@@ -316,6 +319,28 @@ def test_new_workspace_tabs_start_in_sole_project_without_moving_existing_panes(
             assert tmux("display-message", "-p", "-t", "ws:1.0", "#{pane_current_path}") == str(
                 tmp_path
             )
+            # A (new) menu target may share its name with an unrelated live session.
+            tmux("new-session", "-ds", "demo", "sleep 30")
+
+            def snapshot():
+                return (
+                    tmux("list-panes", "-s", "-t", "=demo:", "-F", "#{session_id} #{pane_id}"),
+                    tmux("show-environment", "-t", "=demo"),
+                )
+
+            for key, value in (
+                (None, None),
+                ("ORCAN_WORKSPACE_ROOT", str(root)),
+                ("ORCAN_WORKSPACE_NAME", "Other"),
+                ("ORCAN_QUICK_REVIEW", "a" * 64),
+            ):
+                if key:
+                    tmux("set-environment", "-t", "=demo", key, value)
+                if key == "ORCAN_QUICK_REVIEW":
+                    tmux("set-environment", "-t", "=demo", "ORCAN_WORKSPACE_NAME", "Workspace")
+                before = snapshot()
+                ensure("demo", conflict=True)
+                assert snapshot() == before
             ensure("fresh")
             assert tmux("list-windows", "-t", "=fresh:", "-F", "#{window_name}") == "replacement"
         finally:
