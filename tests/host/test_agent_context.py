@@ -52,6 +52,8 @@ def test_workspace_matrix(tmp_path, selected):
     assert "message command below, and report delivery" in review
     assert "draft or copy-ready prompt in chat" in review
     assert "one owner for each deliverable" in agents
+    assert "implementation request itself authorizes the coder handoff" in agents
+    assert "Review, publication and deployment require separate authorization" in agents
     assert "APPROVED, CHANGES_REQUESTED or BLOCKED" in review
     assert "APPROVE, CHANGES_REQUESTED or an authorized QUESTION" in review
     assert "PENDING_FINAL_REVIEW" in review and "reviewed and current SHAs" in review

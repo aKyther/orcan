@@ -570,11 +570,12 @@ in square brackets.
 The coder and reviewer profiles include guidance for Python, Scala, and Java.
 Use the assistant profile to talk through technical decisions, analyze code
 in the workspace, and develop prompts ready to give to another agent. The
-profile instructs the assistant to analyze without editing files unless you
-explicitly ask it to make changes. A named assignment to the coder is sent
-using the tab delivery workflow. The coder records reproducible verification,
-and the reviewer independently checks the acceptance behavior that drives
-the verdict.
+built-in assistant analyzes, decides, coordinates and checks evidence. Even
+“implement it” tells the assistant to send code, tests and fixes to the coder
+through Orcan. You do not need to name the coder. If there is no unique ready
+coder, the assistant reports the blocker and leaves files untouched. Discussion
+and requests for a prompt alone stay in chat. Review, publication and deployment
+each need separate authorization.
 
 Use `documenter` to plan, write, or review guides, configuration examples,
 and Mermaid diagrams. The profile favors plain English and short first-run

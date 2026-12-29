@@ -39,6 +39,20 @@ def test_full_role_precedes_one_numeric_suffix_and_rejects_other_names():
         assert tab_roles.role_id(name, custom) is None
 
 
+def test_assistant_routes_implementation_without_a_named_recipient():
+    role = " ".join(tab_roles.load_profile("assistant", {}).split())
+    for rule in (
+        "assign code, implementation, tests (including execution) and fixes to the coder",
+        "“implementuj”, authorizes that handoff without naming the coder",
+        "prompt request alone never triggers delivery",
+        "orcan-review message --to TAB --text TEXT",
+        "ambiguous, unavailable or delivery fails, report the blocker",
+        "Never take over implementation or edit files yourself",
+        "coder handoff grants no authority for review",
+    ):
+        assert rule in role
+
+
 def test_local_checks_in_builtin_roles_only():
     for role, duty in {
         "coder": "pass/fail/skip counts",
