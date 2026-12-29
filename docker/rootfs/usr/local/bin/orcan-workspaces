@@ -65,22 +65,63 @@ def review_order(reviews):
     return sorted(reviews, key=created, reverse=True)
 
 
-def session_menu(client, preview=False):
+def search(screen):
+    import curses
+
+    from orcan.tmux_popup import draw
+
+    curses.set_escdelay(40)
+    text = ""
+    while True:
+        screen.erase()
+        draw(screen, 0, "Search names   Enter apply   Ctrl+U clear   Esc cancel")
+        draw(screen, 1, "> " + text[-max(1, screen.getmaxyx()[1] - 4) :])
+        key = screen.get_wch()
+        if key == "\x1b":
+            return None
+        if key in ("\r", "\n", curses.KEY_ENTER):
+            return text
+        if key in ("\x7f", "\b", curses.KEY_BACKSPACE):
+            text = text[:-1]
+        elif key == "\x15":
+            text = ""
+        elif isinstance(key, str) and key.isprintable() and len(text) < 128:
+            text += key
+
+
+def session_menu(client, preview=False, query=""):
     import re
+    import time
     from binascii import b2a_base64
 
+    signals = []
+    statuses = {}
     live = {}
     reviews = []
     current = None
     targets = {}
     for line in sys.stdin:
         fields = line.rstrip("\n").split("\t")
-        if len(fields) == 3 and fields[0] == client:
+        if len(fields) == 7 and fields[0] == "signals":
+            if fields[1].isdecimal() and int(fields[1]) >= int(time.time()):
+                signals = [
+                    (status, set(ids.split("|")) - {""})
+                    for status, ids in zip(
+                        ("Ask", "Error", "Stop", "Run", "End"), fields[2:], strict=True
+                    )
+                ]
+        elif len(fields) == 3 and fields[0] == client:
             _, height, current = fields
-        elif len(fields) in (5, 6):
+        elif len(fields) in (5, 6, 7):
             sid, started, session, marker, name = fields[:5]
             if preview:
-                targets[sid] = fields
+                targets[sid] = fields[:6]
+            if signals and len(fields) == 7:
+                windows = set(fields[6].split("|"))
+                for status, ids in signals:
+                    if windows & ids:
+                        statuses[sid] = status
+                        break
             if not re.fullmatch(r"\$[0-9]+", sid) or not started.isdecimal():
                 continue
             label = "".join(c if c.isprintable() else "?" for c in name or session)
@@ -100,7 +141,11 @@ def session_menu(client, preview=False):
         print(kind, target, label, sep="\t")
 
     def running(sid, label, kind="live", workspace=None):
+        if query not in label.casefold():
+            return
         title = f"> {label}  (current)" if sid == current else f"{label}  (live)"
+        if sid in statuses:
+            title += f" [{statuses[sid]}]"
         emit(kind, sid, title, workspace)
 
     # New workspaces are appended to the config. Opening one must never
@@ -111,7 +156,7 @@ def session_menu(client, preview=False):
         if matches:
             for sid, label in matches:
                 running(sid, label, workspace=workspace)
-        else:
+        elif query in name.casefold():
             emit("new", encoded, name + "  (new)", workspace)
     for matches in live.values():
         for sid, label in matches:
@@ -128,8 +173,22 @@ def main() -> int:
         for fields, encoded in menu_workspaces():
             print(*fields, encoded, sep="\t")
         return 0
-    if len(sys.argv) in (3, 4) and sys.argv[1] == "bootstrap-menu":
-        return session_menu(sys.argv[2], sys.argv[3:] == ["preview"])
+    if len(sys.argv) in (3, 4, 5) and sys.argv[1] == "bootstrap-menu":
+        query = ""
+        if len(sys.argv) == 5 and sys.argv[4]:
+            from base64 import b64decode
+
+            query = b64decode(sys.argv[4], validate=True).decode().casefold()
+        return session_menu(sys.argv[2], sys.argv[3:4] == ["preview"], query)
+    if len(sys.argv) == 3 and sys.argv[1] == "search":
+        from binascii import b2a_base64
+        from curses import wrapper
+
+        query = wrapper(search)
+        if query is not None:
+            with open(sys.argv[2], "xb") as out:
+                out.write(b2a_base64(query.encode(), newline=False))
+        return 0
     if len(sys.argv) == 3 and sys.argv[1] == "preview":
         from curses import wrapper
 

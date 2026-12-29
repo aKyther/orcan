@@ -5,6 +5,7 @@ set -Eeuo pipefail
 client="$1"
 action="${2:-}"
 mode="${3:-switch}"
+query="${4:-}"
 script=/etc/tmux/scripts/session-switch.sh
 if [[ -n "${action}" ]]; then
     client="$(printf '%s' "${client}" | base64 -d)"
@@ -21,9 +22,23 @@ if [[ "${action}" == open ]]; then
 fi
 
 [[ "$mode" == switch || "$mode" == preview ]] || exit 1
-if ! rows="$(tmux list-clients -F $'#{client_name}\t#{client_height}\t#{session_id}' \; \
-    list-sessions -F $'#{session_id}\t#{session_created}\t#{s/[\r\n\t]/?/:session_name}\t#{s/[\r\n\t]/?/:ORCAN_QUICK_REVIEW}\t#{s/[\r\n\t]/?/:ORCAN_WORKSPACE_NAME}\t#{s/[\r\n\t]/?/:ORCAN_WORKSPACE_ROOT}' |
-    orcan-workspaces bootstrap-menu "$client" "$mode")"; then
+if [[ "$action" == search ]]; then
+    # Keep input out of tmux format strings and command parsing.
+    tmp="$(mktemp -d /tmp/orcan-find.XXXXXXXX)"
+    trap 'rm -f -- "$tmp/query"; rmdir -- "$tmp"' EXIT
+    tmux display-popup -c "$client" -E -w 90% -h 5 "orcan-workspaces search $tmp/query"
+    [[ -f "$tmp/query" ]] || exit 0
+    query="$(<"$tmp/query")"
+    rm -- "$tmp/query"
+    rmdir -- "$tmp"
+    trap - EXIT
+    action=0
+fi
+[[ -z "$query" || "$query" =~ ^[A-Za-z0-9+/]+=*$ ]] || exit 1
+if ! rows="$(tmux display-message -p $'signals\t#{@orcan_valid}\t#{@orcan_tabs_permission_requested}\t#{@orcan_tabs_turn_error}\t#{@orcan_tabs_interrupted}\t#{@orcan_tabs_working}\t#{@orcan_tabs_turn_ended}' \; \
+    list-clients -F $'#{client_name}\t#{client_height}\t#{session_id}' \; \
+    list-sessions -F $'#{session_id}\t#{session_created}\t#{s/[\r\n\t]/?/:session_name}\t#{s/[\r\n\t]/?/:ORCAN_QUICK_REVIEW}\t#{s/[\r\n\t]/?/:ORCAN_WORKSPACE_NAME}\t#{s/[\r\n\t]/?/:ORCAN_WORKSPACE_ROOT}\t#{W:#{window_id}|}' |
+    orcan-workspaces bootstrap-menu "$client" "$mode" "$query")"; then
     [[ "$mode" != preview ]] || exit 1
     exec tmux choose-tree -Zs -t "$(tmux display-message -c "$client" -p '#{pane_id}')"
 fi
@@ -64,9 +79,10 @@ if [[ "$mode" == preview ]]; then
     toggle=" Return to switching"
     next_mode=switch
 fi
+[[ -z "$query" ]] || title+=" (filtered)"
 menu=(-c "${client}" -T "$title" -x C -y C)
 if (( offset > 0 )); then
-    menu+=(" Previous page" p "run-shell '${script} ${client_arg} $((offset - page_size < 0 ? 0 : offset - page_size)) $mode'")
+    menu+=(" Previous page" p "run-shell '${script} ${client_arg} $((offset - page_size < 0 ? 0 : offset - page_size)) $mode $query'")
 fi
 for ((i=offset; i<offset+page_size && i<${#labels[@]}; i++)); do
     # Empty menu names are separators. A leading dash disables the heading.
@@ -78,7 +94,11 @@ for ((i=offset; i<offset+page_size && i<${#labels[@]}; i++)); do
     menu+=("${labels[i]//#/##}" "${key}" "${commands[i]}")
 done
 if (( offset + page_size < ${#labels[@]} )); then
-    menu+=(" Next page" n "run-shell '${script} ${client_arg} $((offset + page_size)) $mode'")
+    menu+=(" Next page" n "run-shell '${script} ${client_arg} $((offset + page_size)) $mode $query'")
 fi
-menu+=("$toggle" i "run-shell '$script $client_arg $offset $next_mode'")
+menu+=("$toggle" i "run-shell '$script $client_arg $offset $next_mode $query'")
+if (( ${#labels[@]} == 0 )); then
+    menu+=("- No matches" "" "")
+fi
+menu+=(" Search names" / "run-shell '$script $client_arg search $mode'")
 exec tmux display-menu "${menu[@]}"

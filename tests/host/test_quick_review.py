@@ -423,6 +423,9 @@ def test_private_popup(fixture, tmp_path, width, height):
             menu.chmod(0o700)
             tmux("set-option", "-g", "popup-border-lines", "rounded")
             tmux("bind-key", "w", "run-shell", f"{menu} #{{q:client_name}}")
+            home_id = tmux("display", "-p", "-t", "home:", "#{window_id}")
+            tmux("set", "-g", "@orcan_valid", str(int(time.time()) + 120))
+            tmux("set", "-g", "@orcan_tabs_working", f"|{home_id}|")
             expect("second  (live)", b"\x00w")
             listing = "\n".join(screen.display)
             assert (
@@ -431,6 +434,15 @@ def test_private_popup(fixture, tmp_path, width, height):
                 < listing.index("second  (live)")
             )
             assert "Reviews" not in listing
+            assert "> home  (current) [Run]" in listing and listing.count("[Run]") == 1
+            expect("Enter apply", b"/")
+            expect("Ready", b"cancel\x1b", absent="╭")
+            expect("Search names", b"\x00w")
+            expect("Enter apply", b"/")
+            expect("No matches", b"'; $(touch BAD) #{session_name} [*]\r")
+            expect("Enter apply", b"/")
+            expect("planned  (new)", b"LANn\r")
+            assert "second  (live)" not in str(screen.display)
             brief = tmp_path / "planned/.orcan/session-brief.md"
             brief.parent.mkdir(parents=True)
             brief.write_text("Project: Planned\nNext: #{session_name} $(touch BAD)\nPRIVATE_BODY")
@@ -538,6 +550,9 @@ def test_private_popup(fixture, tmp_path, width, height):
                 "ORCAN_WORKSPACE_NAME=100-older",
                 "sleep 60",
             )
+            review_ids = tmux("list-windows", "-t", "moved", "-F", "#{window_id}").splitlines()
+            tmux("set", "-g", "@orcan_tabs_permission_requested", f"|{review_ids[1]}|")
+            tmux("set", "-g", "@orcan_tabs_turn_ended", f"|{review_ids[0]}|")
             expect("100-older  (live)", b"\x00w")
             listing = "\n".join(screen.display)
             assert (
@@ -546,13 +561,17 @@ def test_private_popup(fixture, tmp_path, width, height):
                 < listing.index(r.name)
                 < listing.index("100-older")
             )
+            assert r.name + "  (live) [Ask]" in listing
+            expect("Enter apply", b"/")
+            expect("Reviews", b"PayMENts\r")
+            assert "100-older" not in str(screen.display)
             review_info = r.root / ".orcan"
             review_info.mkdir(exist_ok=True)
             (review_info / "session-brief.md").write_text(
                 "Project: Review\nNext: Verify pins\nSECRET"
             )
             expect("Preview only", b"i")
-            expect("Next: Verify pins", b"4")
+            expect("Next: Verify pins", b"1")
             assert "SECRET" not in str(screen.display)
             switched("home")
             expect("Ready", b"\x1b", absent="╭")
@@ -2471,6 +2490,24 @@ def test_bootstrap_menu_encodes_real_config(fixture):
     output = subprocess.check_output(
         [bootstrap, "bootstrap-menu", "client"], env=env, input=live, text=True, timeout=5
     ).splitlines()
+
+    def signal_rows(until):
+        header = f"signals\t{until}\t|@1|\t|@2|\t|@3|\t|@4|\t|@5|\n"
+        sessions = "client\t24\t$1\n" + "".join(
+            f"${i}\t100\trow{i}\t\trow{i}\t\t@{i}|@5|\n" for i in range(1, 6)
+        )
+        return subprocess.check_output(
+            [bootstrap, "bootstrap-menu", "client"],
+            env=env,
+            input=header + sessions,
+            text=True,
+            timeout=5,
+        )
+
+    assert "[" not in signal_rows(1)
+    fresh = signal_rows(int(time.time()) + 15)
+    for i, status in enumerate(("Ask", "Error", "Stop", "Run", "End"), 1):
+        assert f"row{i}  ({'current' if i == 1 else 'live'}) [{status}]" in fresh
     assert output[0].split("\t")[0] == "30"
     assert output[1] == "live\t$2\t> latest  (current)"
     assert base64.b64decode(output[2].split("\t")[1]) == b"middle\t/middle\tmiddle"

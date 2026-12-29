@@ -181,6 +181,15 @@ marks this client's session. **(live)** means a session exists, even when
 detached. **(new)** starts a session on selection. Other live sessions
 follow the configured workspaces.
 
+Press **/** and type a literal part of a name. **Enter** filters both
+sections without regard to case. Search again with an empty query to
+clear the filter. **Esc** cancels. Filtering also works in preview mode.
+
+Live sessions show one recent tab signal in priority order, **Ask**,
+**Error**, **Stop** (interruption), **Run**, then **End**. A request may
+already be handled. **End** means the turn ended and says nothing about
+success. No label means no fresh marker was available when the menu opened.
+
 Press **i** in the menu, then select a workspace or live review by number
 or with **Enter** to preview its current **Project** and **Next** without
 starting or switching sessions. **Esc** or **Enter** closes the preview.
