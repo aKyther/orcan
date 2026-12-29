@@ -53,6 +53,36 @@ def test_assistant_routes_implementation_without_a_named_recipient():
         assert rule in role
 
 
+@pytest.mark.parametrize("role", ["assistant", "coder", "reviewer"])
+def test_context_reuse_preserves_required_checks(role):
+    profile = " ".join(tab_roles.load_profile(role, {}).split())
+    for rule in (
+        "source paths or symbols",
+        "base and target SHA, working tree and related changes, including untracked inputs",
+        "Reread affected sources after changes, for risk, missing evidence or uncertainty",
+        "follow current instructions, read the full required diff and preserve independent verification",
+    ):
+        assert rule in profile
+
+
+@pytest.mark.parametrize("role", ["assistant", "coder", "reviewer"])
+def test_test_handoff_requires_independent_evidence(role):
+    profile = " ".join(tab_roles.load_profile(role, {}).split()).lower()
+    for rule in (
+        "command, scope, environment, revision, checkout state",
+        "secrets and passing logs",
+        "never treat a prior pass as automatic",
+        "rerun affected checks for changes, risks, requirements or gaps",
+        "avoid duplicate full suites without cause",
+        "decisive case",
+    ):
+        assert rule in profile
+    if role == "assistant":
+        assert "ask the coder to rerun" in profile
+    if role == "reviewer":
+        assert "independently verify the decisive case" in profile
+
+
 def test_local_checks_in_builtin_roles_only():
     for role, duty in {
         "coder": "pass/fail/skip counts",
@@ -411,6 +441,7 @@ def test_interactive_aliases_and_role_hooks_in_private_tmux(tmp_path):
                 pytest.fail(tmux("capture-pane", "-p", "-t", pane))
             assert "PENDING_FINAL_REVIEW" in captures()[8]["role"]
             assert "Use quiet test output" in captures()[8]["role"]
+            assert "Never treat a prior pass as automatic" in captures()[8]["role"]
             assert "smallest complete" in captures()[8]["role"]
             assert tmux("display-message", "-p", "-t", "resumed", "#{window_id}") == resumed
 

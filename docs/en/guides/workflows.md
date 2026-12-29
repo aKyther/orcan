@@ -187,8 +187,55 @@ cache survives container removal.
 
 ### Background builds and checks
 
-Inside the container, choose a profile for a single command when a build
-competes with interactive work. For example, run one of these commands.
+If a build makes your terminal less responsive, open **Resources** in
+`orcan settings`. On **Performance profile**, press Space or Enter to cycle
+through the choices. Press **r**, review the change, save it and run
+`orcan sync` for the same instance. The sequential wizard also offers this
+choice. A compatible runtime picks it up on the next managed command.
+Older images need a rebuild and recreation to get the updated wrapper.
+
+| Instance profile | Linux nice value | Cargo thread defaults |
+| --- | --- | --- |
+| Normal (default) | Unchanged | Unchanged |
+| Balanced | At least 5 | 2 |
+| Interactive | At least 10 | 1 |
+
+A higher nice value gives a process lower CPU priority. Existing processes
+keep their priority. The profile only applies to new commands in configured
+projects through Orcan’s tool shims or `orcan-project-tool`.
+
+- Cargo applies both columns to `build`, `test`, `check`, `bench` and the
+  short forms `b`, `t` and `c`. This includes `cargo +stable test` and
+  `rustup run stable cargo build`. Before the subcommand the wrapper accepts
+  an optional toolchain and quiet, verbose, locked, offline or frozen flags.
+  Other leading options, help, version, metadata and `cargo run` keep the
+  normal behavior.
+- Gradle and `orcan-project-tool ./gradlew` change priority only when every
+  argument is one of `build`, `assemble`, `check`, `test`, `classes`,
+  `compileJava` or `compileScala`. For sbt the corresponding tasks are
+  `compile`, `test`, `package`, `assembly` and `Test/compile`.
+- Shells, agents, Python tools, interactive sbt, mixed task lists with
+  unrecognized arguments and direct calls bypassing the wrapper receive
+  no automatic adjustment.
+
+The Cargo defaults cover `CARGO_BUILD_JOBS`, `RUST_TEST_THREADS` and
+`RAYON_NUM_THREADS`. Explicit environment values and tool arguments take
+precedence. With `-j`, `--jobs` or Make flags, Cargo keeps its own job
+selection. With `--config` or a Cargo configuration file in Cargo home or
+along the working directory’s ancestor chain, only nice changes. This protects
+both job limits and variables set in Cargo’s `[env]` section. Orcan checks file
+names without reading the configuration. These defaults can slow down builds.
+They do not impose a CPU or memory quota.
+
+For a single command, put an override **before** the tool name.
+
+```bash
+orcan-project-tool --profile default cargo build --profile release
+```
+
+Here `default` skips the automatic adjustment and Cargo receives
+`--profile release`. Choose `background` to explicitly lower priority even
+for other supported commands.
 
 ```bash
 orcan-project-tool --profile background cargo test
@@ -196,14 +243,9 @@ orcan-project-tool --profile background uv run pytest -q
 orcan-project-tool --profile background ./gradlew check
 ```
 
-The wrapper raises its Linux nice value to at least 10. Its children inherit
-that priority. The shell, running agents and existing daemons stay unchanged.
-For Cargo and `rustup run TOOLCHAIN cargo`, the profile also defaults
-`CARGO_BUILD_JOBS`, `RUST_TEST_THREADS` and `RAYON_NUM_THREADS` to one.
-Existing environment values take precedence. Parallel builds may take longer.
-This profile does not reserve CPU, limit memory or move the command to a queue.
-Omit the profile or use `--profile default` for normal behavior. Options after
-the tool name belong to the tool itself.
+The explicit `background` override retains its original behavior. It sets
+nice to at least 10 and defaults the three Cargo variables to one when unset.
+Children inherit the priority. Neither override changes the saved profile.
 
 ### Gradle, sbt and Node in managed projects
 

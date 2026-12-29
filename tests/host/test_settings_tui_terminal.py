@@ -62,6 +62,7 @@ def terminal_output(master, proc):
     [
         ('plugins', True, b's'),
         ('agents', True, b's'),
+        ('container', True, b's'),
         ('storage', True, b's'),
         ('paths', True, b's'),
         ('json', True, b's'),
@@ -77,7 +78,7 @@ def test_settings_terminal_selection_review_save_and_cancel(tmp_path,save,save_k
     path.write_text('{"workspaces":[],"build":{"agents":["codex"],"tools":[]}}')
     before=path.read_bytes()
     master,slave=pty.openpty()
-    height, width = (24, 80) if section in ('agents', 'paths', 'ownership') else (28, 120)
+    height, width = (24, 80) if section in ('agents', 'paths', 'ownership', 'container') else (28, 120)
     fcntl.ioctl(slave,termios.TIOCSWINSZ,struct.pack('HHHH',height,width,0,0))
     env={**os.environ,'TERM':'xterm-256color','ORCAN_HOME':str(tmp_path),'ORCAN_CONFIG_FILE':str(path),'ORCAN_RUNTIME_DIR':str(tmp_path/'mounts'),'CONFIG':''}
     if section == 'agent-review':
@@ -110,6 +111,9 @@ def test_settings_terminal_selection_review_save_and_cancel(tmp_path,save,save_k
         if section=='plugins':
             until(b'background executor')
             select_row(master, model, 'plugins', 'redis', action=b' ')
+        elif section == 'container':
+            until(b'Performance profile')
+            os.write(master, b' ')
         elif section=='agents':
             until(b'Image contents only')
             os.write(master,b' ')  # Claude row; select it for the image.
@@ -150,6 +154,7 @@ def test_settings_terminal_selection_review_save_and_cancel(tmp_path,save,save_k
                 'plugins': b'plugins.redis.enabled', 'storage': b'storage.path', 'agents': b'Image agents:',
                 'paths': b'data_root', 'json': b'cockpit: changed in the JSON draft',
                 'agent-review': b'review.max_rounds',
+                'container': b'normal -> balanced',
                 'ownership': b'Exclude path from chown',
             }[section])
             os.write(master,save_key)
@@ -165,6 +170,8 @@ def test_settings_terminal_selection_review_save_and_cancel(tmp_path,save,save_k
             if section=='plugins':
                 assert cfg['plugins']['redis']['enabled'] is True
                 assert cfg['build']['agents']==['codex']
+            elif section == 'container':
+                assert cfg['performance_profile'] == 'balanced'
             elif section=='storage':
                 assert cfg['storage']=={'path':'/mnt/remote storage','mount_path':'','require_mount':True}
                 assert cfg['build']['agents']==['codex']
@@ -305,16 +312,16 @@ def test_settings_wizard_resolves_relative_config_from_caller(tmp_path):
     )
     os.close(slave)
     try:
-        os.write(master, b'n\n' * 4)
+        os.write(master, b'n\n' * 5)
         output, _ = proc.communicate(timeout=10)
         assert proc.returncode == 0, output
         assert f'Config file: {path}'.encode() in output
         assert path.read_bytes() == before
     finally:
+        os.close(master)
         if proc.poll() is None:
             proc.kill()
-            proc.communicate()
-        os.close(master)
+            proc.communicate(timeout=5)
 
 
 def test_ssh_help_returns_to_the_same_plugin_without_writing(tmp_path):

@@ -7,6 +7,12 @@ its callers rely on. Find maintained internal modules first, verify their actual
 APIs and limits, and reuse them where they fit. Follow the repository's build,
 dependency, formatting, and testing conventions.
 
+Reuse verified conclusions with source paths or symbols when planning edits.
+Check the base and target SHA, working tree and related changes, including
+untracked inputs. Reread affected sources after changes, for risk, missing
+evidence or uncertainty. Always follow current instructions, read the full
+required diff and preserve independent verification.
+
 Prefer simple, explicit behavior and composition. Name classes, functions, and
 variables so their purpose is clear at the point of use. Keep functions focused
 and comments brief. Use comments for non-obvious rationale or constraints, and
@@ -65,9 +71,12 @@ tests. For changes that cross layers, verify one representative outcome through
 the normal user or caller entry point. Use the existing project procedure for
 repeatable builds and tests.
 
-Use quiet test output. Share the tested scope, pass/fail/skip counts,
-relevant warnings and checkout state. Keep passing case logs out of handoffs.
-Distinguish a local run before commit from verification of the committed SHA.
+Use quiet test output. Hand off the command, scope, environment, revision,
+checkout state, pass/fail/skip counts, material warnings and omissions. Exclude secrets
+and passing logs. Distinguish a local run from verification of the committed SHA.
+Never treat a prior pass as automatic. Rerun affected checks for changes,
+risks, requirements or gaps. Avoid duplicate full suites without cause.
+An authorized reviewer must independently verify the decisive case.
 
 ## Own the implementation and review loop
 
@@ -87,6 +96,4 @@ outcome to the requester, including the assistant when designated. Mark
 later unreviewed changes PENDING_FINAL_REVIEW even if all local checks pass.
 
 When verification reveals a missing reusable step, update the relevant
-guide within scope. In the handoff, record the exact revision, command, and
-result. Include the environment or fixture details that affect what the result
-proves, and name any pending checks.
+guide within scope. Identify the fixture and any pending checks in the handoff.

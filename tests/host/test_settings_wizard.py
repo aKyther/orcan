@@ -55,7 +55,7 @@ def config_path(tmp_path, monkeypatch):
 def test_saving_defaults_preserves_workspaces_and_skips_unselected_sections(config_path, monkeypatch):
     original = {"workspaces": [{"name": "acme", "projects": []}]}
     config_path.write_text(json.dumps(original))
-    answers = iter(["n", "n", "n", "y"])
+    answers = iter(["n", "n", "n", "n", "y"])
     monkeypatch.setattr("builtins.input", lambda prompt: next(answers))
 
     sw.main()
@@ -114,7 +114,7 @@ def test_explicit_dash_disables_existing_storage(config_path, monkeypatch):
             "require_mount": True,
         },
     }))
-    answers = iter(["n", "y", "-", "-", "y", "n", "y"])
+    answers = iter(["n", "y", "-", "-", "y", "n", "n", "y"])
     monkeypatch.setattr("builtins.input", lambda prompt: next(answers))
 
     sw.main()
@@ -122,3 +122,11 @@ def test_explicit_dash_disables_existing_storage(config_path, monkeypatch):
     saved = json.loads(config_path.read_text())
     assert saved["workspaces"] == workspaces
     assert saved["storage"] == {"path": "", "mount_path": "", "require_mount": True}
+
+
+def test_performance_profile_selection(config_path, monkeypatch):
+    config_path.write_text('{"workspaces":[]}')
+    answers = iter(["n", "n", "n", "y", "invalid", "Interactive", "y"])
+    monkeypatch.setattr("builtins.input", lambda prompt: next(answers))
+    sw.main()
+    assert json.loads(config_path.read_text())["performance_profile"] == "interactive"

@@ -13,6 +13,7 @@ Machine-readable draft: [`orcan.config.schema.json`](https://github.com/aKyther/
 | `image` | no | Docker image used for builds and startup |
 | `projects_root` | no | Absolute shared source catalog; default is the data root sandbox |
 | `data_root` | no | Absolute host directory for persistent data. New installations default to `~/.orcan`. |
+| `performance_profile` | no | [Project build profile](../guides/workflows.md#background-builds-and-checks) for this instance. Choose `normal` (default), `balanced` or `interactive`. |
 | `timezone` | no | Container timezone; default `UTC` |
 | `registry` | no | Image registry `host`, `repository`, optional `tag` |
 | `plugins` | no | Grouped startup activation and settings; see [Startup plugins](../guides/plugins.md) |

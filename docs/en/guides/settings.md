@@ -36,7 +36,7 @@ its branch. Run Sync explicitly to reconcile the instance after attachment.
 | Connected project folders | **Workspaces and projects** |
 | Installed assistants and programming tools | **Agents and tools** |
 | Browser access and other integrations | **Optional services** |
-| Memory, CPU and time zone | **Resources** |
+| [Project build performance](workflows.md#background-builds-and-checks), memory, CPU and time zone | **Resources** |
 | Terminal windows and history | **Terminal layout** |
 | Where Orcan saves its files | **Host paths** or **Artifact storage** |
 | Host tool configuration directories | **Tool config mounts** |
@@ -380,6 +380,48 @@ Ask the current agent to send work by role or exact tab name. For example,
 “Write to coder with a plan and have them work with reviewer” authorizes the
 agent to send the plan and coordination instructions in the same turn.
 Ask for a draft or copy-ready prompt to keep the message in chat.
+
+### Reuse verified context
+
+Share the conclusion and point to the source file, symbol or test that
+supports it. Include the base and target SHA and say whether the working tree
+was clean. For local work, identify the relevant staged, unstaged and untracked
+files. The same HEAD can describe different work in two tabs.
+
+Before relying on earlier findings, check current instructions, the requested
+range and local changes, including related callers, configuration and fixtures.
+Reopen the affected sources if they changed, the decision carries risk, the
+evidence is incomplete or anything is uncertain. Read the full required diff.
+Earlier conclusions can guide independent review but cannot replace it.
+The assistant checks evidence and routes implementation and testing to the
+coder. Existing authorization and review limits still apply.
+
+### Hand off test evidence
+
+Include the exact command, scope, environment, revision, working tree state,
+result counts and omissions. Remove secrets and private paths. Keep passing
+logs out of the message. This example records a local run of the
+[tmux latency checks](../development/testing.md#cargo-profile-comparison).
+
+```text
+Coder, Linux, tmux 3.6a, private 120×30 PTY, offline
+Base and HEAD 99a4cfd5601a433af06952d5e622194986e3e0ac, dirty tree
+Local scripts/dev/tmux-latency.py and tests/host/test_tmux_latency.py
+Scoped git diff SHA256 0bbf5d5638621bf45c228aa244dbf95d16c840ae0d7a1607f001c1944bfa15f2
+UV_OFFLINE=1 PYTHONDONTWRITEBYTECODE=1 make test-host TEST_ARGS="tests/host/test_tmux_latency.py --tb=short -p no:cacheprovider"
+2 passed, 0 failed, 0 skipped. Private writer probe, identical fixture inputs
+and sample boundaries checked. No real compilation or browser in this test run.
+```
+
+The digest covers only the two tracked files named above. Check untracked
+inputs separately. For example, the real build comparison also needs the
+performance module and wrapper. A reviewer checking a compilation claim must
+independently exercise that path within the authorized scope or report the gap.
+
+Rerun affected checks when inputs change, risk warrants it, rules require it
+or evidence is missing. Avoid repeating a full suite solely because the work
+changed hands. Never carry a pass forward automatically. Each authorized review
+still requires an independent check of the decisive case.
 
 ### Close a review between tabs
 

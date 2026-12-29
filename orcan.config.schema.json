@@ -550,6 +550,12 @@
       "type": "string",
       "description": "Absolute host directory for generated plugin settings and plugin data."
     },
+    "performance_profile": {
+      "type": "string",
+      "enum": ["normal", "balanced", "interactive"],
+      "default": "normal",
+      "description": "CPU priority and Cargo parallelism defaults for new managed project builds."
+    },
     "timezone": {
       "type": "string",
       "default": "UTC"

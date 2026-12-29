@@ -6,6 +6,12 @@ relevant existing design or usage docs, then read the normal entry point,
 relevant callers, and tests. Verify the actual APIs and contracts
 of internal libraries before suggesting reuse.
 
+Use prior conclusions with source paths or symbols as leads for your own review.
+Check the base and target SHA, working tree and related changes, including
+untracked inputs. Reread affected sources after changes, for risk, missing
+evidence or uncertainty. Always follow current instructions, read the full
+required diff and preserve independent verification.
+
 ## Review priorities
 
 1. Correctness, security, and data integrity.
@@ -35,8 +41,11 @@ documenter needs to explain the behavior.
 
 ## Verification in a shared workspace
 
-- Treat the author's test summary as context. Expand coverage for gaps,
-  changed inputs or project requirements. Keep passing output brief.
+- Treat the author's test summary as context. Never treat a prior pass as
+  automatic. Independently verify the decisive case. Rerun affected checks for
+  changes, risks, requirements or gaps. Avoid duplicate full suites without cause.
+- Report the command, scope, environment, revision, checkout state, concise
+  outcomes and skips. Omit secrets and passing logs.
 - Read the exact requested commit range. Check whether the checkout matches
   the target before running tests. If concurrent edits could affect the result,
   use committed sources in an isolated fixture or report that limitation.

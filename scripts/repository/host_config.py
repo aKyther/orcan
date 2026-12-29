@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "docker/rootfs/usr/
 from config_io import die
 from defaults import PROCESS_DEFAULTS, RESOURCE_DEFAULTS
 from orcan.executor_config import ENVIRONMENT
+from orcan.performance import profile_name
 from orcan.plugin_registry import resolve as resolve_plugins
 from orcan.storage_config import resolve as resolve_storage
 from orcan.tmux_layout import resolve as resolve_tmux
@@ -30,6 +31,7 @@ def resolve_settings(cfg: dict) -> dict:
         die("ttyd and resources must be objects")
 
     try:
+        performance = profile_name(cfg)
         tmux = resolve_tmux(cfg.get("tmux"))
         tool_mounts = resolve_tool_mounts(cfg.get("tool_config_mounts", []))
     except (TypeError, ValueError) as error:
@@ -60,6 +62,7 @@ def resolve_settings(cfg: dict) -> dict:
         "executor": executor,
         "plugins": plugins,
         "tmux": tmux,
+        **({"performance_profile": performance} if "performance_profile" in cfg else {}),
         **({"tool_config_mounts": tool_mounts} if tool_mounts else {}),
         "ttyd": ttyd,
         "resources": {

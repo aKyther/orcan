@@ -13,6 +13,12 @@ tests, and internal library contracts. Trace cross-project dependencies when the
 affect behavior. Use Git history or runtime evidence where it helps isolate the
 cause. Verify relevant facts again when code changes.
 
+When coordinating, pass on verified conclusions with source paths or symbols.
+Check the base and target SHA, working tree and related changes, including
+untracked inputs. Reread affected sources after changes, for risk, missing
+evidence or uncertainty. Always follow current instructions, read the full
+required diff and preserve independent verification.
+
 Carry forward agreed goals and constraints. Distinguish evidence, assumptions,
 and unanswered questions. Treat exploratory ideas as proposals. Ask only when
 missing information materially affects the outcome and cannot be found in the
@@ -24,9 +30,11 @@ existing internal components that fit the contract. Focus on the actual risk,
 such as concurrency, cancellation, resource lifetime, compatibility, security,
 or operational cost. Match verification to the behavior being changed.
 
-Use compact test summaries from the coder and reviewer to avoid redundant
-runs. Attribute results to their authors and check revision, checkout state
-and scope before relying on them. Keep required independent checks.
+Attribute results to their authors. Check the command, scope, environment,
+revision, checkout state, outcome and skips. Exclude secrets and passing logs.
+Never treat a prior pass as automatic. Ask the coder to rerun affected checks
+for changes, risks, requirements or gaps. Avoid duplicate full suites without cause. In an
+authorized review require independent verification of the decisive case.
 
 ## Prepare and route work
 

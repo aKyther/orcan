@@ -23,6 +23,7 @@ from context_tui import (
 from defaults import PROCESS_DEFAULTS, RESOURCE_DEFAULTS, TMUX_DEFAULTS
 from host_config import host_paths
 from orcan.image_profile import AGENTS, IMAGES, PYTHONS, TOOL_HELP, TOOLS
+from orcan.performance import PROFILES
 from orcan.plugin_registry import catalog
 from orcan.review_settings import resolve_review
 from orcan.storage_config import resolve as resolve_storage
@@ -94,7 +95,24 @@ def detail_rows(model, page, width=100):
         ],width)
     if page=='container':
         resources=RESOURCE_DEFAULTS | PROCESS_DEFAULTS | model.data.get('resources',{})
-        return [('image','Docker image',model.data.get('image','orcan:latest')),('timezone','Timezone',model.data.get('timezone','UTC'))]+[(key,'Temporary /tmp size (RAM)' if key=='tmpfs_size' else key.replace('_',' ').capitalize(),str(value)) for key,value in resources.items()]+guidance_rows(['Image: local Docker tag for Orcan. Image contents are selected in Agents and image.', 'CPU and memory are shared by all processes and executor workers in this container, not assigned per worker.', 'Memory accepts Docker sizes, for example 4g. shm_size and tmpfs_size are separate size limits.', 'Changing these settings can recreate the container on the next up and interrupt attached sessions. Saving settings alone does not restart anything.'],width)
+        profile = model.data.get("performance_profile", "normal")
+        return [
+            ("performance_profile", "Performance profile", str(profile).capitalize()),
+            ("image", "Docker image", model.data.get("image", "orcan:latest")),
+            ("timezone", "Timezone", model.data.get("timezone", "UTC")),
+        ] + [
+            (key, "Temporary /tmp size (RAM)" if key == "tmpfs_size"
+             else key.replace("_", " ").capitalize(), str(value))
+            for key, value in resources.items()
+        ] + guidance_rows([
+            "Space or Enter cycles Normal, Balanced and Interactive. Save and run orcan sync.",
+            "Normal keeps defaults. Balanced sets minimum nice 5 and Interactive 10 for selected builds.",
+            "Cargo defaults to two threads in Balanced and one in Interactive.",
+            "Image: local Docker tag for Orcan. Image contents are selected in Agents and image.",
+            "CPU and memory are shared by all processes and executor workers in this container, not assigned per worker.",
+            "Memory accepts Docker sizes, for example 4g. shm_size and tmpfs_size are separate size limits.",
+            "Changing container limits can recreate the container on the next up and interrupt attached sessions. Saving settings alone does not restart anything.",
+        ], width)
     if page == 'paths':
         return [(key, key.replace('_', ' ').capitalize(), value) for key, value in model.paths().items()] + guidance_rows([
             'Clear a path to use its default. Paths point to directories on the host.',
@@ -279,6 +297,8 @@ def draw(screen, model, page, selected, message, top, *, form_rows=None):
     keys = 'Enter Open   r Review   s Review/save   q Exit'
     if page == 'agents':
         subtitle = 'Image contents only. Save, sync, then build to apply image changes.'
+    elif page == 'container':
+        subtitle = "Space or Enter cycles performance profiles for new project builds."
     elif page == 'paths':
         subtitle = 'Directories on the host. Clear a value to restore its default.'
     elif page == 'storage':
@@ -612,6 +632,11 @@ def run_screen(screen,model):
                 message = ''
             elif page == 'tmux' and item in ('count', 'preset'):
                 model.set_tmux(NAMES_FIELD, list(ROLE_PRESET) if item == 'preset' else None)
+            elif page == "container" and item == "performance_profile":
+                choices = tuple(PROFILES)
+                current = model.data.get(item, "normal")
+                index = choices.index(current) if current in choices else -1
+                model.set_resource(item, choices[(index + 1) % len(choices)])
             elif page in ('container','tmux'):
                 current=items[selected][2]
                 value=_prompt_line(screen,items[selected][1],current)

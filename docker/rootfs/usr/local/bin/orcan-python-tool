@@ -9,7 +9,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-sys.path.insert(0, "/usr/local/lib")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from orcan import performance
 from orcan.jvm_runtime import (
     gradle_profile,
     jvm_build_lock,
@@ -160,7 +161,7 @@ def run_with_descendants(command, env, lease, *, cwd=None):
 def main():
     name = Path(sys.argv[0]).name
     arguments = sys.argv[1:]
-    background = False
+    override = None
     if name in TOOLS - {"gradlew"}:
         tool, args = name, arguments
     else:
@@ -168,7 +169,7 @@ def main():
             if arguments[1:2] not in (["default"], ["background"]):
                 print("Choose --profile default or background", file=sys.stderr)
                 return 2
-            background = arguments[1] == "background"
+            override = arguments[1]
             arguments = arguments[2:]
         if not arguments or Path(arguments[0]).name not in TOOLS:
             print(
@@ -234,22 +235,19 @@ def main():
         print(f"orcan-project-tool: {tool} is not installed", file=sys.stderr)
         return 127
     command = [executable, *args]
-    if background:
-        # This wrapper runs in its own process. Descendants inherit its priority.
-        current = os.getpriority(os.PRIO_PROCESS, 0)
-        if current < 10:
-            os.setpriority(os.PRIO_PROCESS, 0, 10)
-        if cargo_args is not None:
-            for variable in ("CARGO_BUILD_JOBS", "RUST_TEST_THREADS", "RAYON_NUM_THREADS"):
-                environment.setdefault(variable, "1")
+    if override == "background":
+        performance.apply("interactive", tool, args, cargo_args, environment, explicit=True)
     if project is None:
         os.execve(executable, command, environment)
 
     with workspace_lease(RUNTIME_ROOT, workspace_id(project.workspace)) as lease:
-        if resolve_project(load_config(), *resolver_args) != project:
+        current = load_config()
+        if resolve_project(current, *resolver_args) != project:
             raise ValueError(
                 "workspace changed while resolving the project; retry the command"
             )
+        if override is None:
+            performance.apply(performance.profile_name(current), tool, args, cargo_args, environment)
         if ecosystem == "gradle":
             if any(
                 arg.split("=", 1)[0]

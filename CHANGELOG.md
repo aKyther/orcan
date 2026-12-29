@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Document [test handoffs](docs/en/guides/settings.md#hand-off-test-evidence) with a real local run and require independent verification of the decisive case during review.
+- Guide the assistant, coder and reviewer to [reuse verified context](docs/en/guides/settings.md#reuse-verified-context) after checking revisions and local changes.
+- Compare [private tmux latency during offline Cargo builds](docs/en/development/testing.md#cargo-profile-comparison) across all three performance profiles.
+- Choose Normal, Balanced or Interactive in Settings → Resources to [adjust priority and Cargo parallelism](docs/en/guides/workflows.md#background-builds-and-checks) for new project builds.
 - Preview potential runtime savings by workspace with [`orcan storage plan`](docs/en/guides/background-executor.md#disk-budgets-and-bounded-output), including protection reasons and incomplete scans.
 - Skip rereading the requested task manifest when ranking related context by ID.
 - Limit the shared tmux status refresh to panes carrying an agent signal while keeping the full navigation list.

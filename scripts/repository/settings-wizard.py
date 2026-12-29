@@ -21,12 +21,14 @@ from config_io import (
     load_config,
 )
 from defaults import TMUX_DEFAULTS as DEFAULT_TMUX
+from orcan.performance import PROFILES, profile_name
 from orcan.plugin_registry import catalog, validate_field, validate_selection
 from orcan.plugin_registry import resolve as resolve_plugins
 from orcan.tmux_layout import NAMES_FIELD, ROLE_PRESET, validate_names
 from settings_sync import sync_saved
 from wizard_ui import (
     ask,
+    ask_choice,
     ask_yes_no,
     die,
     heading,
@@ -40,6 +42,11 @@ def summarize(cfg: dict[str, Any]) -> None:
     tmux = cfg.get("tmux") if isinstance(cfg.get("tmux"), dict) else DEFAULT_TMUX
     info()
     info("── Current settings ──")
+    try:
+        profile = profile_name(cfg)
+    except ValueError as error:
+        die(str(error))
+    info(f"  Performance profile: {profile}")
     if NAMES_FIELD in tmux:
         info(f"  tmux tabs: {json.dumps(tmux[NAMES_FIELD])}")
     else:
@@ -187,6 +194,11 @@ def main() -> None:
     if ask_yes_no("Choose startup plugins and their settings?", default=False):
         edit_plugins(cfg)
 
+    if ask_yes_no("Change performance profile for new project builds?", default=False):
+        cfg["performance_profile"] = ask_choice(
+            "Performance profile", list(PROFILES), default=profile_name(cfg)
+        )
+
     cfg.setdefault("tmux", dict(DEFAULT_TMUX))
 
     summarize(cfg)
@@ -204,7 +216,9 @@ def main() -> None:
         sync_saved(config_path)
         return
     changed = {key for key in before.keys() | cfg.keys() if before.get(key) != cfg.get(key)}
-    if changed <= {"tmux"}:
+    if "performance_profile" in changed and changed <= {"tmux", "performance_profile"}:
+        info("Next: orcan sync. The profile applies to new project commands.")
+    elif changed <= {"tmux"}:
         info("Next: orcan sync. The layout applies to new workspace sessions. Existing tabs stay as they are.")
     else:
         info(

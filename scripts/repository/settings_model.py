@@ -159,7 +159,10 @@ class SettingsModel:
 
     def set_resource(self, key, value):
         proposed=copy.deepcopy(self.data)
-        if key in ('image','timezone'): proposed[key]=value
+        if key == "performance_profile" and value == "normal" and key not in self.original:
+            proposed.pop(key, None)
+        elif key in ("image", "timezone", "performance_profile"):
+            proposed[key] = value
         else: proposed.setdefault('resources',{})[key]=value
         validate_host(proposed,self.home)
         self.data=proposed
@@ -273,6 +276,7 @@ class SettingsModel:
         effective['tmux'] = TMUX_DEFAULTS | data.get('tmux', {})
         effective['image'] = data.get('image', 'orcan:latest')
         effective['timezone'] = data.get('timezone', 'UTC')
+        effective.setdefault('performance_profile', 'normal')
         effective['plugins'] = plugins
         effective['storage'] = resolve_storage(data.get('storage'))
         effective['tool_config_mounts'] = resolve_tool_mounts(data.get('tool_config_mounts', []))
@@ -316,6 +320,8 @@ class SettingsModel:
         notes = ['Reviewing a draft; saving writes desired configuration only. Running state is not inspected.']
         if self.desktop_changed:
             notes = ['Save and sync applies the entire reviewed config, including normal workspace reconciliation. No build, start or recreation.']
+        if self.data.get("performance_profile", "normal") != self.original.get("performance_profile", "normal"):
+            notes.append("After sync, new managed builds use the selected performance profile. Running processes keep their settings.")
         if (TMUX_DEFAULTS | self.data.get('tmux', {})) != (TMUX_DEFAULTS | self.original.get('tmux', {})):
             notes.append('Tmux defaults changed; existing sessions are not restarted or reconfigured by saving.')
         if resolve_storage(self.data.get('storage')) != resolve_storage(self.original.get('storage')):
@@ -387,6 +393,10 @@ class SettingsModel:
         for key, value in self.paths().items():
             if old_paths[key] != value:
                 lines.append(f'{key}: {old_paths[key]!r} -> {value!r}')
+        if self.data.get("performance_profile") != self.original.get("performance_profile"):
+            old = self.original.get("performance_profile", "normal")
+            new = self.data.get("performance_profile", "normal")
+            lines.append(f"Performance profile: {old} -> {new}")
         for key in ('image','timezone'):
             if self.original.get(key)!=self.data.get(key):lines.append(f'{key}: {self.original.get(key)!r} -> {self.data.get(key)!r}')
         for key in ('registry', 'cockpit', 'workspaces', '_comment'):

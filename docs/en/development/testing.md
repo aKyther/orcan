@@ -487,6 +487,35 @@ The optional `--workers 1` adds a busy CPU loop. Use it only with spare
 capacity. `--nice 10` increases the nice value of synthetic generators only.
 They share system resources with other sessions.
 
+### Cargo profile comparison
+
+To measure typing during compilation, pass the **installed toolchain’s bin
+directory** containing real Cargo and rustc executables. Use a Linux machine
+with spare CPU and at least 256 MiB free in `/tmp`. This is opt-in. The six
+builds run one at a time and share CPU and memory with other work.
+
+```bash
+python3 -B scripts/dev/tmux-latency.py --cargo-bin /path/to/toolchain/bin
+```
+
+The script generates eight Rust libraries with no dependencies. It runs
+`cargo build --workspace --offline --quiet` through the checkout’s project
+wrapper, first Normal, Balanced, Interactive and then in reverse. Each trial
+uses a new temporary home, config, Cargo home, managed runtime, target and
+private tmux server. Debug info and incremental compilation are off. The
+script removes each temporary tree before starting the next trial. It leaves
+machine caches warm.
+
+Each JSON line reports the observed nice value and Cargo jobs environment
+(`null` leaves parallelism to Cargo), build wall time and child CPU seconds.
+Only complete key-to-PTY round trips inside the leased build command count.
+This excludes workspace discovery and includes Cargo startup and shutdown.
+The probe pauses 10 ms after each response during builds and 30 ms in the
+synthetic benchmark. Compare the sample counts and p50/p95 in both orders.
+Record CPU affinity, quota and concurrent load when available. Small samples
+and shared CPU throttling can change the tails. A single pair of runs cannot
+establish a latency improvement.
+
 ## Cockpit responsiveness
 
 The deterministic regression blocks discovery, Git details and brief reads while
