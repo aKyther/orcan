@@ -66,6 +66,8 @@ def terminal_output(master, proc):
         ('paths', True, b's'),
         ('json', True, b's'),
         ('agent-review', True, b's'),
+        ('ownership', True, b's'),
+        ('ownership', False, b's'),
         ('paths', False, b's'),
         ('plugins', True, b'\n'),
     ],
@@ -75,7 +77,7 @@ def test_settings_terminal_selection_review_save_and_cancel(tmp_path,save,save_k
     path.write_text('{"workspaces":[],"build":{"agents":["codex"],"tools":[]}}')
     before=path.read_bytes()
     master,slave=pty.openpty()
-    height, width = (24, 80) if section in ('agents', 'paths') else (28, 120)
+    height, width = (24, 80) if section in ('agents', 'paths', 'ownership') else (28, 120)
     fcntl.ioctl(slave,termios.TIOCSWINSZ,struct.pack('HHHH',height,width,0,0))
     env={**os.environ,'TERM':'xterm-256color','ORCAN_HOME':str(tmp_path),'ORCAN_CONFIG_FILE':str(path),'ORCAN_RUNTIME_DIR':str(tmp_path/'mounts'),'CONFIG':''}
     if section == 'agent-review':
@@ -125,18 +127,30 @@ def test_settings_terminal_selection_review_save_and_cancel(tmp_path,save,save_k
             until(b'Back to editing')
             os.write(master, b'j\n\n')
             os.write(master, b'\x7f' * len(original_data_root) + new_data_root.encode() + b'\n')
+        elif section == 'ownership':
+            until(b'Add absolute path')
+            os.write(master, b'\n/data/old\nj\nremote*\n')
+            until(b'remote*')
+            os.write(master, b'jj\n' + b'\x7f' * 3 + b'new file\n')
+            until(b'new file')
+            os.write(master, b'jd')
+            until(b'Remove exclusion')
+            os.write(master, b'y\n')
+            until(b'Exclusion removed from draft.')
         elif section == 'agent-review':
             until(b'Maximum rounds per cycle')
             os.write(master, b'jjj\n')
             until(b'Confirm')
             os.write(master, b'\x7f5\njj\n\x7f2\nj\n\x7f\x7f\x7f320\n')
-        until(b'unsaved')
+        if section != 'ownership':
+            until(b'unsaved')
         if save:
             os.write(master,b'r')
             until({
                 'plugins': b'plugins.redis.enabled', 'storage': b'storage.path', 'agents': b'Image agents:',
                 'paths': b'data_root', 'json': b'cockpit: changed in the JSON draft',
                 'agent-review': b'review.max_rounds',
+                'ownership': b'Exclude path from chown',
             }[section])
             os.write(master,save_key)
             until(b'Save the reviewed settings?')
@@ -159,6 +173,11 @@ def test_settings_terminal_selection_review_save_and_cancel(tmp_path,save,save_k
                 assert not Path(new_data_root).exists()
             elif section == 'json':
                 assert cfg['cockpit'] == {'peek_chars': 256}
+            elif section == 'ownership':
+                assert cfg['ownership'] == {
+                    'excluded_paths': ['$ORCAN_PROJECTS_ROOT', '/data/new file'],
+                    'excluded_names': [],
+                }
             elif section == 'agent-review':
                 assert cfg['review'] == {'max_rounds': 5, 'max_questions': 2, 'max_diff_kib': 320}
                 assert (tmp_path / 'orcan.config.json').read_bytes() == before

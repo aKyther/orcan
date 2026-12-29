@@ -125,6 +125,25 @@ def detail_rows(model, page, width=100):
             (None, 'Recognized names activate roles on supported agent launches.', ''),
             (None, 'Save and Sync for new workspace sessions.', ''),
         ] + [(key, key.replace('_', ' ').capitalize(), str(values[key])) for key in fields]
+    if page == 'ownership':
+        try:
+            policy = model.exclusions()
+        except ValueError as error:
+            return guidance_rows([str(error), 'Fix via Edit all settings as JSON.'], width)
+        result = [
+            ('excluded_paths', 'Add absolute path', '--chown-exclude /data/remote mount'),
+            ('excluded_names', 'Add name or glob', '--no-chown external*'),
+        ]
+        for field, entries in policy.items():
+            label = 'Path' if field == 'excluded_paths' else 'Name or glob'
+            for index, value in enumerate(entries):
+                result.append((f'{field}:{index}', label, value))
+        return result + guidance_rows([
+            f"Only the data root and its contents are checked: {model.paths()['data_root']}",
+            'Use host paths for files or folders. Name patterns match at any depth, without slashes.',
+            '$ORCAN_PROJECTS_ROOT skips managed projects under the data root by default.',
+            'Save, then run orcan sync. Command-line exclusions apply to one run only.',
+        ], width)
     if page == 'tool-mounts':
         return [
             ('add', 'Add mount', 'Choose a host directory'),
@@ -167,6 +186,7 @@ def rows(model, page, width=100):
             ('storage', 'Artifact storage', 'Host path, SSHFS and large temporary files'),
             ('paths', 'Host paths', 'Data, cache, workspaces, sandbox and plugins'),
             ('tool-mounts', 'Tool config mounts', 'Use existing host tool directories'),
+            ('ownership', 'Sync ownership exclusions', 'Skip paths or names during chown'),
             ('json', 'Edit all settings as JSON', 'Open a temporary draft in your editor'),
             ('review', 'Review and save', 'Changes and next steps'),
             ('reload', 'Reload configuration', 'Discard this draft'),
@@ -266,6 +286,9 @@ def draw(screen, model, page, selected, message, top, *, form_rows=None):
     if page == 'review':
         subtitle = 'Next: ' + (' → '.join(model.next_actions()) or 'no runtime action')
         keys = 'Enter Select   s Save   Esc Back   q Exit'
+    elif page == 'ownership':
+        subtitle = 'Skip ownership changes on every sync for this instance.'
+        keys = 'Enter Add/edit   d Remove   Esc Back   r Review   s Review/save'
     elif page.startswith('help:'):
         keys = '↑/↓ Scroll   Esc Back   q Exit'
     elif page in ('agents', 'plugins') or page.startswith('plugin:'):
@@ -483,6 +506,14 @@ def run_screen(screen,model):
                     return ('sync' if sync else 'saved'), model.save()
             except (ValueError,OSError,SystemExit) as error:message=str(error)
             continue
+        if page == 'ownership' and key == 'd' and items:
+            target, _, value = items[selected]
+            if target and ':' in target and confirm(screen, f'Remove exclusion {value!r}?'):
+                field, index = target.split(':')
+                model.edit_exclusion(field, int(index), None)
+                message = 'Exclusion removed from draft.'
+                selected = max(0, selected - 1)
+            continue
         if key not in (' ','\n','\r',curses.KEY_ENTER,'e') or not items:continue
         item=items[selected][0]
         if item is None:continue
@@ -561,6 +592,18 @@ def run_screen(screen,model):
                     proposed = model.data.get('review', {}) | {item: value}
                     resolve_review({'review': proposed})
                     model.data['review'] = proposed
+            elif page == 'ownership':
+                field, _, number = item.partition(':')
+                index = int(number) if number else None
+                label = (
+                    'Absolute host path or $ORCAN_PROJECTS_ROOT'
+                    if field == 'excluded_paths' else 'Name or glob without slashes'
+                )
+                initial = '' if index is None else model.exclusions()[field][index]
+                value = _prompt_line(screen, label, initial, exact=True)
+                if value is not None:
+                    model.edit_exclusion(field, index, value)
+                message = ''
             elif page == 'tool-mounts':
                 edit_tool_mount(screen, model, None if item == 'add' else int(item.split(':')[1]))
                 message = ''

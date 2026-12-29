@@ -29,6 +29,7 @@ from orcan.plugin_registry import resolve as resolve_plugins
 from orcan.review_settings import resolve_review
 from orcan.storage_config import resolve as resolve_storage
 from orcan.tmux_layout import NAMES_FIELD
+from ownership_config import ownership_lists
 from tool_config_mounts import resolve as resolve_tool_mounts
 
 
@@ -197,6 +198,7 @@ class SettingsModel:
             raise ValueError("workspaces and projects must be arrays of objects")
         validate_host(data, self.home)
         resolve_review(data)
+        ownership_lists(data)
         self.data = dict(data)
         self._plugins_edited = False
 
@@ -217,8 +219,33 @@ class SettingsModel:
     def validate(self):
         validate_host(self.data,self.home)
         resolve_review(self.data)
+        ownership_lists(self.data)
         validate_selection(self.plugins())
         if 'build' in self.data: image_profile(self.data)
+
+    def exclusions(self):
+        return ownership_lists(self.data)
+
+    def edit_exclusion(self, field, index, value):
+        entries = self.exclusions()[field].copy()
+        if value is None:
+            del entries[index]
+        else:
+            if index is not None and entries[index] == value:
+                return
+            if value in entries:
+                raise ValueError("Already excluded")
+            if not value.isprintable() or not value.strip():
+                raise ValueError("Enter a non-empty exclusion without control characters")
+            if field == "excluded_paths" and value.startswith("//"):
+                raise ValueError("Use a single leading slash for an absolute host path")
+            if index is None:
+                entries.append(value)
+            else:
+                entries[index] = value
+        policy = self.data.get("ownership", {}) | {field: entries}
+        ownership_lists({"ownership": policy})
+        self.data["ownership"] = policy
 
     def set_tool_config_mounts(self, value):
         resolve_tool_mounts(value)
@@ -305,6 +332,20 @@ class SettingsModel:
 
     def review(self):
         lines=[]
+        if self.original.get("ownership") != self.data.get("ownership"):
+            try:
+                previous = ownership_lists(self.original)
+            except ValueError:
+                lines.append("Replace invalid ownership exclusions")
+                previous = {"excluded_paths": [], "excluded_names": []}
+            for field, entries in self.exclusions().items():
+                label = "path" if field == "excluded_paths" else "name"
+                for value in entries:
+                    if value not in previous[field]:
+                        lines.append(f"Exclude {label} from chown: {value!r}")
+                for value in previous[field]:
+                    if value not in entries:
+                        lines.append(f"Remove chown {label} exclusion: {value!r}")
         old_mounts = resolve_tool_mounts(self.original.get('tool_config_mounts', []))
         new_mounts = resolve_tool_mounts(self.data.get('tool_config_mounts', []))
         if old_mounts != new_mounts:

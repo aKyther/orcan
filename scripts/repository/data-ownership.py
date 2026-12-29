@@ -9,6 +9,8 @@ import os
 import sys
 from pathlib import Path
 
+from ownership_config import MANAGED_PROJECTS, ownership_lists, validate_names
+
 
 def update_ownership(
     root: str,
@@ -71,9 +73,6 @@ def update_ownership(
     return success
 
 
-MANAGED_PROJECTS = "$ORCAN_PROJECTS_ROOT"
-
-
 def ownership_policy(
     config_path, exclusions, patterns, *, save=False, ensure_default=False,
     root=None, managed_projects_root=None,
@@ -84,26 +83,13 @@ def ownership_policy(
     if save and (exclusions or patterns) and not config_path.is_file():
         raise ValueError("Persistent ownership exclusions require orcan.config.json; run orcan init PATH first")
     config = load_config_or_create(config_path)
+    saved = ownership_lists(config)
     value = config.get("ownership", {})
-    if not isinstance(value, dict) or set(value) - {"excluded_paths", "excluded_names"}:
-        raise ValueError("ownership supports excluded_paths and excluded_names")
-    saved_paths = value.get("excluded_paths", [MANAGED_PROJECTS])
-    saved_names = value.get("excluded_names", [])
-    if not isinstance(saved_paths, list) or not isinstance(saved_names, list):
-        raise ValueError("ownership exclusions must be arrays")
-    if any(not isinstance(item, str) or not (item == MANAGED_PROJECTS or os.path.isabs(item))
-           for item in saved_paths):
-        raise ValueError(f"ownership.excluded_paths requires absolute directory paths or {MANAGED_PROJECTS}")
+    saved_paths = saved["excluded_paths"]
     if any(not isinstance(item, str) or not os.path.isabs(item) for item in exclusions):
         raise ValueError("ownership exclusions require absolute directory paths")
-    names = saved_names + patterns
-    if any(
-        not isinstance(item, str) or not item or item.startswith("--") or "/" in item
-        for item in names
-    ):
-        raise ValueError(
-            "ownership.excluded_names requires directory names or globs without slashes"
-        )
+    validate_names(patterns)
+    names = saved["excluded_names"] + patterns
 
     if save and (exclusions or patterns):
         policy = {

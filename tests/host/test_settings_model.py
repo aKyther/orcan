@@ -254,3 +254,65 @@ def test_host_path_and_full_json_edits_share_the_reviewed_draft(tmp_path):
     assert "cockpit: changed in the JSON draft" in model.review()
     model.save()
     assert json.loads(model.path.read_text()) == draft
+
+
+def test_settings_exclusions_reach_sync_without_extra_flags(tmp_path, monkeypatch):
+    ownership = load_script("data-ownership.py")
+    model = make_model(tmp_path)
+    root = tmp_path / "data"
+    root.mkdir()
+    folder = root / "remote [1]"
+    folder.mkdir()
+    file = root / "file with spaces"
+    file.touch()
+    (root / "external-a").mkdir()
+    (root / "sandbox").mkdir()
+    (root / "regular").touch()
+    model.edit_exclusion("excluded_names", None, "external*")
+    model.edit_exclusion("excluded_paths", None, str(folder))
+    model.edit_exclusion("excluded_paths", None, str(file))
+    assert "ownership" not in json.loads(model.path.read_text())
+    assert any("external*" in line for line in model.review())
+    assert model.save() == ["orcan sync"]
+    before = model.path.read_bytes()
+    options = {"root": str(root), "managed_projects_root": str(root / "sandbox")}
+    paths, names = ownership.ownership_policy(model.path, [], [], **options)
+    changed = []
+    monkeypatch.setattr(ownership.os, "chown", lambda path, *a, **kw: changed.append(path))
+    assert ownership.update_ownership(str(root), 123456, 123456, paths, names)
+    assert set(changed) == {str(root), str(root / "regular")}
+    extra_paths, extra_names = ownership.ownership_policy(
+        model.path, [str(file), "/one-off"], ["external*", "once?"], **options
+    )
+    assert set(extra_paths) == {*paths, "/one-off"}
+    assert extra_names == ["external*", "once?"]
+    assert model.path.read_bytes() == before
+
+
+def test_settings_ownership_explicit_empty_and_removal(tmp_path):
+    model = make_model(tmp_path)
+    assert model.exclusions()["excluded_paths"] == ["$ORCAN_PROJECTS_ROOT"]
+    model.edit_exclusion("excluded_paths", 0, None)
+    assert any("Remove chown" in line for line in model.review())
+    model.edit_exclusion("excluded_names", None, "other")
+    model.edit_exclusion("excluded_names", 0, "project*")
+    model.save()
+    reopened = SettingsModel(model.path)
+    assert reopened.exclusions() == {"excluded_paths": [], "excluded_names": ["project*"]}
+    reopened.edit_exclusion("excluded_names", 0, None)
+    reopened.save()
+    assert json.loads(model.path.read_text())["ownership"] == {
+        "excluded_names": [], "excluded_paths": [],
+    }
+
+
+@pytest.mark.parametrize("field,value", [
+    ("excluded_names", "a/b"), ("excluded_names", "--bad"), ("excluded_names", ""),
+    ("excluded_paths", "relative/path"), ("excluded_paths", "//remote"),
+    ("excluded_paths", "$ORCAN_PROJECTS_ROOT"), ("excluded_paths", "/bad\npath"),
+])
+def test_bad_or_duplicate_exclusion_preserves_draft(tmp_path, field, value):
+    model = make_model(tmp_path)
+    with pytest.raises(ValueError):
+        model.edit_exclusion(field, None, value)
+    assert not model.dirty

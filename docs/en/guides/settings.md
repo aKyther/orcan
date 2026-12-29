@@ -40,6 +40,7 @@ its branch. Run Sync explicitly to reconcile the instance after attachment.
 | Terminal windows and history | **Terminal layout** |
 | Where Orcan saves its files | **Host paths** or **Artifact storage** |
 | Host tool configuration directories | **Tool config mounts** |
+| Files and folders to skip during ownership repair | **Sync ownership exclusions** |
 | Options without a dedicated form | **Edit all settings as JSON** |
 
 For a service, open **Setup help and examples** to see how to configure it.
@@ -118,6 +119,27 @@ working copies already created on disk. Check the error before closing the draft
 
 Removing a workspace removes its project entries. Removing a managed worktree
 from disk is a separate choice, and local changes block removal.
+
+## Sync ownership exclusions
+
+If a remote mount or a file under the Orcan data root must keep its owner,
+open **Sync ownership exclusions** in `orcan settings`. The list applies to
+every workspace in the selected configuration.
+
+- **Add absolute path** skips one host file or directory and its contents.
+  Enter the full path, including any spaces, without shell quotes.
+- **Add name or glob** skips matching names at any depth. Enter a name such
+  as `node_modules` or a case-sensitive pattern such as `external*`, without
+  slashes or quotes.
+
+Press **Enter** on an entry to edit it or **d** to remove it and confirm.
+Keep `$ORCAN_PROJECTS_ROOT` to skip the managed projects directory by default.
+Press **r** to review, then **s** to save. The next `orcan sync` uses the list
+without extra flags. Ownership edits alone require no build or restart.
+
+For one run, `--chown-exclude` adds a path and `--no-chown` adds a name or
+pattern. Neither changes the saved list. See
+[Persistent ownership exclusions](../reference/configuration.md#persistent-ownership-exclusions).
 
 ## Tool config mounts
 

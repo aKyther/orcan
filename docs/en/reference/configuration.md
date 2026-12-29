@@ -91,7 +91,8 @@ An existing list, including an empty one, is kept as written. Include
 `"$ORCAN_PROJECTS_ROOT"` to apply the managed projects exclusion. Keep the key and remove
 that entry, or set the list to `[]`, to include managed projects in the check.
 
-Keep permanent exclusions in `ownership.excluded_paths` and
+Use [Sync ownership exclusions](../guides/settings.md#sync-ownership-exclusions)
+in `orcan settings` to edit `ownership.excluded_paths` and
 `ownership.excluded_names`. For one sync, add paths with
 `--chown-exclude /absolute/path` or name patterns with `--no-chown 'external*'`.
 Repeat either flag to add more exclusions for that run. Name patterns are
