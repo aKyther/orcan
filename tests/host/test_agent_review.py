@@ -163,6 +163,18 @@ def test_runtime_state_isolated_for_named_instances(tmp_path, invoke):
         assert json.loads(state.read_text())["status"] == status
 
 
+@pytest.mark.parametrize(("options", "limit"), [((), 1), (("--rounds", "5"), 5)])
+def test_managed_round_ceiling_is_not_the_start_default(tmp_path, invoke, options, limit):
+    call, calls = invoke
+    (tmp_path / "orcan.config.json").write_text('{"workspaces": []}')
+    cache = tmp_path / "state"
+    result = call("start", "--base", "review-base", *options, runtime_state=cache)
+    assert result.returncode == 0, result.stderr
+    state, = cache.glob("*.json")
+    assert json.loads(state.read_text())["limit"] == limit
+    assert len(calls.read_text().splitlines()) == 1
+
+
 def test_cycle_keeps_model_and_requires_new_diff(invoke, checkout):
     call, calls = invoke
     _, commit = checkout

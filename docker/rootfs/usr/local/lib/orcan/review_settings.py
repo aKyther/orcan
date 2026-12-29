@@ -5,7 +5,7 @@ DEFAULTS = {
     "client": "claude",
     "claude_model": "sonnet",
     "codex_model": "gpt-6.2-sol",
-    "max_rounds": 1,
+    "max_rounds": 5,
     "max_questions": 0,
     "max_diff_kib": 256,
     "claude_budget_usd": 0.50,

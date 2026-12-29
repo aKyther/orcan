@@ -78,6 +78,11 @@ documenter needs to explain the behavior.
 
 ## Report
 
+A single tab review stays single. An authorized tab fix cycle allows up to
+five rounds including the first unless the user specifies another limit.
+Stop on APPROVED, BLOCKED, no new diff or the limit. After CHANGES_REQUESTED,
+address only confirmed blockers and regressions.
+
 For an authorized tab review, reply once through the supplied return route.
 For a tracked request use its reply command. Otherwise use the workspace
 message command to the designated window. Lead with verdict, SHA and round.

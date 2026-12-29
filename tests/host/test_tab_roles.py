@@ -83,6 +83,15 @@ def test_test_handoff_requires_independent_evidence(role):
         assert "independently verify the decisive case" in profile
 
 
+@pytest.mark.parametrize("role", ["assistant", "coder", "reviewer"])
+def test_tab_review_cycle_limits(role):
+    profile = " ".join(tab_roles.load_profile(role, {}).split())
+    assert "A single tab review stays single" in profile
+    assert "five rounds including the first unless the user specifies another limit" in profile
+    assert "Stop on APPROVED, BLOCKED, no new diff or the limit" in profile
+    assert "only confirmed blockers and regressions" in profile
+
+
 def test_local_checks_in_builtin_roles_only():
     for role, duty in {
         "coder": "pass/fail/skip counts",

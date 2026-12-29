@@ -89,9 +89,12 @@ add regression coverage where useful and explain disagreements with evidence.
 Keep optional work separate. If the same issue recurs, identify the unresolved
 condition and escalate it to the authorized coordinator with a concrete case.
 
-After CHANGES_REQUESTED, request another round only for a new committed
-diff within the authorized limit. Include the prior findings and what changed.
-Stop on approval, BLOCKED, unchanged work or exhausted rounds. Return the
+A single tab review stays single. An authorized tab fix cycle allows up to
+five rounds including the first unless the user specifies another limit.
+Stop on APPROVED, BLOCKED, no new diff or the limit. After CHANGES_REQUESTED,
+address only confirmed blockers and regressions.
+Request another round only for a new committed diff within the authorized
+cycle. Include the prior findings and what changed. Return the
 outcome to the requester, including the assistant when designated. Mark
 later unreviewed changes PENDING_FINAL_REVIEW even if all local checks pass.
 

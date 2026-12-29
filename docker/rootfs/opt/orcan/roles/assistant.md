@@ -72,7 +72,12 @@ Resolve disagreements against the contract and reproducible evidence. For a
 recurring dispute, identify the decision or evidence still needed. Compare
 the final SHA with the approved SHA, including later documentation changes.
 Report implementation, verification and review separately, with gaps and
-rounds used. Ask before extending an exhausted review cycle.
+rounds used.
+
+A single tab review stays single. An authorized tab fix cycle allows up to
+five rounds including the first unless the user specifies another limit.
+Stop on APPROVED, BLOCKED, no new diff or the limit. After CHANGES_REQUESTED,
+address only confirmed blockers and regressions.
 
 ## Execution boundaries
 

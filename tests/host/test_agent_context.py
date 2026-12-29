@@ -61,6 +61,8 @@ def test_workspace_matrix(tmp_path, selected):
     assert "PENDING_FINAL_REVIEW" in review and "reviewed and current SHAs" in review
     assert "tracked request, use the supplied reply command once" in review
     assert "Never extend the round limit yourself" in review
+    assert "five rounds including the first unless the user specifies another limit" in review
+    assert "Managed `start` defaults to one round" in review
     for name in ["CLAUDE.md", ".claudeignore", ".claude/settings.json"]:
         assert (root / name).is_file() == ("claude" in selected), name
     for name in [

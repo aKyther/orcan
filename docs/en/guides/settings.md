@@ -459,6 +459,11 @@ Use P0 for critical risks, P1 for serious defects, P2 for test or maintenance
 gaps and P3 for optional suggestions. State the impact that makes a finding
 blocking. A preference alone does not require another round.
 
+A single tab review stays single. An authorized cycle of fixes and tab reviews allows up to
+five rounds including the first unless the user specifies another limit.
+Stop on APPROVED, BLOCKED, no new diff or the limit. After CHANGES_REQUESTED,
+address only confirmed blockers and regressions.
+
 The coder checks each finding against the agreed behavior. On another
 authorized round, send the new commit and explain what changed. The reviewer
 checks the earlier findings and regressions. Refer recurring disagreements
@@ -594,8 +599,10 @@ in Settings. Larger patches can increase model usage.
 orcan settings review start --base origin/main --revision HEAD --notes "Check the documented flags"
 ```
 
-The default is one round. To authorize a cycle, raise the maximum in
-**Agent review** and pass `--rounds 5` when starting. After findings, commit a
+Without `--rounds`, `start` requests one round. The `review.max_rounds`
+ceiling defaults to five. Explicit settings still apply. The ceiling grants
+no permission for extra paid calls. For an authorized managed cycle, pass
+`--rounds N` within the configured limit. After findings, commit a
 changed patch and run `orcan settings review next --notes "Explain the fixes"`.
 Approval ends the cycle. Failed launches after reservation count toward the
 limit. Use `orcan settings review close` to close an interrupted or failed

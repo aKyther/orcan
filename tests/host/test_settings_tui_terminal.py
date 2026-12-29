@@ -145,7 +145,7 @@ def test_settings_terminal_selection_review_save_and_cancel(tmp_path,save,save_k
             until(b'Maximum rounds per cycle')
             os.write(master, b'jjj\n')
             until(b'Confirm')
-            os.write(master, b'\x7f5\njj\n\x7f2\nj\n\x7f\x7f\x7f320\n')
+            os.write(master, b'\x7f2\njj\n\x7f2\nj\n\x7f\x7f\x7f320\n')
         if section != 'ownership':
             until(b'unsaved')
         if save:
@@ -186,7 +186,7 @@ def test_settings_terminal_selection_review_save_and_cancel(tmp_path,save,save_k
                     'excluded_names': [],
                 }
             elif section == 'agent-review':
-                assert cfg['review'] == {'max_rounds': 5, 'max_questions': 2, 'max_diff_kib': 320}
+                assert cfg['review'] == {'max_rounds': 2, 'max_questions': 2, 'max_diff_kib': 320}
                 assert (tmp_path / 'orcan.config.json').read_bytes() == before
             else:
                 assert cfg['build']['agents']==['codex','claude']
