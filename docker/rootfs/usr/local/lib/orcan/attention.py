@@ -32,6 +32,18 @@ def clean(value: object, limit: int = 180) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
+def brief_fields(text: str) -> dict[str, str]:
+    fields = {}
+    for line in text.splitlines():
+        if not line.strip() and not fields:
+            continue
+        key, sep, value = line.partition(":")
+        if not sep or key not in ("Project", "Next") or key in fields:
+            break
+        fields[key] = clean(value)
+    return fields
+
+
 def timestamp(value: object) -> str:
     if type(value) not in (int, float) or not 0 < value <= time.time() + 300:
         return ""
@@ -263,14 +275,7 @@ class Snapshot:
                 )
 
     def brief(self, name: str, text: str, at: str, *, archived: bool = False) -> None:
-        fields = {}
-        for line in text.splitlines():
-            if not line.strip() and not fields:
-                continue
-            key, sep, value = line.partition(":")
-            if not sep or key not in ("Project", "Next") or key in fields:
-                break
-            fields[key] = clean(value)
+        fields = brief_fields(text)
         project = fields.get("Project", "")
         title = " · ".join(filter(None, (project, fields.get("Next"))))
         if title:

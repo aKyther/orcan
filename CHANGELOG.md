@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Inspect [Quick Review context](docs/en/guides/terminal-ui.md#main-pr-context) before resuming with **Ctrl+G → V** or `orcan-quick-review context`. See current brief headers, local work and the delta since an explicitly marked pair. GitHub notes and CI require a separate request. Marking is local and grants no approval.
 - Quick Review protects a fetched PR head if Check or Refresh stops before recording it. Recovery of a 5.1.0 journal stops if only the new base explains an earlier source commit.
 - Inspect Quick Review workspaces with **Ctrl+Space R → Ctrl+L** or `orcan-quick-review lifecycle`. Compare record age and tmux sessions locally. Request the main PR state and separate Cleanup and Delete estimates when needed. Removal still requires individual confirmation.
 - Quick Review keeps the last verified PR head through repeated Refresh interruptions and tracking reflog expiry. Check and the push guard detect a later rewind even when the local branch moved before the review record was saved.

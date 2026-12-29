@@ -75,7 +75,10 @@ def fixture(tmp_path, monkeypatch, request):
 set -eu
 if [[ $0 == */gh ]]; then
     [[ "$1 $2 $3" == "api --hostname git.example.test" ]] || exit 1
-    if [[ ${6-} == *".merged"* ]]; then
+    if [[ ${6-} == *".title"* ]]; then
+        echo request >> "$HOME/context-queries"
+        cat "$HOME/context-api"
+    elif [[ ${6-} == *".merged"* ]]; then
         [[ $4 == repos/team/payments-api/pulls/1842 ]] || exit 1
         echo request >> "$HOME/queries"
         cat "$HOME/lifecycle"
@@ -484,7 +487,64 @@ def test_private_popup(fixture, tmp_path, width, height):
             assert registry.lookup(r.key) == r
             expect("Quick Review", b"\x1b")
             switched("home")
-            expect("active", b"\t")
+            expect("context before resume", b"\t")
+            expect("Filter: payments", b"payments")
+            expect("V resume context", b"\x07")
+            info = r.root / ".orcan"
+            info.mkdir(exist_ok=True)
+            (info / "session-brief.md").write_text(
+                "Project: Checkout\nNext: " + "é" * 175 + "\nBODY_SECRET"
+            )
+            expect("Brief Project: Checkout", b"v")
+            if width == 80:
+                expect("Local snapshot only", b"\x1b[6~")
+                expect("Full review: no reviewed pair", b"\x1b[5~")
+            marker = r.folder / "reviewed.json"
+            requests = tmp_path / "context-queries"
+            assert not marker.exists() and not requests.exists()
+            expect("PR unavailable", b"g")
+            (tmp_path / "context-api").write_text(
+                json.dumps(
+                    [
+                        int(r.pr),
+                        f"https://{r.host}/{r.repo}/pull/{r.pr}",
+                        r.base_repo_id,
+                        r.base,
+                        r.base_branch,
+                        r.head_repo_id,
+                        r.head,
+                        r.head_branch,
+                        "Synthetic title",
+                        "description " * 55,
+                    ]
+                )
+            )
+            expect("Synthetic title", b"g")
+            if "Esc local" not in "\n".join(screen.display):
+                expect("Esc local")
+            assert requests.read_text().splitlines() == ["request", "request"]
+            expect("Resume context", b"\x1b")
+            expect("Mark reviewed locally?", b"m")
+            if "Esc cancels" not in "\n".join(screen.display):
+                expect("Esc cancels")
+            assert r.base in "\n".join(screen.display) and r.head in "\n".join(screen.display)
+            expect("Resume context", b"\x1b")
+            assert not marker.exists()
+            expect("Mark reviewed locally?", b"m")
+            record = r.folder / "review.json"
+            original = record.read_text()
+            registry.write(record, json.dumps({**json.loads(original), "head": r.base}))
+            expect("Review changed", b"Y")
+            registry.write(record, original)
+            assert not marker.exists()
+            expect("V resume context", b"\x07")
+            expect("Resume context", b"v")
+            expect("Mark reviewed locally?", b"m")
+            expect("Marked locally", b"Y")
+            assert json.loads(marker.read_text())["head"] == r.head
+            expect("Incremental review", b"r")
+            expect("Filter: payments", b"\x1b")
+            switched("home")
             expect("[History]", b"\t")
             expect("load review requests", b"\t")
             expect("team/payments-api #1842", b"\r")
@@ -2443,6 +2503,7 @@ def test_legacy_delete_and_selected_space(fixture, monkeypatch):
         "ambiguous",
         "legacy-merged",
         "legacy-control",
+        "legacy-retry",
         "record",
         "tracked",
         "newer",
@@ -2476,7 +2537,7 @@ def test_double_refresh_interruption(fixture, tmp_path, monkeypatch, phase):
     rename = os.replace
     recovering = False
 
-    legacy = phase in ("legacy", "ambiguous", "legacy-merged", "legacy-control")
+    legacy = phase in ("legacy", "ambiguous", "legacy-merged", "legacy-control", "legacy-retry")
 
     def stop_after_write(src, dest):
         rename(src, dest)
@@ -2509,7 +2570,7 @@ def test_double_refresh_interruption(fixture, tmp_path, monkeypatch, phase):
         intent.pop("observed")
         registry.write(journal, json.dumps(intent))
         real(r.store, "update-ref", "-d", branch.VERIFIED, c)
-        if phase in ("legacy-merged", "legacy-control"):
+        if phase in ("legacy-merged", "legacy-control", "legacy-retry"):
             # D contains C, while the author's E may have forked at B.
             d = update()
             git("switch", "-q", "--detach", b if phase == "legacy-merged" else c)
@@ -2527,15 +2588,37 @@ def test_double_refresh_interruption(fixture, tmp_path, monkeypatch, phase):
             remote = tmp_path / "base.git"
             ref = branch.ref(r)
             run(remote, "update-ref", ref, e)
-            if phase == "legacy-control":
+            if phase == "legacy-retry":
+
+                def stop_before_witness(review, tip):
+                    assert tip == e
+                    raise Crash
+
+                with monkeypatch.context() as m:
+                    m.setattr(branch, "remember", stop_before_witness)
+                    with pytest.raises(Crash):
+                        quick.execute("refresh", r.key, confirm=True)
+                assert real(r.store, "rev-parse", "refs/quick/pins/" + d) == d
+                saved = journal.read_text()
+                altered = json.loads(saved)
+                pins = altered["legacy_pins"]
+                assert c in pins and d not in pins and e not in pins
+                pins.remove(c)
+                registry.write(journal, json.dumps(altered))
+                with pytest.raises(source.Refused):
+                    quick.execute("refresh", r.key, confirm=True)
+                assert (r.tree / "file").read_text() == "B"
+                registry.write(journal, saved)
+            if phase in ("legacy-control", "legacy-retry"):
                 result = quick.execute("refresh", r.key, confirm=True)
                 assert result["head"] == b and result["latest_head"] == e
                 assert not journal.exists()
                 return
-            with pytest.raises(source.Refused):
-                quick.execute("refresh", r.key, confirm=True)
-            assert journal.exists() and registry.lookup(r.key) == r
-            assert (r.tree / "file").read_text() == "B"
+            for _ in range(2):
+                with pytest.raises(source.Refused):
+                    quick.execute("refresh", r.key, confirm=True)
+                assert journal.exists() and registry.lookup(r.key) == r
+                assert (r.tree / "file").read_text() == "B"
             run(r.tree, "merge", "--ff-only", e)
             run(r.tree, "commit", "--allow-empty", "-qm", "test")
             assert "interrupted" in run(r.tree, "push", ok=False)
@@ -2970,3 +3053,308 @@ def test_observation_transport_retry_and_identity(fixture, monkeypatch):
     registry.write(marker, saved)
     assert quick.execute("check", r.key)["remote_state"] == "verified"
     assert not marker.exists() and branch.verified(r) == third
+
+
+@pytest.mark.parametrize("case", ["forward", "unrelated", "before-again", "after-again", "timeout"])
+def test_observation_missing_pin(fixture, tmp_path, monkeypatch, case):
+    from orcan import quick_branch as branch
+
+    env, git, update = fixture
+    r = opened()
+    marker = r.folder / "observation.json"
+    c = update()
+    fetch = source.fetch
+
+    def stop(*args):
+        raise Crash
+
+    with monkeypatch.context() as m:
+        m.setattr(source, "fetch", stop)
+        with pytest.raises(Crash):
+            quick.execute("check", r.key)
+    assert json.loads(marker.read_text())["tip"] == c
+    assert not source.git(r.store, "for-each-ref", "refs/quick/pins/" + c)
+    if case == "unrelated":
+        git("switch", "-q", "--detach", r.head)
+    (source.project("group/payments") / "note").write_text("D")
+    git("add", "note")
+    d = update()
+    tip = d
+    if case in ("before-again", "after-again", "timeout"):
+
+        def interrupt(*args):
+            if case == "after-again":
+                fetch(*args)
+            if case == "timeout":
+                raise TimeoutError
+            raise Crash
+
+        with monkeypatch.context() as m:
+            m.setattr(source, "fetch", interrupt)
+            with pytest.raises(TimeoutError if case == "timeout" else Crash):
+                quick.execute("check", r.key)
+        assert c in marker.read_text()
+        if case == "before-again":
+            tip = update()
+        if case == "after-again":
+            rewind_to(tmp_path, git, c)
+            assert quick.execute("check", r.key)["remote_state"] == "rewritten"
+            assert branch.verified(r) == d
+            return
+    if case == "unrelated":
+        for _ in range(2):
+            with pytest.raises(source.Refused, match="ancestry"):
+                quick.execute("check", r.key)
+            assert c in marker.read_text() and not branch.verified(r)
+        run = private_push_transport(env, tmp_path)
+        remote = tmp_path / "base.git"
+        run(remote, "update-ref", branch.ref(r), d)
+        run(r.tree, "merge", "--ff-only", d)
+        run(r.tree, "commit", "--allow-empty", "-qm", "fixture")
+        assert "interrupted" in run(r.tree, "push", ok=False).lower()
+        assert run(remote, "rev-parse", branch.ref(r)) == d
+        return
+    assert quick.execute("check", r.key)["remote_state"] == "verified"
+    assert branch.verified(r) == tip and not marker.exists()
+    assert source.git(r.tree, "rev-parse", "HEAD") == r.head
+
+
+def context_cli(env, *args, ok=True):
+    result = subprocess.run([CLI, *args], capture_output=True, env=env, timeout=12, check=False)
+    if not ok:
+        assert result.returncode == 1 and not result.stdout
+        return result.stderr.decode()
+    assert result.returncode == 0, result.stderr
+    assert len(result.stdout) < 49152
+    return json.loads(result.stdout)
+
+
+def test_context_incremental(fixture, tmp_path):
+    env, _, update = fixture
+    r = opened()
+    here = dict(env, ORCAN_QUICK_REVIEW=r.key)
+    assert "name" in context_cli(env, "context", ok=False)
+    start = context_cli(here, "context")
+    assert start["full_review"] and start["commits"] == [r.head]
+    assert not start["dirty"] and "remote" not in start
+    mark = ("mark-reviewed", r.name, "--base", r.base, "--head", r.head)
+    context_cli(env, *mark)
+    marker = r.folder / "reviewed.json"
+    before = marker.read_bytes()
+    quick.execute("resume", r.key)
+    assert context_cli(here, "context")["commits"] == []
+    second_project(tmp_path)
+    other = quick.execute("open", "group/tools", "1842")
+    foreign = context_cli(here, "context", other["name"])
+    assert foreign["pr"] == r.pr and foreign["reviewed"] is None
+    h1 = update()
+    quick.execute("refresh", r.key, confirm=True)
+    h2 = update()
+    quick.execute("refresh", r.key, confirm=True)
+    assert "changed" in context_cli(env, *mark, ok=False)
+    assert marker.read_bytes() == before
+    delta = context_cli(here, "context")
+    assert not delta["full_review"] and delta["range"] == r.head + ".." + h2
+    assert delta["commits"] == [h2, h1]
+    api = tmp_path / "api"
+    row = json.loads(api.read_text())
+    row[3] = r.head
+    api.write_text(json.dumps(row))
+    quick.execute("refresh", r.key, confirm=True)
+    moved = context_cli(here, "context")
+    assert moved["full_review"] and moved["reason"] == "base_changed"
+    assert moved["range"] == r.head + ".." + h2
+
+
+def test_context_local_and_uncertain(fixture, tmp_path):
+    env, _, _ = fixture
+    r = opened()
+    context_cli(env, "mark-reviewed", r.key, "--base", r.base, "--head", r.head)
+    marker = r.folder / "reviewed.json"
+    data = json.loads(marker.read_text())
+    data["head"] = "a" * 40
+    marker.write_text(json.dumps(data))
+    source.git(
+        r.tree,
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=t@example.test",
+        "commit",
+        "-qm",
+        "local",
+        "--allow-empty",
+    )
+    (r.tree / "private").write_text("PRIVATE_BODY")
+    result = context_cli(env, "context", r.name)
+    assert result["full_review"] and result["reason"] == "unproven_history"
+    assert result["local_head"] != result["head"] and result["dirty"]
+    assert result["commits"] == [r.head] and "PRIVATE_BODY" not in json.dumps(result)
+    marker.unlink()
+    outside = tmp_path / "outside"
+    outside.write_text("KEEP")
+    marker.symlink_to(outside)
+    assert context_cli(env, "context", r.name)["reason"] == "invalid_marker"
+    context_cli(env, "mark-reviewed", r.key, "--base", r.base, "--head", r.head, ok=False)
+    assert outside.read_text() == "KEEP"
+
+
+def test_context_remote(fixture, tmp_path):
+    env, _, _ = fixture
+    r = opened()
+    gh = Path(env["PATH"].split(os.pathsep)[0]) / "gh"
+    gh.write_text("""#!/bin/bash
+set -eu
+[[ "$1 $2 $3" == "api --hostname git.example.test" && $5 == --jq ]]
+echo "$4" >> "$HOME/requests"
+case "$4" in
+  repos/team/payments-api/pulls/1842) part=meta ;;
+  repos/team/payments-api/pulls/1842/reviews?per_page=4) part=reviews ;;
+  repos/team/payments-api/pulls/1842/comments?per_page=4) part=comments ;;
+  repos/team/payments-api/commits/$PIN/check-runs?per_page=4) part=checks ;;
+  repos/team/payments-api/commits/$PIN/status?per_page=4) part=status ;;
+  *) exit 2 ;;
+esac
+jq -c "$6" "$HOME/$part"
+""")
+    gh.chmod(0o700)
+    env = dict(env, PIN=r.head)
+
+    def save(name, obj):
+        (tmp_path / name).write_text(json.dumps(obj))
+
+    text = "UNTRUSTED\x1b[0m\n\u202e$(touch " + str(tmp_path / "escaped") + ")" + "x" * 4096
+    meta = {
+        "number": 1842,
+        "html_url": f"https://{r.host}/{r.repo}/pull/{r.pr}",
+        "base": {"repo": {"id": r.base_repo_id}, "sha": r.base, "ref": r.base_branch},
+        "head": {"repo": {"id": r.head_repo_id}, "sha": r.head, "ref": r.head_branch},
+        "title": text,
+        "body": text,
+    }
+    save("meta", meta)
+    save("reviews", [{"commit_id": r.base, "state": "COMMENTED", "body": text}] * 4)
+    save("comments", [{"original_commit_id": r.head, "path": "file", "body": "note"}])
+    save("checks", {"check_runs": [{"head_sha": r.head, "name": "test", "conclusion": "success"}]})
+    save("status", {"sha": r.head, "statuses": [{"context": "build", "state": "pending"}]})
+    requests = tmp_path / "requests"
+    before = set(r.folder.iterdir())
+    record = (r.folder / "review.json").read_bytes()
+    context_cli(env, "context", r.name)
+    assert not requests.exists()
+    cmd = ("context", r.name, "--remote")
+    remote = context_cli(env, *cmd)["remote"]
+    assert len(requests.read_text().splitlines()) == 5 and remote["untrusted"]
+    assert remote["warnings"] == ["text truncated", "reviews truncated"]
+    assert remote["title"].isprintable() and len(remote["description"]) == 640
+    assert remote["comments"][0]["text"] == "note" and remote["reviews"][0]["sha"] == r.base
+    assert remote["checks"][0]["text"] == "success" and remote["statuses"][0]["text"] == "pending"
+    assert not (tmp_path / "escaped").exists() and set(r.folder.iterdir()) == before
+    assert (r.folder / "review.json").read_bytes() == record
+    assert "UNTRUSTED" not in (r.root / "AGENTS.md").read_text()
+    save("status", {"sha": r.base, "statuses": [{"context": "other", "state": "success"}]})
+    (tmp_path / "checks").unlink()
+    bad = context_cli(env, *cmd)["remote"]
+    assert bad["warnings"][-2:] == ["checks unavailable", "statuses unavailable"]
+    assert "checks" not in bad and "statuses" not in bad
+    meta["head"]["sha"] = r.base
+    save("meta", meta)
+    changed = context_cli(env, *cmd)["remote"]
+    assert "title" not in changed and "changed" in changed["warnings"][0]
+    assert len(requests.read_text().splitlines()) == 11
+    (tmp_path / "meta").unlink()
+    assert context_cli(env, *cmd)["remote"]["warnings"] == ["PR unavailable"]
+
+
+def test_context_budget(fixture, monkeypatch):
+    from types import SimpleNamespace
+
+    from orcan import quick_context
+
+    _, git, update = fixture
+    for _ in range(40):
+        git("commit", "--allow-empty", "-qm", "fixture")
+    update()
+    r = opened()
+    times = iter([0, 0, 1, 6, 7, 8])
+    calls = []
+
+    def api(endpoint, fields, *, timeout):
+        calls.append(timeout)
+        if endpoint.endswith("/reviews?per_page=4"):
+            return []
+        return [
+            1842,
+            f"https://{r.host}/{r.repo}/pull/{r.pr}",
+            10,
+            r.base,
+            r.base_branch,
+            10,
+            r.head,
+            r.head_branch,
+            "Title",
+            None,
+        ]
+
+    monkeypatch.setattr(quick_context, "time", SimpleNamespace(monotonic=lambda: next(times)))
+    monkeypatch.setattr(source, "api", api)
+    result = quick.execute("context", r.key, remote=True)
+    assert result["truncated"] and len(result["commits"]) == 40
+    assert result["commits"][0] == r.head
+    assert calls == [6, 5]
+    assert result["remote"]["warnings"] == [
+        "comments unavailable",
+        "checks unavailable",
+        "statuses unavailable",
+    ]
+
+
+def test_context_resume_headers(fixture, tmp_path):
+    env, _, _ = fixture
+    r = opened()
+    folder = r.root / ".orcan"
+    path = folder / "session-brief.md"
+
+    def read():
+        data = context_cli(env, "context", r.name)
+        assert data["state"] == "active" and data["suggestion"]
+        assert "SECRET" not in json.dumps(data)
+        return data["brief"]
+
+    assert read() is None
+    folder.mkdir(exist_ok=True)
+    (folder / "brief-history").mkdir()
+    (folder / "brief-history" / "old.md").write_text("Project: SECRET")
+    path.write_text("Project: Work\x1b\u202e one\rNext: Fix\u2028SECRET\nNext: SECRET")
+    assert read() == {"Project": "Work one", "Next": "Fix"}
+    path.write_text("Project: New\nNext: " + "x" * 300 + "\nSECRET")
+    assert read() == {"Project": "New", "Next": "x" * 179 + "…"}
+    path.write_text("Project: SECRET" + "x" * 8192)
+    assert read() is None
+    path.unlink()
+    outside = tmp_path / "session-brief.md"
+    outside.write_text("Project: SECRET")
+    path.symlink_to(outside)
+    assert read() is None
+    path.unlink()
+    os.link(outside, path)
+    assert read() is None
+    path.unlink()
+    os.mkfifo(path)
+    assert read() is None
+    folder.rename(r.root / "stored")
+    folder.symlink_to(tmp_path)
+    assert read() is None
+    assert outside.read_text() == "Project: SECRET"
+
+
+def test_context_replaced_preview(fixture):
+    from orcan.quick_refresh import identity
+
+    r = opened()
+    preview = (identity(r), None)
+    r.root.rename(r.folder / "original")
+    shutil.copytree(r.folder / "original", r.root, symlinks=True)
+    with pytest.raises(source.Refused, match="Review changed"):
+        quick.execute("mark-reviewed", r.key, expected=r, pair=(r.base, r.head), preview=preview)
+    assert not (r.folder / "reviewed.json").exists()

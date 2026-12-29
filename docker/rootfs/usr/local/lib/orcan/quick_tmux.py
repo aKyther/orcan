@@ -229,7 +229,7 @@ def manage(screen, key, *, expected=None):
     draw(screen, 6, "C check   D compare   R refresh   + add project")
     draw(screen, 7, "S suspend   A archive   X clean archived tree   Esc back")
     draw(screen, 8, "P projects   I disk space   Z permanent Delete (all generations)")
-    draw(screen, 9, "After closing the popup: Ctrl+Space L returns to your last session.")
+    draw(screen, 9, "V resume context / incremental review   Ctrl+Space L last session")
     if r.private or r.extra:
         draw(
             screen,
@@ -258,6 +258,7 @@ def manage(screen, key, *, expected=None):
     else:
         draw(screen, 14, "C verifies remote. R fast-forwards this checkout in place.")
     action = {
+        "v": "context",
         "i": "space",
         "c": "check",
         "d": "compare",
@@ -271,6 +272,10 @@ def manage(screen, key, *, expected=None):
     }.get(str(screen.get_wch()).lower())
     if not action:
         return ""
+    if action == "context":
+        from orcan.quick_context import view
+
+        return view(screen, r)
     if action == "space":
         from orcan.quick_space import space
 
@@ -438,7 +443,19 @@ def picker(screen, pid, server):
                     draw(screen, 3 + i - start, label, curses.A_REVERSE if i == index else 0)
                 if not filtered:
                     draw(screen, 3, "No matches")
-            draw(screen, size + 3, note or ("" if selected else "Ctrl+L lifecycle"), curses.A_BOLD)
+            draw(
+                screen,
+                size + 3,
+                note
+                or (
+                    ""
+                    if selected
+                    else "Ctrl+L lifecycle   Ctrl+G then V: context before resume"
+                    if tab in (1, 2)
+                    else "Ctrl+L lifecycle"
+                ),
+                curses.A_BOLD,
+            )
             draw(
                 screen,
                 size + 4,

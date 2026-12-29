@@ -485,6 +485,10 @@ def test_quick_review_guidance_is_builtin_only(tmp_path):
     }.items():
         builtin = " ".join(tab_roles.load_profile(role, {}).split())
         assert "Quick Review" in builtin and detail in builtin
+        if role in ("assistant","reviewer"):
+            assert "orcan-quick-review context" in builtin and "brief" in builtin
+        if role == "reviewer":
+            assert "--remote` only when the user requests retrieval" in builtin
         assert "Never add your own AI attribution" in builtin
         assert tab_roles.load_profile(role, tab_roles.runtime_profiles(config)) == custom[role]
     assert config.read_bytes() == before

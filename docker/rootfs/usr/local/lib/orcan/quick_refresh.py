@@ -123,6 +123,33 @@ def finish(r):
     return new
 
 
+def legacy_pins(r, new, intent):
+    """Freeze the old evidence before importing any new base or source pins."""
+    path = r.folder / "refresh.json"
+    present = set()
+    for line in git(
+        r.store, "for-each-ref", "--format=%(objectname) %(refname)", "refs/quick/pins"
+    ).splitlines():
+        sha, _, ref = line.partition(" ")
+        require(re.fullmatch(source.OID, sha) and ref == "refs/quick/pins/" + sha, STOP)
+        present.add(sha)
+    if "legacy_pins" not in intent:
+        require("legacy_digest" not in intent and json.loads(registry.read(path)) == intent, STOP)
+        intent["legacy_pins"] = sorted(present)
+        intent["legacy_digest"] = registry.digest(json.dumps(intent, sort_keys=True))
+        registry.write(path, json.dumps(intent))
+    pins = intent["legacy_pins"]
+    body = {k: v for k, v in intent.items() if k != "legacy_digest"}
+    require(
+        intent.get("legacy_digest") == registry.digest(json.dumps(body, sort_keys=True))
+        and isinstance(pins, list)
+        and all(isinstance(sha, str) and sha in present for sha in pins)
+        and {r.head, new.head, new.base} <= set(pins),
+        STOP,
+    )
+    return set(pins) - {r.base, new.base}
+
+
 def recover_observation(r, new, intent, current):
     # After the local branch moved, replay the verified observation even
     # if the network is down or the author has since rewound the branch.
@@ -145,20 +172,10 @@ def recover_observation(r, new, intent, current):
             target == new.base_branch,
             "Base branch changed during recovery. Inspect the PR before retrying.",
         )
-        # Old journals lack the observed head. Snapshot pre-existing pins
-        # before fetching the new base. Its history could hide a dropped head.
-        pins = set()
-        if "observed" not in intent:
-            pins = set(
-                git(
-                    r.store, "for-each-ref", "--format=%(objectname)", "refs/quick/pins"
-                ).splitlines()
-            )
-            pins.difference_update((r.base, new.base))
+        pins = legacy_pins(r, new, intent) if "observed" not in intent else set()
         marker = branch.fetch_observation(
             r, base, tip, download=(base, tip) != (new.base, new.head)
         )
-        require(all(re.fullmatch(source.OID, sha) for sha in pins), STOP)
         while pins:
             batch = [pins.pop() for _ in range(min(128, len(pins)))]
             require(not git(r.store, "rev-list", "--max-count=1", *batch, "^" + tip), STOP)
@@ -218,6 +235,9 @@ def publish(r, new, intent, *, retry):
             git(r.tree, "read-tree", new.head, index=index)
             require(not branch.scan_index(r, index), STOP)
     with new.publishing():
+        # The verified observation now replaces the legacy snapshot atomically.
+        intent.pop("legacy_pins", None)
+        intent.pop("legacy_digest", None)
         intent["observed"] = [new.latest_base, new.latest_head]
         intent["after"] = fingerprint(new)
         quiet(r)

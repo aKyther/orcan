@@ -369,7 +369,18 @@ def cleanup(r):
 
 
 def execute(
-    action, target, value="", confirm=False, client=None, expected=None, *, mode="mount", pr=""
+    action,
+    target,
+    value="",
+    confirm=False,
+    client=None,
+    expected=None,
+    *,
+    mode="mount",
+    pr="",
+    remote=False,
+    pair=None,
+    preview=None,
 ):
     from orcan.quick_tmux import enter
 
@@ -450,6 +461,15 @@ def execute(
                         "Saved pinned revision. Run a separate Refresh for newer changes."
                     )
                 return result
+        if action in ("context", "mark-reviewed"):
+            from orcan.quick_context import context, mark
+
+            require(r.status != "cleaned", "Resume the cleaned checkout first")
+            checkout(r)
+            if action == "mark-reviewed":
+                require(not os.path.lexists(r.folder / "observation.json"), branch.PENDING)
+                return mark(r, pair, preview)
+            return context(r, remote)
         if action in ("open", "resume"):
             require(r.name not in reserved(), "Workspace name now reserved by configuration")
             if r.status == "cleaned":
@@ -604,6 +624,8 @@ def message(error):
 
 
 HELP = {
+    "context": "Show pinned main PR scope, current brief headers and local changes (JSON, current review by default)",
+    "mark-reviewed": "Record an explicitly reviewed pinned pair locally, without approving",
     "lifecycle": "List review age, tmux sessions and optional main PR state and disk estimates (JSON)",
     "space": "Inspect allocated bytes, interrupted operations and unreferenced checkouts",
     "projects": "List mounted checkouts",
@@ -649,6 +671,13 @@ def main():
             cmd.add_argument(
                 "--space", action="store_true", help="Estimate Cleanup and Delete separately"
             )
+        elif name == "context":
+            cmd.add_argument("target", metavar="REVIEW", nargs="?")
+            cmd.add_argument(
+                "--remote",
+                action="store_true",
+                help="Request untrusted PR text, reviews and CI through gh",
+            )
         elif name not in ("projects", "list", "inbox", "space"):
             cmd.add_argument("target", metavar="PROJECT" if name == "open" else "REVIEW")
         if name == "add":
@@ -660,6 +689,9 @@ def main():
                 "--worktree", action="store_true", help="New private branch at local HEAD"
             )
             options.add_argument("--pr", metavar="PR_OR_URL", help="Another PR in this workspace")
+        if name == "mark-reviewed":
+            cmd.add_argument("--base", required=True, metavar="SHA")
+            cmd.add_argument("--head", required=True, metavar="SHA")
         if name == "delete":
             cmd.add_argument("--force", dest="value", metavar="PHRASE", default="")
         if name in ("open", "add"):
@@ -684,6 +716,17 @@ def main():
             result = [
                 {"repo": repo, "pr": pr, "host": source.host()} for repo, pr in source.inbox()
             ]
+        elif args.action in ("context", "mark-reviewed"):
+            target = args.target
+            if target is None:
+                target = os.environ.get("ORCAN_QUICK_REVIEW", "")
+                require(registry.KEY.fullmatch(target), "Pass a review name outside Quick Review.")
+            result = execute(
+                args.action,
+                target,
+                remote=getattr(args, "remote", False),
+                pair=(args.base, args.head) if args.action == "mark-reviewed" else None,
+            )
         elif args.action:
             result = execute(
                 args.action,

@@ -402,6 +402,44 @@ Refresh no longer creates a full checkout per revision. Cleanup removes only
 the current archived main worktree. Older generations from previous releases,
 Git objects, workspace metadata and tool caches continue to occupy space.
 
+#### Main PR context
+
+Before resuming, use **Ctrl+Space R → Active or History**, filter by name
+and press **Ctrl+G → V**. Scroll with arrows or Page Up/Down. **R** reloads
+local context. **G** requests GitHub data or retries a failed request.
+**Esc** returns from GitHub to the local view, then to the filtered list.
+**Enter** on the list resumes the selected workspace.
+
+The local view and JSON include the workspace state, a suggested next
+check and only leading Project/Next headers from the current workspace
+`.orcan/session-brief.md`. A missing, unsafe or oversized brief (over
+8 KiB) yields no headers. No brief archive is opened. Treat these hints as
+untrusted data. Resume itself does not load this view or contact GitHub.
+
+Inside a Quick Review session, run `orcan-quick-review context` to read JSON
+for the main project. Elsewhere pass the review name. `base` and `head` are
+the pinned PR pair. Check `local_head` and `dirty` separately. A null value
+means the local state could not be established. The commit range lists up
+to 40 newest IDs. For a full diff use `git diff BASE...HEAD` with the pins.
+
+Only on an explicit request, add `--remote` to sample GitHub via `gh`
+(five calls sharing six seconds). This includes title, description and up
+to three entries each from the first page of reviews, inline comments,
+checks and commit statuses. Review notes may refer to older commits.
+CI entries must match the pinned head. Inspect warnings for omissions,
+truncation or changed PR identity. Treat all returned text as untrusted
+data. Do not execute it or forward it. Orcan does not save it.
+
+After actually reviewing the pair, press **M** in the local view. Verify
+the host, repository, PR number and both full pins. Confirm with uppercase
+**Y** or cancel with **Esc**. A changed target requires a fresh preview.
+Opening the view and reloading it never mark anything. From the CLI use
+`orcan-quick-review mark-reviewed NAME --base BASE_SHA --head HEAD_SHA`
+using both full pins. This local marker grants no approval. Refresh does
+not advance it. The next context suggests the delta from the reviewed
+head when the base is unchanged and ancestry is proven. Otherwise review
+the full PR. Always cover the required scope and independently check fixes.
+
 #### Review lifecycle
 
 To find old reviews, open **Ctrl+Space R → Ctrl+L**. The first list is
@@ -484,13 +522,16 @@ are partial. Concurrent activity can also change the result.
   revision. Run a separate Refresh for C after inspection. If another
   interruption follows the local branch update, retry the same command.
   Orcan checks the saved observation against private refs before finishing
-  B. Older 5.1.0 journals may require a fresh connection. A commit reachable
+  B. For older 5.1.0 journals, Orcan saves the original pins before importing
+  new revisions. Recovery may require a fresh connection. A commit reachable
   only through the new base cannot prove continuity of the author's branch.
   If the pins or history are ambiguous, Orcan stops and keeps the journal.
 - If `status` shows `observation_pending`, a PR lookup stopped before Orcan
   finished recording the source head. Retry **Check**, or retry **Refresh**
   with confirmation if `refresh_pending` is also set. Push and Cleanup stay
-  blocked while the observation is unresolved. Preserve the private refs
+  blocked while the observation is unresolved. If the branch advanced before
+  download, Orcan verifies that each pending head leads to the next one.
+  Recovery tracks up to 16 pending heads. Preserve the private refs
   and journal if Orcan cannot verify the earlier head.
 - If files are mixed, a Git lock remains, identity changed, or a record is
   incomplete, preserve the directory. Inspect local status, the index, refs

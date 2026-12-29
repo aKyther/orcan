@@ -1,5 +1,6 @@
 """Private source branch, cached observations and the explicit push guard."""
 
+import itertools
 import json
 import os
 import re
@@ -218,37 +219,65 @@ def observation_identity(r):
     ]
 
 
+ANCESTRY = "Cannot prove ancestry of interrupted PR heads. Push blocked. Inspect the source branch and pins."
+
+
+def prove_successors(r, chain):
+    # A missing pin may still be a commit in a later verified download.
+    # Require positive ancestry for each step, including across another crash.
+    for older, newer in itertools.pairwise(chain):
+        try:
+            git(r.store, "merge-base", "--is-ancestor", older, newer)
+        except source.ERRORS as error:
+            raise source.Refused(ANCESTRY) from error
+
+
 def fetch_observation(r, base, tip, *, download):
     """Under the review lock, preserve a fetched head before accepting another."""
     path = r.folder / "observation.json"
     owner = observation_identity(r)
+    chain = [tip]
+    prior = None
     if os.path.lexists(path):
         prior = json.loads(registry.read(path))
         require(isinstance(prior, dict) and prior.get("owner") == owner, PENDING)
-        saved = prior.get("tip")
-        require(isinstance(saved, str) and re.fullmatch(source.OID, saved), PENDING)
+        successors = prior.get("successors", [])
+        require(isinstance(successors, list) and len(successors) < 16, PENDING)
+        chain = [prior.get("tip"), *successors]
+        require(
+            all(isinstance(sha, str) and re.fullmatch(source.OID, sha) for sha in chain), PENDING
+        )
+        saved = chain[-1]
         if saved != tip:
-            # The prior transfer may have finished before its witness was written.
-            # Only the previous head pin can establish that observation.
-            require(
-                git(r.store, "rev-parse", "--verify", "refs/quick/pins/" + saved) == saved, PENDING
-            )
-            witness = verified(r)
-            if not witness or relation(r, saved, witness) not in ("current", "behind"):
-                require(continuous(r, saved), PENDING)
-                remember(r, saved)
-    registry.write(path, json.dumps({"owner": owner, "tip": tip}))
+            pin = git(r.store, "for-each-ref", "--format=%(objectname)", "refs/quick/pins/" + saved)
+            if pin:
+                require(pin == saved, PENDING)
+                prove_successors(r, chain)
+                witness = verified(r)
+                if not witness or relation(r, saved, witness) not in ("current", "behind"):
+                    require(continuous(r, saved), PENDING)
+                    remember(r, saved)
+                chain = [tip]
+                prior = None
+            else:
+                require(len(chain) < 16 and tip not in chain, ANCESTRY)
+                chain.append(tip)
+    record = {"owner": owner, "tip": chain[0], "successors": chain[1:]}
+    registry.write(path, json.dumps(record))
     if download:
         try:
             source.fetch(r.store, r.repo, r.pr, base, tip)
         except source.ERRORS:
-            # No imported head means the transport failed before verification.
-            # Never discard the marker on an uncertain or partially imported ref.
             if not git(r.store, "for-each-ref", "--format=%(objectname)", "refs/quick/pins/" + tip):
-                path.unlink()
+                if prior is not None:
+                    # Roll back only this failed transport, never an older observation.
+                    registry.write(path, json.dumps(prior))
+                else:
+                    path.unlink()
             raise
     for sha in (base, tip):
         require(git(r.store, "rev-parse", "--verify", "refs/quick/pins/" + sha) == sha, PENDING)
+    prove_successors(r, chain)
     return path
 
 
