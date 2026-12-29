@@ -12,15 +12,32 @@ import pytest
 
 @pytest.mark.integration
 @pytest.mark.skipif(not shutil.which("tmux"), reason="requires tmux")
-def test_private_latency_probe():
+@pytest.mark.parametrize("menu", [(), ("--menu", "5")])
+def test_private_latency_probe(menu):
     script = Path(__file__).resolve().parents[2] / "scripts/dev/tmux-latency.py"
     result = json.loads(
         subprocess.check_output(
-            [sys.executable, str(script), "--samples", "10", "--writers", "1", "--nice", "5"],
+            [
+                sys.executable,
+                str(script),
+                "--samples",
+                "10",
+                "--writers",
+                "1",
+                "--nice",
+                "5",
+                *menu,
+            ],
             timeout=20,
         )
     )
     assert "cargo_bin" not in result
+    if menu:
+        assert result["menu"] == 5
+        for phase in ("open", "switch"):
+            assert 0 < result[phase]["p50_ms"] <= result[phase]["p95_ms"]
+    else:
+        assert "menu" not in result
     assert result["samples"] == 10 and result["writers"] == 1
     assert 0 < result["p50_ms"] <= result["p95_ms"] <= result["p99_ms"] <= result["p100_ms"]
 

@@ -487,6 +487,28 @@ The optional `--workers 1` adds a busy CPU loop. Use it only with spare
 capacity. `--nice 10` increases the nice value of synthetic generators only.
 They share system resources with other sessions.
 
+### Workspace menu and session switching
+
+Use `--menu N` to time **Ctrl+Space w** with N configured workspaces,
+two of them live, plus N/5 live synthetic Reviews. Run from a writable
+checkout on an executable filesystem. The temporary helper uses the
+checkout's runtime modules. No user sessions or configuration are needed.
+
+```bash
+for n in 5 20 50 100; do
+  for writers in 0 2; do
+    python3 -B scripts/dev/tmux-latency.py --menu "$n" --samples 20 --writers "$writers" --nice 5
+  done
+done
+```
+
+After two warm-ups, `open` measures the prefix and key through the last
+menu action reaching the PTY. `switch` measures pressing 1 or 2 until the
+other live pane's marker arrives. Top-level timings measure key echoes
+after navigation. All three use the requested sample count and nearest-rank
+percentiles. Compare repeated runs under similar load. Avoid timing gates
+in CI. Keep loaded runs within the generators' 30-second lifetime.
+
 ### Cargo profile comparison
 
 To measure typing during compilation, pass the **installed toolchain’s bin

@@ -40,70 +40,10 @@ if [[ "$action" == search ]]; then
     action=0
 fi
 [[ -z "$query" || "$query" =~ ^[A-Za-z0-9+/]+=*$ ]] || exit 1
-if ! rows="$(tmux display-message -p $'signals\t#{@orcan_valid}\t#{@orcan_tabs_permission_requested}\t#{@orcan_tabs_turn_error}\t#{@orcan_tabs_interrupted}\t#{@orcan_tabs_working}\t#{@orcan_tabs_turn_ended}' \; \
+if ! tmux display-message -p $'signals\t#{@orcan_valid}\t#{@orcan_tabs_permission_requested}\t#{@orcan_tabs_turn_error}\t#{@orcan_tabs_interrupted}\t#{@orcan_tabs_working}\t#{@orcan_tabs_turn_ended}' \; \
     list-clients -F $'#{client_name}\t#{client_height}\t#{session_id}' \; \
     list-sessions -F $'#{session_id}\t#{session_created}\t#{s/[\r\n\t]/?/:session_name}\t#{s/[\r\n\t]/?/:ORCAN_QUICK_REVIEW}\t#{s/[\r\n\t]/?/:ORCAN_WORKSPACE_NAME}\t#{s/[\r\n\t]/?/:ORCAN_WORKSPACE_ROOT}\t#{W:#{window_id}|}' |
-    orcan-workspaces bootstrap-menu "$client" "$mode" "$query")"; then
+    orcan-workspaces bootstrap-menu "$client" "$mode" "$query" "${action:-0}" "$script"; then
     [[ "$mode" != preview ]] || exit 1
     exec tmux choose-tree -Zs -t "$(tmux display-message -c "$client" -p '#{pane_id}')"
 fi
-
-labels=() commands=()
-reviews_at=-1
-reserve=6
-{
-    IFS=$'\t' read -r height client_arg
-    [[ "$height" =~ ^[0-9]+$ && "$client_arg" =~ ^[A-Za-z0-9+/]+=*$ ]] || exit 1
-    while IFS=$'\t' read -r kind target label; do
-        if [[ "$kind" == review && "$reviews_at" == -1 ]]; then
-            reviews_at=${#labels[@]}
-            reserve=8
-        fi
-        if [[ "$mode" == preview ]]; then
-            [[ "$target" =~ ^[A-Za-z0-9+/]+=*$ ]] || exit 1
-            commands+=("display-popup -E -w 90% -h 80% 'orcan-workspaces preview $target'")
-        elif [[ "$kind" == new && "$target" =~ ^[A-Za-z0-9+/]+=*$ ]]; then
-            commands+=("run-shell '$script $client_arg open $target'")
-        elif [[ "$target" =~ ^\$[0-9]+$ ]]; then
-            commands+=("switch-client -t $target")
-        else
-            exit 1
-        fi
-        labels+=(" $label")
-    done
-} <<< "$rows"
-
-page_size=$((height > reserve ? height - reserve : 1))
-offset="${action:-0}"
-[[ "${offset}" =~ ^[0-9]+$ ]] || exit 1
-title="Workspace sessions"
-toggle=" Preview Project / Next"
-next_mode=preview
-if [[ "$mode" == preview ]]; then
-    title="Preview only - choose workspace"
-    toggle=" Return to switching"
-    next_mode=switch
-fi
-[[ -z "$query" ]] || title+=" (filtered)"
-menu=(-c "${client}" -T "$title" -x C -y C)
-if (( offset > 0 )); then
-    menu+=(" Previous page" p "run-shell '${script} ${client_arg} $((offset - page_size < 0 ? 0 : offset - page_size)) $mode $query'")
-fi
-for ((i=offset; i<offset+page_size && i<${#labels[@]}; i++)); do
-    # Empty menu names are separators. A leading dash disables the heading.
-    if (( reviews_at >= 0 && (i == reviews_at || (i == offset && i > reviews_at)) )); then
-        menu+=("" "- Reviews" "" "")
-    fi
-    key=$((i-offset+1))
-    (( key < 10 )) || key=
-    menu+=("${labels[i]//#/##}" "${key}" "${commands[i]}")
-done
-if (( offset + page_size < ${#labels[@]} )); then
-    menu+=(" Next page" n "run-shell '${script} ${client_arg} $((offset + page_size)) $mode $query'")
-fi
-menu+=("$toggle" i "run-shell '$script $client_arg $offset $next_mode $query'")
-if (( ${#labels[@]} == 0 )); then
-    menu+=("- No matches" "" "")
-fi
-menu+=(" Search names" / "run-shell '$script $client_arg search $mode'")
-exec tmux display-menu "${menu[@]}"

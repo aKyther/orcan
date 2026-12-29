@@ -60,6 +60,77 @@ def probe(fd):
     return start, time.monotonic_ns()
 
 
+def menu_fixture(directory, env, count):
+    # Use the checkout's code even inside an older installed image.
+    runtime = CONFIG.parents[1] / "usr/local"
+    tool = directory / "orcan-workspaces"
+    tool.write_text(
+        (runtime / "bin/orcan-workspaces")
+        .read_text()
+        .replace('"/usr/local/lib"', repr(str(runtime / "lib")))
+    )
+    tool.chmod(0o700)
+    env.update(PATH=f"{directory}:{env['PATH']}", ORCAN_PROJECTS_ROOT=str(directory))
+    config = directory / "config.json"
+    env["ORCAN_CONFIG"] = str(config)
+    names = [f"project-{i}" for i in range(count - 2)] + ["peer", "bench"]
+    config.write_text(
+        json.dumps(
+            {"workspaces": [{"name": name, "root": str(directory / name)} for name in names]}
+        )
+    )
+
+
+def menu_sessions(directory, tmux, count):
+    menu = CONFIG / "scripts/session-switch.sh"
+    tmux("bind-key", "w", "run-shell", f"{menu} #{{q:client_name}}")
+    tmux("set-environment", "-t", "bench", "ORCAN_WORKSPACE_NAME", "bench")
+    tmux(
+        "new-session",
+        "-ds",
+        "peer",
+        "-e",
+        "ORCAN_WORKSPACE_NAME=peer",
+        sys.executable,
+        "-I",
+        "-c",
+        PROBE.replace("probe-ready", "peer-ready"),
+    )
+    for i in range(count // 5):
+        key = f"{i:064x}"
+        folder = directory / ".reviews/default" / key
+        folder.mkdir(parents=True, mode=0o700)
+        (folder / "name").write_text(f"review-{i}")
+        tmux(
+            "new-session",
+            "-ds",
+            f"review-{i}",
+            "-e",
+            f"ORCAN_QUICK_REVIEW={key}",
+            "-e",
+            f"ORCAN_WORKSPACE_NAME=review-{i}",
+            "sleep 120",
+        )
+
+
+def navigation(fd, count):
+    menus, switches = [], []
+    for i in range(count + 2):
+        key, marker = (b"1", b"probe-ready") if i % 2 else (b"2", b"peer-ready")
+        start = time.monotonic_ns()
+        os.write(fd, b"\0w")
+        receive(fd, b"Search names")
+        visible = time.monotonic_ns()
+        os.write(fd, key)
+        receive(fd, marker)
+        end = time.monotonic_ns()
+        if i >= 2:
+            menus.append((visible - start) / 1e6)
+            switches.append((end - visible) / 1e6)
+        time.sleep(0.03)
+    return {"open": percentiles(menus), "switch": percentiles(switches)}
+
+
 def measure(directory, args, profile=None):
     cmd = ["tmux", "-S", str(directory / "bench.sock"), "-f", "/dev/null"]
     env = {"PATH": os.environ["PATH"], "TERM": "xterm-256color", "HOME": str(directory)}
@@ -85,7 +156,14 @@ def measure(directory, args, profile=None):
         setup = []
         for name in ("options", "keybindings", "theme", "status"):
             setup.extend(["source-file", str(CONFIG / (name + ".conf")), ";"])
+        if args.menu:
+            tools = stack.enter_context(
+                tempfile.TemporaryDirectory(prefix=".orcan-test.menu-", dir=CONFIG.parents[2])
+            )
+            menu_fixture(Path(tools), env, args.menu)
         tmux(*setup, "new-session", "-ds", "bench", sys.executable, "-I", "-c", PROBE)
+        if args.menu:
+            menu_sessions(Path(tools), tmux, args.menu)
         load = ["worker"] * args.workers + ["writer"] * args.writers
         started = time.monotonic()
         for i, kind in enumerate(load):
@@ -117,6 +195,7 @@ def measure(directory, args, profile=None):
                 time.sleep(0.25)
                 if profile:
                     return cargo_samples(directory, args.cargo_bin, profile, master)
+                extra = navigation(master, args.samples) if args.menu else {}
                 samples = []
                 for _ in range(args.samples):
                     start, end = probe(master)
@@ -130,7 +209,7 @@ def measure(directory, args, profile=None):
                     client.wait(timeout=2)
                 except subprocess.TimeoutExpired:
                     client.kill()
-    return percentiles(samples)
+    return percentiles(samples) | extra
 
 
 def percentiles(samples):
@@ -264,13 +343,14 @@ def main():
     parser.add_argument("--workers", type=int, choices=range(5), default=0)
     parser.add_argument("--writers", type=int, choices=range(13), default=0)
     parser.add_argument("--nice", type=int, choices=range(20), default=0)
+    parser.add_argument("--menu", type=int, choices=(5, 20, 50, 100))
     parser.add_argument("--samples", type=int, default=100)
     parser.add_argument(
         "--cargo-bin", type=Path, help="real Rust toolchain bin directory for six offline builds"
     )
     args = parser.parse_args()
     if args.cargo_bin:
-        if args.workers or args.writers or args.nice or args.samples != 100:
+        if args.menu or args.workers or args.writers or args.nice or args.samples != 100:
             parser.error("Cargo trials use their own load and sampling window")
         args.cargo_bin = args.cargo_bin.resolve()
         if os.pathsep in str(args.cargo_bin) or not all(
@@ -288,7 +368,11 @@ def main():
     if not 10 <= args.samples <= 400:
         parser.error("--samples must be 10..400")
     with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
-        print(json.dumps(vars(args) | measure(Path(tmp), args)))
+        print(
+            json.dumps(
+                {k: v for k, v in vars(args).items() if v is not None} | measure(Path(tmp), args)
+            )
+        )
 
 
 if __name__ == "__main__":

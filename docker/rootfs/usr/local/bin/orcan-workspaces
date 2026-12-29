@@ -8,14 +8,7 @@ import sys
 
 sys.path.insert(0, "/usr/local/lib")
 
-from orcan.workspaces import (
-    DEFAULT_CONFIG,
-    compact_hints,
-    iter_workspaces,
-    load_config,
-    project_paths,
-    repo_names,
-)
+from orcan.workspace_config import DEFAULT_CONFIG, iter_workspaces, load_config
 
 
 def menu_workspaces():
@@ -36,13 +29,15 @@ def review_order(reviews):
 
     # Stay on the lightweight bootstrap import path. Never follow a
     # redirected registry, review directory or reservation.
-    from pathlib import Path
-
-    sandbox = Path(os.environ.get("ORCAN_PROJECTS_ROOT", ""))
+    sandbox = os.environ.get("ORCAN_PROJECTS_ROOT", "")
     instance = os.environ.get("ORCAN_NAMED_INSTANCE", "")
-    root = sandbox / ".reviews" / ("named-" + instance if instance else "default")
+    root = os.path.join(sandbox, ".reviews", "named-" + instance if instance else "default")
     try:
-        if not sandbox.is_absolute() or "/" in instance or root.resolve(strict=True) != root:
+        if (
+            not os.path.isabs(sandbox)
+            or "/" in instance
+            or os.path.realpath(root, strict=True) != root
+        ):
             root = None
     except (OSError, RuntimeError):
         root = None
@@ -51,7 +46,7 @@ def review_order(reviews):
         key, started, sid, _ = row
         if root:
             try:
-                fd = os.open(root / key, os.O_DIRECTORY | os.O_NOFOLLOW)
+                fd = os.open(os.path.join(root, key), os.O_DIRECTORY | os.O_NOFOLLOW)
                 try:
                     info = os.stat("name", dir_fd=fd, follow_symlinks=False)
                     if stat.S_ISREG(info.st_mode):
@@ -89,7 +84,63 @@ def search(screen):
             text += key
 
 
-def session_menu(client, preview=False, query=""):
+def display_menu(client, height, rows, preview, page, target_for):
+    """Build only the visible page and replace this process with the native menu."""
+    import os
+    import re
+    from binascii import b2a_base64
+
+    query, offset, script = page
+    client_arg = b2a_base64(client.encode(), newline=False).decode()
+    if not re.fullmatch(r"/[A-Za-z0-9_./-]+", script):
+        return 1
+    if not re.fullmatch(r"[A-Za-z0-9+/]*=*", query) or not offset.isdecimal():
+        return 1
+    offset = int(offset)
+    reviews = rows and rows[-1][0] == "review"
+    size = max(1, int(height) - (8 if reviews else 6))
+    mode = "preview" if preview else "switch"
+    title = "Preview only - choose workspace" if preview else "Workspace sessions"
+    if query:
+        title += " (filtered)"
+    menu = ["tmux", "display-menu", "-c", client, "-T", title, "-x", "C", "-y", "C"]
+
+    def run(args):
+        return f"run-shell '{script} {client_arg} {args}'"
+
+    if offset:
+        menu.extend([" Previous page", "p", run(f"{max(0, offset - size)} {mode} {query}")])
+    heading = False
+    for i, row in enumerate(rows[offset : offset + size], 1):
+        kind, _, label, _ = row
+        if kind == "review" and not heading:
+            menu.extend(["", "- Reviews", "", ""])
+            heading = True
+        target = target_for(row)
+        if preview or kind == "new":
+            if not re.fullmatch(r"[A-Za-z0-9+/]+=*", target):
+                return 1
+            command = (
+                f"display-popup -E -w 90% -h 80% 'orcan-workspaces preview {target}'"
+                if preview
+                else run(f"open {target}")
+            )
+        else:
+            # session_menu validated this stable tmux ID before adding the row.
+            command = f"switch-client -t {target}"
+        menu.extend([" " + label.replace("#", "##"), str(i) if i < 10 else "", command])
+    if offset + size < len(rows):
+        menu.extend([" Next page", "n", run(f"{offset + size} {mode} {query}")])
+    toggle = " Return to switching" if preview else " Preview Project / Next"
+    other = "switch" if preview else "preview"
+    menu.extend([toggle, "i", run(f"{offset} {other} {query}")])
+    if not rows:
+        menu.extend(["- No matches", "", ""])
+    menu.extend([" Search names", "/", run(f"search {mode}")])
+    os.execvp("tmux", menu)
+
+
+def session_menu(client, preview=False, query="", page=None):
     import re
     import time
     from binascii import b2a_base64
@@ -129,16 +180,20 @@ def session_menu(client, preview=False, query=""):
                 reviews.append((marker, int(started), int(sid[1:]), label))
             else:
                 live.setdefault(name or None, []).append((sid, label))
-    if not current:
+    if not current or not height.isdecimal():
         return 1
-    print(height, b2a_base64(client.encode(), newline=False).decode(), sep="\t")
+    rows = []
 
     def emit(kind, target, label, workspace=None):
+        rows.append((kind, target, label, workspace))
+
+    def target_for(row):
+        _, target, _, workspace = row
         if preview:
             from orcan.quick_context import preview_token
 
             target = preview_token(workspace, targets.get(target))
-        print(kind, target, label, sep="\t")
+        return target
 
     def running(sid, label, kind="live", workspace=None):
         if query not in label.casefold():
@@ -165,6 +220,11 @@ def session_menu(client, preview=False, query=""):
         reviews = review_order(reviews)
     for _, _, number, label in reviews:
         running(f"${number}", label, "review")
+    if page:
+        return display_menu(client, height, rows, preview, page, target_for)
+    print(height, b2a_base64(client.encode(), newline=False).decode(), sep="\t")
+    for row in rows:
+        print(row[0], target_for(row), row[2], sep="\t")
     return 0
 
 
@@ -173,13 +233,18 @@ def main() -> int:
         for fields, encoded in menu_workspaces():
             print(*fields, encoded, sep="\t")
         return 0
-    if len(sys.argv) in (3, 4, 5) and sys.argv[1] == "bootstrap-menu":
+    if len(sys.argv) in (3, 4, 5, 7) and sys.argv[1] == "bootstrap-menu":
         query = ""
-        if len(sys.argv) == 5 and sys.argv[4]:
+        if len(sys.argv) >= 5 and sys.argv[4]:
             from base64 import b64decode
 
             query = b64decode(sys.argv[4], validate=True).decode().casefold()
-        return session_menu(sys.argv[2], sys.argv[3:4] == ["preview"], query)
+        return session_menu(
+            sys.argv[2],
+            sys.argv[3:4] == ["preview"],
+            query,
+            sys.argv[4:] if len(sys.argv) == 7 else None,
+        )
     if len(sys.argv) == 3 and sys.argv[1] == "search":
         from binascii import b2a_base64
         from curses import wrapper
@@ -198,6 +263,8 @@ def main() -> int:
         return 0
 
     import argparse
+
+    from orcan.workspaces import compact_hints, project_paths, repo_names
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(

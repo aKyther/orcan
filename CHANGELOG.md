@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Ctrl+Space w** builds only the visible page of native tmux actions and preview targets. Each opening still reads current configuration and session data.
 - Authorized tab review cycles default to five rounds including the first. The managed review ceiling also defaults to five. Single reviews and managed `start` without `--rounds` still use one round.
 - Opening a workspace now refuses conflicting tmux sessions instead of replacing them. Reattaching requires the same workspace name and root.
 - In **Ctrl+Space w**, a matching unmanaged tmux session no longer hides a configured workspace or its brief preview.
