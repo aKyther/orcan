@@ -132,8 +132,16 @@ def parser():
         "history", help="Compact job history without logs; up to 100 entries"
     )
     history.add_argument("--hours", type=int, default=3)
-    storage = commands.add_parser("storage", help="Storage report and guarded TTL cleanup")
-    storage.add_argument("action", nargs="?", choices=["report", "audit", "clean"], default="report")
+    storage = commands.add_parser(
+        "storage", help="Storage report, read-only runtime plan and guarded TTL cleanup"
+    )
+    storage.add_argument(
+        "action",
+        nargs="?",
+        choices=["report", "audit", "plan", "clean"],
+        default="report",
+        help="plan estimates workspace runtime savings without Redis or deletion",
+    )
     storage.add_argument("--category", help="Limit audit to one category")
     storage.add_argument(
         "--apply", action="store_true", help="Apply expired-job cleanup; default is preview"
@@ -356,6 +364,10 @@ def main(argv=None):
                 from .storage_audit import audit
 
                 emit(audit(category=args.category))
+            elif args.action == "plan":
+                from .storage_plan import plan
+
+                emit(plan())
             elif args.action == "clean":
                 from .retention import prune
                 from .snapshots import prune_snapshots

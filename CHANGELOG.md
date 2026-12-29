@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Preview potential runtime savings by workspace with [`orcan storage plan`](docs/en/guides/background-executor.md#disk-budgets-and-bounded-output), including protection reasons and incomplete scans.
 - Skip rereading the requested task manifest when ranking related context by ID.
 - Limit the shared tmux status refresh to panes carrying an agent signal while keeping the full navigation list.
 - Match literal ownership exclusions by name and prepare each glob once per sync walk.

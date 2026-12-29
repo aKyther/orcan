@@ -1261,6 +1261,39 @@ between entries. If `incomplete` is true, rerun a single category, for example
 `orcan storage audit --category project_runtime`. Separate runs do not share
 file identities, so their totals may overlap. The audit never deletes files.
 
+Run **`orcan storage plan`** on the host or **`orcan-executor storage plan`**
+inside the running instance to estimate potential runtime savings. Both print
+JSON and work with Redis disabled. The plan has no `--apply` mode. It never
+calls cleanup or changes sync. Use `audit --category project_runtime` to
+investigate individual tools.
+
+The unit is the entire workspace runtime. A nested build root can have a
+different project hash even while its checkout is in use. A project hash
+mismatch alone never qualifies a directory for recovery.
+
+| State | Evidence |
+| --- | --- |
+| `active` | A tmux session name, its workspace marker or a held workspace lease matches. Detached sessions count. The marker survives session renames. |
+| `protected` | The runtime configuration still lists the workspace, including disabled entries. No active signal was confirmed. |
+| `candidate` | The workspace ID is absent from configuration, no session matches, the existing lease is free and the scan completed. Inspect independently before making a decision. |
+| `unknown` | The evidence is insufficient. Check the row’s `reasons` and the report’s `warnings`. |
+
+The plan reads the instance’s generated configuration. It briefly probes
+existing lease files with a nonblocking lock and never creates one. Missing
+leases, sessions without a workspace marker, unusable configuration or
+unreadable trees suppress candidate estimates across the report. An incomplete
+scan returns `incomplete: true` and `potential_bytes: null`. A complete scan
+with no candidate blocks returns zero. Limits are 150,000 entries, 256
+workspace rows, 64 directory levels below the workspace and a five-second
+budget checked between operations. Filesystem calls can take longer.
+
+`exclusive_bytes` counts allocated regular-file blocks once within each
+workspace. All hardlinks must be present in that workspace for an inode to
+contribute to `potential_bytes`. Other linked blocks appear in `shared_bytes`,
+which can overlap between rows. The scan skips symlink targets, file contents
+and directory blocks. Activity can change after observation, open files can
+retain space and filesystem snapshots or compression can affect actual savings.
+
 `orcan storage docker` reports Docker images, containers, volumes and builder
 cache using the existing build storage diagnostic. It does not delete data and
 can run without a running Orcan container. Daemon free space can be unknown

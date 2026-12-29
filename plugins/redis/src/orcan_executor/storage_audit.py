@@ -26,16 +26,30 @@ def roots():
     }
 
 
-def runtime_labels():
-    # Use the image's runtime identity rules. Nested tool roots cannot be
-    # inferred from a checkout name alone. Do not walk the source tree.
+def safe_root(path):
+    if not path.is_absolute() or not path.name or ".." in path.parts:
+        return False
+    try:
+        return not any(parent.is_symlink() for parent in reversed(path.parents))
+    except OSError:
+        return False
+
+
+def runtime_modules():
     sys.path.insert(0, "/usr/local/lib")
     try:
         from orcan import project_runtime, workspaces
-    except ImportError:
-        return {}, {}
     finally:
         sys.path.pop(0)
+    return project_runtime, workspaces
+
+
+def runtime_labels():
+    # Nested tool roots cannot be inferred from a checkout name alone.
+    try:
+        project_runtime, workspaces = runtime_modules()
+    except ImportError:
+        return {}, {}
     spaces = {}
     projects = {}
     try:
@@ -101,11 +115,7 @@ def audit(*, category=None, limit=150000, seconds=5):
             continue
         scanned.add(path)
         start = total
-        try:
-            linked = any(parent.is_symlink() for parent in reversed(path.parents))
-        except OSError:
-            linked = True
-        if not path.is_absolute() or not path.name or ".." in path.parts or linked:
+        if not safe_root(path):
             result = {"incomplete": True, "entries": 0}
         else:
             result = storage.size(path, limit=remaining, deadline=deadline, observe=observe)

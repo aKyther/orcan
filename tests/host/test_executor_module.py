@@ -179,3 +179,26 @@ def test_redis_package_rejects_invalid_pools_before_installing_programs(
     )
     assert result.returncode != 0
     assert not list((tmp_path / "programs").glob("executor-*.conf"))
+
+
+@pytest.mark.integration
+def test_storage_plan_uses_selected_instance_without_redis(tmp_path):
+    result = subprocess.run(
+        [
+            "bash",
+            "-ec",
+            """
+            source "$ORCAN_CLI_DIR/commands/storage.sh"
+            orcan_require_running_container() { printf '%s' orcan-sample; }
+            docker() { printf '%s\\n' "$@"; }
+            orcan_cmd_storage plan
+            """,
+        ],
+        env={"ORCAN_CLI_DIR": str(ROOT / "cli"), "HOME": str(tmp_path)},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert result.stdout.splitlines() == [
+        "exec", "-i", "orcan-sample", "orcan-executor", "storage", "plan"
+    ]

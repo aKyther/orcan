@@ -9,6 +9,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import time
 from contextlib import contextmanager
 from pathlib import Path
 from typing import NamedTuple
@@ -228,16 +229,29 @@ def cargo_workspace_project(project: Project, command: list[str], env: dict) -> 
     return Project(project.workspace, project.worktree, root)
 
 
-def tmux_workspace_ids() -> set[str]:
+def tmux_workspace_ids(
+    *, deadline: float | None = None, unmarked: set[str] | None = None
+) -> set[str]:
     """Include detached sessions. An unexpected tmux failure aborts cleanup."""
+
+    def timeout():
+        if deadline is None:
+            return 5
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError
+        return min(5, remaining)
+
     env = {**os.environ, "LC_ALL": "C"}
+    # The optional planning probe must preserve Unicode even in a C locale.
+    tmux = ["tmux", "-u", "-N"] if unmarked is not None else ["tmux"]
     result = subprocess.run(
-        ["tmux", "list-sessions", "-F", "#{session_id}|#{session_name}"],
+        [*tmux, "list-sessions", "-F", "#{session_id}|#{session_name}"],
         check=False,
         capture_output=True,
         text=True,
         env=env,
-        timeout=5,
+        timeout=timeout(),
     )
     if result.returncode:
         error = result.stderr.strip()
@@ -255,22 +269,21 @@ def tmux_workspace_ids() -> set[str]:
             raise ValueError("invalid tmux session listing")
         active.add(workspace_id(name))
         marker = subprocess.run(
-            ["tmux", "show-environment", "-t", session, "ORCAN_WORKSPACE_NAME"],
+            [*tmux, "show-environment", "-t", session, "ORCAN_WORKSPACE_NAME"],
             check=False,
             capture_output=True,
             text=True,
             env=env,
-            timeout=5,
+            timeout=timeout(),
         )
+        key, separator, label = marker.stdout.rstrip("\n").partition("=")
         if (
-            marker.returncode
-            and "unknown variable: ORCAN_WORKSPACE_NAME" in marker.stderr
-        ):
+            marker.returncode and "unknown variable: ORCAN_WORKSPACE_NAME" in marker.stderr
+        ) or (not marker.returncode and key == "-ORCAN_WORKSPACE_NAME"):
+            if unmarked is not None:
+                unmarked.add(name)
             continue
         marker.check_returncode()
-        key, separator, label = marker.stdout.rstrip("\n").partition("=")
-        if key == "-ORCAN_WORKSPACE_NAME":
-            continue
         if key != "ORCAN_WORKSPACE_NAME" or not separator or not label:
             raise ValueError("invalid tmux workspace marker")
         active.add(workspace_id(label))
