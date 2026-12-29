@@ -24,6 +24,7 @@ from defaults import TMUX_DEFAULTS as DEFAULT_TMUX
 from orcan.plugin_registry import catalog, validate_field, validate_selection
 from orcan.plugin_registry import resolve as resolve_plugins
 from orcan.tmux_layout import NAMES_FIELD, ROLE_PRESET, validate_names
+from settings_sync import sync_saved
 from wizard_ui import (
     ask,
     ask_yes_no,
@@ -190,13 +191,18 @@ def main() -> None:
 
     summarize(cfg)
     info()
-    if not ask_yes_no("Save these settings?", default=True):
+    sync = resolve_plugins(before)["desktop"] != resolve_plugins(cfg)["desktop"]
+    prompt = "Save and sync all settings including workspace reconciliation?" if sync else "Save these settings?"
+    if not ask_yes_no(prompt, default=not sync):
         info("Cancelled — nothing written.")
         return
 
     dump_config(config_path, cfg)
     success(f"saved {config_path}")
     info()
+    if sync:
+        sync_saved(config_path)
+        return
     changed = {key for key in before.keys() | cfg.keys() if before.get(key) != cfg.get(key)}
     if changed <= {"tmux"}:
         info("Next: orcan sync. The layout applies to new workspace sessions. Existing tabs stay as they are.")

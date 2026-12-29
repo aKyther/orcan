@@ -201,6 +201,16 @@ def validate_selection(values: dict, entries: list[dict] | None = None):
         for other in entry.get('conflicts', []):
             if values[other]['enabled']:
                 raise ValueError(f'Plugins {name} and {other} are mutually exclusive')
+        if name == 'desktop':
+            for other in ('redis', 'ttyd', 'diagnostics'):
+                settings = values.get(other, {})
+                if not settings.get('enabled'):
+                    continue
+                port = settings['port' if other == 'redis' else 'host_port']
+                if port == values[name]['host_port'] and settings['bind'] in ('127.0.0.1', '0.0.0.0', '::', '[::]', 'localhost', ''):
+                    raise ValueError(f'Virtual Desktop host port overlaps {other}')
+                if other == 'ttyd' and settings['port'] in (5900, 6080, 6081):
+                    raise ValueError('Browser terminal container port overlaps Virtual Desktop')
         if name == 'network' and not values[name]['name']:
             raise ValueError('Enabled network plugin requires a network name')
 

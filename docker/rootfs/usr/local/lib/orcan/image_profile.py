@@ -39,7 +39,8 @@ AGENTS = set(PACKAGES) | set(INSTALLERS)
 # Components already supplied by the standard Dockerfile. Optional Go/Rust
 # toolchains are independent of the runtimes needed by installed agent clients.
 BASE_COMPONENTS = {'node', 'npm', 'python', 'uv', 'git', 'openssh', 'docker',
-                   'compose', 'gh', 'glab', 'redis', 'supervisor', 'curl', 'tar', 'ttyd'}
+                   'compose', 'gh', 'glab', 'redis', 'supervisor', 'curl', 'tar', 'ttyd',
+                   'novnc', 'xvfb', 'websockify', 'x11vnc', 'openbox', 'mesa'}
 AGENT_REQUIRES = {name: ['node', 'npm'] for name in PACKAGES} | {
     'claude': ['curl'], 'cursor': ['curl', 'tar']}
 

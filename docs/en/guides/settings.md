@@ -68,6 +68,12 @@ Choose **Review and save**. Check the changes and select **Save reviewed
 settings**, **Back to editing**, or **Discard changes and close**. If settings
 changed in another terminal, reload the file before saving again.
 
+For [Virtual Desktop](plugins.md#virtual-desktop), press **Space** on the service and
+choose **Save and sync reviewed settings**. Confirm to sync the entire
+selected configuration. With a compatible prepared image, run `orcan up`
+when ready. This also applies when disabling the desktop. Other edits
+retain the ordinary save-only workflow.
+
 After saving, follow the commands shown by Settings with the same
 [instance and path selectors](../reference/cli.md#select-an-instance).
 A change to installed

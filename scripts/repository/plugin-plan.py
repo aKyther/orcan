@@ -86,6 +86,7 @@ def plan(cfg: dict, arguments: list[str], saved: dict | None = None, *, preview:
             # Validate saved settings with the same schema; credentials never enter it.
             values = resolve({'plugins':snapshot})
         else:
+            values['desktop']['enabled'] = False
             for name,variable in VARIABLES.items():
                 values[name]['enabled'] = saved.get(variable.upper(), '0') == '1'
             values['github']['hostname'] = saved.get('GITHUB_HOSTNAME') or 'github.com'
@@ -121,6 +122,7 @@ def plan(cfg: dict, arguments: list[str], saved: dict | None = None, *, preview:
     if len(startup_overlays) > 1:
         raise ValueError('Multiple plugins replace the keepalive overlay')
     exports['ORCAN_STARTUP_OVERLAY'] = next(iter(startup_overlays), '')
+    exports['ORCAN_DESKTOP_ENABLED'] = int(values['desktop']['enabled'])
     diagnostics = values['diagnostics']
     exports['ORCAN_DIAGNOSTICS_ENABLED'] = int(diagnostics['enabled'])
     if diagnostics['enabled']:

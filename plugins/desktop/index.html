@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Orcan · Virtual Desktop</title>
+<style>
+  body { margin:0; background:#10141c; color:#e7edf5; font:15px system-ui; display:flex; flex-direction:column; height:100dvh }
+  header { display:flex; gap:.7rem; align-items:center; flex-wrap:wrap; padding:.7rem 1rem; background:#192233 }
+  button { font:inherit; border:1px solid #718398; background:transparent; color:inherit; padding:.4rem .8rem; border-radius:.4rem }
+  button[aria-pressed=true] { background:#90e1cc; color:#121c26 }
+  button:disabled { opacity:.5 }
+  small { color:#fbd79d }
+  main { flex:1; min-height:0; overflow:hidden }
+</style>
+<header>
+  <strong>Orcan · Virtual Desktop</strong>
+  <button id="watch" aria-pressed="true" disabled>Watch</button>
+  <button id="play" aria-pressed="false" disabled>Play</button>
+  <button id="retry" hidden>Reconnect</button>
+  <span role="status">Connecting…</span>
+  <small>Watch is a client setting. Play shares keyboard, mouse and focus with agents and every workspace.</small>
+</header>
+<main></main>
+<script type="module" src="/desktop.js"></script>
+</html>

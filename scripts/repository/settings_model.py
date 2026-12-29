@@ -258,6 +258,10 @@ class SettingsModel:
     def effective_dirty(self):
         return self._effective_config(self.data, self.plugins()) != self._effective_config(self.original, resolve_plugins(self.original))
 
+    @property
+    def desktop_changed(self):
+        return self.plugins()['desktop'] != resolve_plugins(self.original)['desktop']
+
     def next_actions(self):
         if not self.dirty: return []
         old = self._effective_config(self.original, resolve_plugins(self.original))
@@ -283,6 +287,8 @@ class SettingsModel:
 
     def application_notes(self):
         notes = ['Reviewing a draft; saving writes desired configuration only. Running state is not inspected.']
+        if self.desktop_changed:
+            notes = ['Save and sync applies the entire reviewed config, including normal workspace reconciliation. No build, start or recreation.']
         if (TMUX_DEFAULTS | self.data.get('tmux', {})) != (TMUX_DEFAULTS | self.original.get('tmux', {})):
             notes.append('Tmux defaults changed; existing sessions are not restarted or reconfigured by saving.')
         if resolve_storage(self.data.get('storage')) != resolve_storage(self.original.get('storage')):

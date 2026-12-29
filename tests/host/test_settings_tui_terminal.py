@@ -338,3 +338,64 @@ def test_ssh_help_returns_to_the_same_plugin_without_writing(tmp_path):
     finally:
         if proc.poll() is None:proc.terminate();proc.wait(timeout=5)
         os.close(master)
+
+
+@pytest.mark.parametrize("enabled,sync_status", [(False, 0), (True, 0), (False, 7)])
+def test_named_desktop_review_confirms_sync(tmp_path, enabled, sync_status):
+    """Stop the nested CLI at the sync boundary. Never touch a runtime."""
+    home = tmp_path / "instances" / "private"
+    home.mkdir(parents=True)
+    path = home / "orcan.config.json"
+    path.write_text(json.dumps({"workspaces": [], "plugins": {"desktop": {"enabled": enabled}}}))
+    guard = tmp_path / "guard"
+    guard.write_text(
+        """docker() { exit 91; }
+if [[ ${1:-} == sync ]]; then
+    printf '%s\\n' "$CONFIG" "$ORCAN_CONFIG_FILE" "$ORCAN_HOME" "$ORCAN_NAMED_INSTANCE" > "$REPORT"
+    exit "$SYNC_STATUS"
+fi
+"""
+    )
+    report = tmp_path / "selected"
+    env = {
+        "HOME": str(tmp_path),
+        "PATH": os.environ["PATH"],
+        "ORCAN_INSTANCES_ROOT": str(tmp_path),
+        "ORCAN_DATA": str(tmp_path / "data"),
+        "TERM": "xterm-256color",
+        "BASH_ENV": str(guard),
+        "REPORT": str(report),
+        "SYNC_STATUS": str(sync_status),
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "LANG": "C.UTF-8",
+    }
+    model = tui.SettingsModel(path, home=home)
+    master, slave = pty.openpty()
+    termios.tcsetwinsize(slave, (24, 80))
+    proc = subprocess.Popen(
+        [ROOT / "bin/orcan", "--instance", "private", "settings"],
+        cwd=tmp_path, env=env, stdin=slave, stdout=slave, stderr=slave,
+    )
+    os.close(slave)
+    until = terminal_output(master, proc)
+    try:
+        until(b"Orcan settings")
+        select_row(master, model, "home", "plugins")
+        until(b"Virtual Desktop")
+        select_row(master, model, "plugins", "desktop", action=b" ")
+        until(b"unsaved")
+        os.write(master, b"r")
+        until(b"Save and sync reviewed settings")
+        assert not report.exists()
+        os.write(master, b"s")
+        until(b"Save and sync all reviewed settings now?")
+        os.write(master, b"y\n")
+        until(b"sync failed" if sync_status else b"orcan up")
+        assert (proc.wait(timeout=6) != 0) == bool(sync_status)
+        assert report.read_text().splitlines() == [str(path), str(path), str(home), "private"]
+        assert json.loads(path.read_text())["plugins"]["desktop"]["enabled"] != enabled
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        os.close(master)

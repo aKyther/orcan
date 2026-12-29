@@ -206,6 +206,9 @@ orcan_compose_up_run() {
     if [[ "${ORCAN_DIAGNOSTICS_ENABLED:-0}" == "1" ]]; then
         cmd+=(-f "${ORCAN_ROOT}/plugins/diagnostics/compose.yml")
     fi
+    if [[ "${ORCAN_DESKTOP_ENABLED:-0}" == "1" ]]; then
+        cmd+=(-f "${ORCAN_ROOT}/plugins/desktop/compose.yml")
+    fi
     if [[ -n "${agent_mount_overlay:-}" && ( "${1:-}" == config || "${1:-}" == up ) ]]; then
         "${cmd[@]}" -f - "$@" <<< "${agent_mount_overlay}"
     else

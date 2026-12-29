@@ -69,6 +69,23 @@ def check(name: str) -> dict:
                 )
             except (OSError, subprocess.TimeoutExpired):
                 detail = "executor unavailable"
+    elif name == "desktop":
+        enabled = os.environ.get("ORCAN_DESKTOP_ENABLED") == "1"
+        if enabled:
+            try:
+                result = subprocess.run(
+                    ["/usr/bin/python3", "-IB", "/opt/orcan/plugins/desktop/service.py", "check"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=10,
+                    check=False,
+                )
+                ready = result.returncode == 0
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+        detail = "Virtual Desktop disabled"
+        if enabled:
+            detail = "X11 and protected noVNC ready" if ready else "Virtual Desktop unavailable"
     elif name == "diagnostics":
         enabled = os.environ.get("ORCAN_DIAGNOSTICS_ENABLED") == "1"
         if enabled:

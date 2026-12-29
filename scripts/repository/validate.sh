@@ -21,6 +21,9 @@ require_file "Dockerfile"
 require_file "docker-compose.yml"
 require_file "plugins/docker/compose.yml"
 require_file "plugins/ttyd/compose.yml"
+for part in plugin.json compose.yml supervisor.sh supervisor.d/desktop.conf service.py runtime.sh index.html desktop.js; do
+    require_file "plugins/desktop/${part}"
+done
 require_file "plugins/redis/compose.yml"
 require_file "plugins/redis/supervisor.sh"
 require_file "plugins/redis/supervisor.py"
@@ -380,6 +383,8 @@ for script in \
     scripts/repository/git_worktrees.py \
     scripts/repository/fork_worktrees.py \
     docker/rootfs/usr/local/lib/orcan/storage_config.py \
+    plugins/desktop/service.py \
+    scripts/repository/settings_sync.py \
     plugins/redis/supervisor.py \
     scripts/repository/managed_workspace.py \
     scripts/repository/migrate_projects.py \
@@ -432,6 +437,8 @@ if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
     eval "${resolved_settings}"
     export COMPOSE_DISABLE_ENV_FILE=1
     compose_base=(docker compose --env-file /dev/null --project-name orcan)
+    ORCAN_DESKTOP_NAMESPACE=validation ORCAN_DESKTOP_RESOLUTION=1280x720 ORCAN_DESKTOP_PORT=6080 \
+        "${compose_base[@]}" -f docker-compose.yml -f "${generated_projects}" -f docker-compose.keepalive.yml -f plugins/desktop/compose.yml config --quiet
     "${compose_base[@]}" -f docker-compose.yml -f "${generated_projects}" -f plugins/redis/compose.yml config --quiet
     "${compose_base[@]}" -f docker-compose.yml -f "${generated_projects}" config --quiet
     "${compose_base[@]}" -f docker-compose.yml -f "${generated_projects}" -f plugins/docker/compose.yml config --quiet

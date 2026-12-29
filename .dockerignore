@@ -11,6 +11,7 @@ plugins/cockpit/tests/
 plugins/cockpit/smoke/
 plugins/redis/tests/
 plugins/redis/smoke/
+plugins/desktop/smoke/
 **/.venv/
 **/.venv-docs/
 **/__pycache__/

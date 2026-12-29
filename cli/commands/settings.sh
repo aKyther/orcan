@@ -11,7 +11,7 @@ orcan_cmd_settings() {
             printf 'usage: orcan settings [--cli]\n'
             printf '       orcan settings review {start,next,answer,close,memory,message,request,reply,status,retry,request-group,group-status} --help\n'
             printf '  TUI: workspaces, startup plugins, installed agent CLIs, container and tmux settings.\n'
-            printf '  Review and explicitly save one orcan.config.json. No build/start happens on save.\n'
+            printf '  Desktop changes offer Save and sync. Other edits save JSON only. No build/start on save.\n'
             printf '  --cli: use the sequential settings wizard instead.\n'
             return 0 ;;
         review)

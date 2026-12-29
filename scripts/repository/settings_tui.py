@@ -28,6 +28,7 @@ from orcan.review_settings import resolve_review
 from orcan.storage_config import resolve as resolve_storage
 from orcan.tmux_layout import NAMES_FIELD, ROLE_PRESET
 from settings_model import SettingsModel
+from settings_sync import sync_saved
 from terminal_dialog import prompt_line as _prompt_line
 from tool_config_mounts import CONFIG_ROOT
 from tool_config_mounts import resolve as resolve_tool_mounts
@@ -86,7 +87,7 @@ def detail_rows(model, page, width=100):
             'build.gradle.kts uses the Kotlin DSL bundled with Gradle; a standalone Kotlin compiler is not required for that alone.',
             'If your projects do not use Go or Rust, leave them unselected to avoid installing their toolchains.',
             'Python: Space selects one or several project runtimes; Enter makes an enabled version the default. Internal service runtimes remain separate.',
-            'Saving changes JSON only. run sync for configuration, build for image changes, then up to start. build --plan shows requirements.',
+            'Desktop changes offer Save and sync. Otherwise run sync after saving. Build for image changes, then up to start.',
             'Inspect build storage with orcan build --check-space. Low verified Docker free space warns; nothing is deleted.',
             'Inspect host image/cache usage with docker system df. --prune removes only dangling Orcan images; it does not clear BuildKit cache.',
             *[name+': '+TOOL_HELP[name] for name in sorted(TOOLS)]
@@ -136,7 +137,7 @@ def detail_rows(model, page, width=100):
         workspaces=model.data.get('workspaces',[])
         return [('manage','Open workspace manager','Save or discard this draft first' if model.dirty else 'Workspace changes have their own review/save')]+[(None,ws.get('name','unnamed'),str(len(ws.get('projects',[])))+' projects') for ws in workspaces]
     if page=='review':
-        actions = [('save', 'Save reviewed settings', 'Enter or s'),
+        actions = [('save', 'Save and sync reviewed settings' if model.desktop_changed else 'Save reviewed settings', 'Enter or s'),
                    ('back', 'Back to editing', 'Keep this draft'),
                    ('discard', 'Discard changes and close', 'Confirmation required')]
         return actions + [(None,line,'') for line in model.review()] + guidance_rows(model.application_notes(),width)
@@ -476,8 +477,10 @@ def run_screen(screen,model):
             if not model.dirty:message='No changes to save.';continue
             try:
                 model.validate()
-                if confirm(screen,'Save the reviewed settings?'):
-                    return 'saved',model.save()
+                sync = model.desktop_changed
+                prompt = 'Save and sync all reviewed settings now?' if sync else 'Save the reviewed settings?'
+                if confirm(screen, prompt):
+                    return ('sync' if sync else 'saved'), model.save()
             except (ValueError,OSError,SystemExit) as error:message=str(error)
             continue
         if key not in (' ','\n','\r',curses.KEY_ENTER,'e') or not items:continue
@@ -601,7 +604,13 @@ def main():
                 check=False,
             )
             continue
-        if action=='saved':
+        if action == 'sync':
+            print('Saved '+str(model.path), flush=True)
+            sync_saved(model.path)
+            for step in steps:
+                if step != 'orcan sync':
+                    print('Next: '+step)
+        elif action=='saved':
             print('Saved '+str(model.path))
             print('Desired configuration saved; running state was not changed or checked.')
             for step in steps:print('Next: '+step)

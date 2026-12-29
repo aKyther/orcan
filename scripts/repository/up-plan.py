@@ -97,6 +97,8 @@ def preview(config: Path, home: Path, arguments: list[str], saved_path: Path | N
             credentials.append({'plugin':name, 'action':'mount private file profile; authenticate with gh inside Orcan'})
         else:
             credentials.append({'plugin':name, 'action':'resolve host login or process credential at startup; not inspected'})
+    if plugins['desktop']['enabled']:
+        credentials.append({'plugin':'desktop','action':'fresh private password generated at service startup'})
     if plugins['ttyd']['enabled'] and (plugins['ttyd']['authentication']=='basic' or resolved['with_ttyd_auth']):
         credentials.append({'plugin':'ttyd','action':'transient terminal credential required at startup; not inspected'})
     tool_mounts = settings.get("tool_config_mounts", [])

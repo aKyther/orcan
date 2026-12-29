@@ -27,7 +27,7 @@ Find information:
   attention Show tasks, decisions and agent signals (--agents, --history, --resources, --usage, --filter, --json)
   status    Show version, file locations, running state and installed assistants
   logs      Follow container logs
-  url       Print the browser terminal address
+  url       Print the browser terminal address or use --desktop [--password]
   version   Print the Orcan version
   help      Show this help
 

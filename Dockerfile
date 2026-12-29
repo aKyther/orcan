@@ -524,6 +524,17 @@ COPY --link --from=sbt-tools /opt/sbt/ /opt/sbt/
 # Container filesystem (scripts, defaults, shell configs)
 # ------------------------------------------------------------------------------
 
+# Late runtime layer shared by all profiles. Nothing starts without the overlay.
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt,sharing=locked \
+    apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        xvfb xauth x11-utils openbox x11vnc websockify novnc fonts-dejavu-core \
+        libgl1 libgl1-mesa-dri libglx-mesa0 libegl1 libegl-mesa0 mesa-utils \
+    && test -f /usr/share/novnc/core/rfb.js \
+    && test -n "$(find /usr/lib -name swrast_dri.so -print -quit)" \
+    && for tool in Xvfb xauth xdpyinfo xprop openbox x11vnc websockify glxinfo ss; do command -v "$tool" || exit 1; done
+LABEL org.orcan.desktop="1"
+
 COPY docker/rootfs/ /
 COPY plugins/ /opt/orcan/plugins/
 

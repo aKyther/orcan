@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "id": "desktop",
+  "kind": "services",
+  "group": "services",
+  "title": "Virtual Desktop (noVNC)",
+  "enabled": false,
+  "flags": [],
+  "requires": [],
+  "conflicts": ["network"],
+  "verifier": "desktop",
+  "compose": "compose.yml",
+  "fields": {
+    "resolution": {
+      "type": "string",
+      "label": "Screen resolution",
+      "choices": ["1024x768", "1280x720", "1600x900", "1920x1080"],
+      "default": "1280x720",
+      "env": "ORCAN_DESKTOP_RESOLUTION",
+      "help": "Software rendering. Use 1280x720 for lower CPU load."
+    },
+    "host_port": {
+      "type": "integer",
+      "label": "Loopback host port",
+      "default": 6080,
+      "minimum": 1,
+      "maximum": 65535,
+      "env": "ORCAN_DESKTOP_PORT",
+      "help": "Use a different free port for each running instance."
+    },
+    "bind": {
+      "type": "string",
+      "label": "Loopback only",
+      "default": "127.0.0.1",
+      "choices": ["127.0.0.1"],
+      "hidden": true
+    }
+  },
+  "published_port": {"bind": "bind", "host": "host_port", "container": 6080},
+  "image_requires": ["python", "supervisor", "novnc", "xvfb", "websockify", "x11vnc", "openbox", "mesa"],
+  "host_requires": [],
+  "help": [
+    "Save and sync, then run orcan up with a compatible image. Run orcan url --desktop for the address.",
+    "Use orcan url --desktop --password in a private terminal. Everyone with access can control the shared screen. Play shares keyboard, mouse and focus across workspaces."
+  ],
+  "examples": ["{\"plugins\":{\"desktop\":{\"enabled\":true,\"resolution\":\"1280x720\",\"host_port\":6080}}}"]
+}

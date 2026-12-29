@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 - Guide agents to use [quiet project checks](docs/en/guides/background-executor.md#short-local-checks), share concise results and preserve independent review. Optionally summarize noisy local JUnit runs with `orcan-verify`.
+- Enable a shared, authenticated [Virtual Desktop](docs/en/guides/plugins.md#virtual-desktop) from Settings with Save and sync, then use `orcan up` and `orcan url --desktop` to watch or control graphical apps in a browser.
 - Inspect retained interactive and managed token usage by workspace, role, session or day with `orcan attention --usage` or Ctrl+T inside Attention.
 - Select project notes, decisions, tasks and file references on demand with `orcan context task` or `orcan-task-context`.
 - Sample CPU, memory and process counts with `orcan attention --resources` or Ctrl+G inside Attention.

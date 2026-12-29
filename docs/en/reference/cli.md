@@ -83,6 +83,7 @@ by `orcan setup` or Settings.
 | `orcan status` | Product version, installation (`ORCAN_ROOT`), configuration home (`ORCAN_HOME`), data (`ORCAN_DATA`), config file, container running state, and the agent manifest of the current local image tag |
 | `orcan pull` | Pull portable all-agents `orcan:<VERSION>` → `orcan:latest` |
 | `orcan publish` | Push an all-agents `orcan:latest` (**manual**; partial images are refused) |
+| `orcan url --desktop [--password]` | Show the running [Virtual Desktop](../guides/plugins.md#virtual-desktop) loopback address or reveal the password in a private terminal. |
 | `orcan url` | Print the browser terminal URL when the current startup enables it through saved settings or startup flags. See [Browser terminal address](#browser-terminal-address). |
 | `orcan enter` / `orcan go-in` | Resume the last workspace used on the tmux server, or select one with `--choose`. Use `--launcher` for Cockpit, `--scratch` for a project-free tmux session, `--shell` for zsh, or `--tmux [SESSION]` to attach to an existing session. |
 | `orcan attention [--history \| --agents \| --resources \| --usage] [--filter TEXT] [--json]` | Read [Orcan Attention](../guides/terminal-ui.md#orcan-attention) in the running container. Use [`--usage`](../guides/terminal-ui.md#inspect-token-usage) for retained tokens, `--resources` for a one-time resource sample, `--agents` for interactive signals, `--history` for [work and decisions](../guides/terminal-ui.md#search-work-history), `--filter TEXT` to match all words and `--json` for structured output. |
