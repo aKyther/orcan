@@ -546,3 +546,47 @@ def test_tmux_workspace_ids_handles_c_locale_in_detached_session(monkeypatch):
             }
         finally:
             real_run([*prefix, "kill-server"], check=False)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("arguments", "background"),
+    [
+        (["--profile", "background", "cargo", "test"], True),
+        (["--profile", "default", "cargo", "test"], False),
+        (["cargo", "test", "--profile", "background"], False),
+        (["--profile", "background", "./gradlew", "check"], True),
+    ],
+)
+def test_tool_profile_is_local(tmp_path, arguments, background):
+    wrapper = tmp_path / "orcan-project-tool"
+    wrapper.symlink_to(TOOL)
+    gradle = "./gradlew" in arguments
+    tool = tmp_path / ("gradlew" if gradle else "cargo")
+    tool.symlink_to(sys.executable)
+    script = (
+        "import os, sys\n"
+        "print(os.getpriority(os.PRIO_PROCESS, 0), *sys.argv[1:])\n"
+        "print(*(os.getenv(k, '-') for k in "
+        "('CARGO_BUILD_JOBS', 'RUST_TEST_THREADS', 'RAYON_NUM_THREADS')))\n"
+        "sys.exit(17)\n"
+    )
+    start = 3 if arguments[0] == "--profile" else 1
+    command = [wrapper, *arguments[:start], "-c", script, *arguments[start:]]
+    env = {
+        "PATH": f"{tmp_path}:{os.environ['PATH']}",
+        "PYTHONPATH": str(RUNTIME.parent / "lib"),
+        "ORCAN_CONFIG": str(tmp_path / "missing"),
+        "HOME": str(tmp_path),
+        "RUST_TEST_THREADS": "2",
+    }
+    priority = os.getpriority(os.PRIO_PROCESS, 0)
+    result = subprocess.run(
+        command, check=False, cwd=tmp_path, env=env, text=True, capture_output=True, timeout=5
+    )
+    assert result.returncode == 17, result.stderr
+    invocation, limits = result.stdout.splitlines()
+    expected = max(10, priority) if background else priority
+    assert invocation.split() == [str(expected), *arguments[start:]]
+    assert limits == ("1 2 1" if background and not gradle else "- 2 -")
+    assert os.getpriority(os.PRIO_PROCESS, 0) == priority

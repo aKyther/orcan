@@ -159,17 +159,25 @@ def run_with_descendants(command, env, lease, *, cwd=None):
 
 def main():
     name = Path(sys.argv[0]).name
+    arguments = sys.argv[1:]
+    background = False
     if name in TOOLS - {"gradlew"}:
-        tool, args = name, sys.argv[1:]
-    elif len(sys.argv) >= 2 and Path(sys.argv[1]).name in TOOLS:
-        name, args = Path(sys.argv[1]).name, sys.argv[2:]
-        tool = name
+        tool, args = name, arguments
     else:
-        print(
-            "Usage: orcan-project-tool {uv|pytest|ruff|mypy|gradle|./gradlew|sbt|cargo|rustup} [arguments]",
-            file=sys.stderr,
-        )
-        return 2
+        if arguments[:1] == ["--profile"]:
+            if arguments[1:2] not in (["default"], ["background"]):
+                print("Choose --profile default or background", file=sys.stderr)
+                return 2
+            background = arguments[1] == "background"
+            arguments = arguments[2:]
+        if not arguments or Path(arguments[0]).name not in TOOLS:
+            print(
+                "Usage: orcan-project-tool [--profile default|background] "
+                "{uv|pytest|ruff|mypy|gradle|./gradlew|sbt|cargo|rustup} [arguments]",
+                file=sys.stderr,
+            )
+            return 2
+        tool, args = Path(arguments[0]).name, arguments[1:]
 
     try:
         config = load_config()
@@ -219,13 +227,21 @@ def main():
         environment["PATH"] = os.pathsep.join(paths)
     search_path = os.pathsep.join(path for path in paths if path.rstrip("/") != SHIMS)
     if tool == "gradlew":
-        executable = shutil.which(os.path.abspath(sys.argv[1]))
+        executable = shutil.which(os.path.abspath(arguments[0]))
     else:
         executable = shutil.which(tool, path=search_path)
     if executable is None:
         print(f"orcan-project-tool: {tool} is not installed", file=sys.stderr)
         return 127
     command = [executable, *args]
+    if background:
+        # This wrapper runs in its own process. Descendants inherit its priority.
+        current = os.getpriority(os.PRIO_PROCESS, 0)
+        if current < 10:
+            os.setpriority(os.PRIO_PROCESS, 0, 10)
+        if cargo_args is not None:
+            for variable in ("CARGO_BUILD_JOBS", "RUST_TEST_THREADS", "RAYON_NUM_THREADS"):
+                environment.setdefault(variable, "1")
     if project is None:
         os.execve(executable, command, environment)
 

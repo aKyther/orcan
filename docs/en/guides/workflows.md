@@ -185,6 +185,26 @@ Detaching from tmux preserves the environment. After removing a workspace, run
 its runtime files. Removing the container also reclaims them. The shared uv
 cache survives container removal.
 
+### Background builds and checks
+
+Inside the container, choose a profile for a single command when a build
+competes with interactive work. For example, run one of these commands.
+
+```bash
+orcan-project-tool --profile background cargo test
+orcan-project-tool --profile background uv run pytest -q
+orcan-project-tool --profile background ./gradlew check
+```
+
+The wrapper raises its Linux nice value to at least 10. Its children inherit
+that priority. The shell, running agents and existing daemons stay unchanged.
+For Cargo and `rustup run TOOLCHAIN cargo`, the profile also defaults
+`CARGO_BUILD_JOBS`, `RUST_TEST_THREADS` and `RAYON_NUM_THREADS` to one.
+Existing environment values take precedence. Parallel builds may take longer.
+This profile does not reserve CPU, limit memory or move the command to a queue.
+Omit the profile or use `--profile default` for normal behavior. Options after
+the tool name belong to the tool itself.
+
 ### Gradle, sbt and Node in managed projects
 
 Use `gradle` for the installed toolchain or `orcan-project-tool ./gradlew` for a

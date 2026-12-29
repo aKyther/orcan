@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Run individual builds and checks with [lower CPU priority](docs/en/guides/workflows.md#background-builds-and-checks) using `orcan-project-tool --profile background`.
 - Show CPU and memory limits, throttling, resource pressure and free disk space in Attention Resources. Add a [private tmux latency test](docs/en/development/testing.md#native-tmux-latency).
 - Inspect the largest project runtimes and shared caches with [`orcan storage audit`](docs/en/guides/background-executor.md#storage-and-low-space-admission). Count hardlinked files once across categories.
 - Default new [tool config mounts](docs/en/guides/settings.md#tool-config-mounts) in `orcan settings` to read/write. Existing mounts keep their access mode.
