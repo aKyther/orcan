@@ -307,7 +307,8 @@ def picker(screen, client: int, server: int, state: str = "") -> None:
     curses.set_escdelay(40)
     screen.keypad(True)
     session = client_context(client, server)[1] if state else ""
-    data = snapshot()
+    panes_only = bool(state)
+    data = snapshot(panes_only=panes_only)
     view, index, query, notice = 3 if state else 0, 0, "", ""
     workspace = None
     history_loaded = False
@@ -315,9 +316,10 @@ def picker(screen, client: int, server: int, state: str = "") -> None:
     while True:
         height, width = screen.getmaxyx()
         page = max(1, height - 7)
-        if view == 1 and not history_loaded:
-            data = snapshot(history=True)
-            history_loaded = True
+        if (view == 1 and not history_loaded) or (view == 0 and panes_only):
+            history_loaded = view == 1
+            panes_only = False
+            data = snapshot(history=history_loaded)
         rows = data.rows(history=view != 0)
         if view == 2:
             rows = [
@@ -386,7 +388,8 @@ def picker(screen, client: int, server: int, state: str = "") -> None:
         elif key == "\x12":
             session = client_context(client, server)[1] if state else ""
             history_loaded = view == 1
-            data, index = snapshot(history=history_loaded), 0
+            panes_only = view in (2, 3)
+            data, index = snapshot(history=history_loaded, panes_only=panes_only), 0
         elif key == "\x15":
             query, workspace, index = "", None, 0
         elif key in ("\r", "\n", curses.KEY_ENTER) and rows:

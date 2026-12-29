@@ -420,7 +420,9 @@ Open **Ctrl+Space**, then **A**, then **Ctrl+A**. From the host, run
 `orcan attention --agents --json`. Live pane rows keep their window
 visit information in `state` and `visit_rank`. The additional fields are
 `agent`, `agent_state` and `signal_at` (UTC). The popup is a snapshot.
-Refresh to see later events.
+Refresh to see later events. The agents CLI, agent counters opened from
+the status bar and refreshes in Agents or Panes skip task, brief and
+review scans. Switching back to Attention loads those records on demand.
 
 | Last signal | What it tells you |
 | --- | --- |

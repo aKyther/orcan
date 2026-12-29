@@ -183,6 +183,24 @@ def test_counter_priority_and_linked_panes():
     assert counts == {"permission_requested": 1, "working": 1, "turn_ended": 1}
 
 
+def test_agent_cli_skips_metadata_but_keeps_workspace_names(config, tmp_path, monkeypatch, capsys):
+    def panes(sessions, warnings):
+        assert sessions[("alpha", str(tmp_path / "alpha"))] == "alpha"
+        assert len(sessions) == 3
+        return [
+            attention.Item("alpha", "tmux", "live", "coder", agent="codex"),
+            attention.Item("beta", "tmux", "live", "shell"),
+        ]
+
+    monkeypatch.setattr(attention_tmux, "live_panes", panes)
+    monkeypatch.setattr(attention.Snapshot, "workspace", lambda *a: pytest.fail("metadata scan"))
+    monkeypatch.setattr("sys.argv", ["orcan-attention", "--agents", "--json"])
+    assert attention.main() == 0
+    result = json.loads(capsys.readouterr().out)
+    assert not result["warnings"]
+    assert [row["agent"] for row in result["items"]] == ["codex"]
+
+
 def test_counter_refresh_skips_workspace_snapshot(monkeypatch):
     commands = []
 

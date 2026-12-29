@@ -328,7 +328,7 @@ class Snapshot:
         return [item for item in self.items if history or item.attention]
 
 
-def snapshot(*, history: bool = False) -> Snapshot:
+def snapshot(*, history: bool = False, panes_only: bool = False) -> Snapshot:
     from orcan.attention_tmux import live_panes
 
     result = Snapshot(include_git=history)
@@ -349,6 +349,8 @@ def snapshot(*, history: bool = False) -> Snapshot:
                 enabled.append(ws)
             if ws["root"]:
                 sessions[(ws["name"], ws["root"])] = clean(ws["name"])
+            if panes_only and not history:
+                continue
             try:
                 result.workspace(ws, config)
             except (OSError, ValueError):
@@ -416,7 +418,7 @@ def main() -> int:
         from orcan.attention_tmux import popup
 
         return popup(*args.popup, args.state)
-    data = snapshot(history=args.history)
+    data = snapshot(history=args.history, panes_only=args.agents)
     rows = [item for item in data.items if item.agent] if args.agents else data.rows(args.history)
     if args.filter:
         rows = [item for item in rows if item.matches(args.filter)]
