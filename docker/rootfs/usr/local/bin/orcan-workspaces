@@ -18,15 +18,124 @@ from orcan.workspaces import (
 )
 
 
+def menu_workspaces():
+    from binascii import b2a_base64
+
+    for ws in iter_workspaces(load_config()):
+        fields = ws["name"], ws["root"], ws["tmux_session"]
+        if ws["root"] and all(s.isprintable() for s in fields):
+            line = "\t".join(fields)
+            yield fields, b2a_base64(line.encode(), newline=False).decode()
+
+
+def review_order(reviews):
+    # Only stat the original name reservations for live reviews. review.json
+    # changes on resume and Check, and scanning the whole registry is costly.
+    import os
+    import stat
+
+    # Stay on the lightweight bootstrap import path. Never follow a
+    # redirected registry, review directory or reservation.
+    from pathlib import Path
+
+    sandbox = Path(os.environ.get("ORCAN_PROJECTS_ROOT", ""))
+    instance = os.environ.get("ORCAN_NAMED_INSTANCE", "")
+    root = sandbox / ".reviews" / ("named-" + instance if instance else "default")
+    try:
+        if not sandbox.is_absolute() or "/" in instance or root.resolve(strict=True) != root:
+            root = None
+    except (OSError, RuntimeError):
+        root = None
+
+    def created(row):
+        key, started, sid, _ = row
+        if root:
+            try:
+                fd = os.open(root / key, os.O_DIRECTORY | os.O_NOFOLLOW)
+                try:
+                    info = os.stat("name", dir_fd=fd, follow_symlinks=False)
+                    if stat.S_ISREG(info.st_mode):
+                        return info.st_mtime_ns, sid
+                finally:
+                    os.close(fd)
+            except OSError:
+                pass
+        return started * 10**9, sid
+
+    return sorted(reviews, key=created, reverse=True)
+
+
+def session_menu(client, preview=False):
+    import re
+    from binascii import b2a_base64
+
+    live = {}
+    reviews = []
+    current = None
+    targets = {}
+    for line in sys.stdin:
+        fields = line.rstrip("\n").split("\t")
+        if len(fields) == 3 and fields[0] == client:
+            _, height, current = fields
+        elif len(fields) in (5, 6):
+            sid, started, session, marker, name = fields[:5]
+            if preview:
+                targets[sid] = fields
+            if not re.fullmatch(r"\$[0-9]+", sid) or not started.isdecimal():
+                continue
+            label = "".join(c if c.isprintable() else "?" for c in name or session)
+            if re.fullmatch("[0-9a-f]{64}", marker):
+                reviews.append((marker, int(started), int(sid[1:]), label))
+            else:
+                live.setdefault(name or session, []).append((sid, label))
+    if not current:
+        return 1
+    print(height, b2a_base64(client.encode(), newline=False).decode(), sep="\t")
+
+    def emit(kind, target, label, workspace=None):
+        if preview:
+            from orcan.quick_context import preview_token
+
+            target = preview_token(workspace, targets.get(target))
+        print(kind, target, label, sep="\t")
+
+    def running(sid, label, kind="live", workspace=None):
+        title = f"> {label}  (current)" if sid == current else f"{label}  (live)"
+        emit(kind, sid, title, workspace)
+
+    # New workspaces are appended to the config. Opening one must never
+    # move it ahead of workspaces added later.
+    for workspace, encoded in reversed(list(menu_workspaces())):
+        name = workspace[0]
+        matches = live.pop(name, [])
+        if matches:
+            for sid, label in matches:
+                running(sid, label, workspace=workspace)
+        else:
+            emit("new", encoded, name + "  (new)", workspace)
+    for matches in live.values():
+        for sid, label in matches:
+            running(sid, label)
+    if len(reviews) > 1:
+        reviews = review_order(reviews)
+    for _, _, number, label in reviews:
+        running(f"${number}", label, "review")
+    return 0
+
+
 def main() -> int:
     if sys.argv[1:] == ["bootstrap-menu"]:
-        from binascii import b2a_base64
+        for fields, encoded in menu_workspaces():
+            print(*fields, encoded, sep="\t")
+        return 0
+    if len(sys.argv) in (3, 4) and sys.argv[1] == "bootstrap-menu":
+        return session_menu(sys.argv[2], sys.argv[3:] == ["preview"])
+    if len(sys.argv) == 3 and sys.argv[1] == "preview":
+        from curses import wrapper
 
-        for ws in iter_workspaces(load_config()):
-            fields = ws["name"], ws["root"], ws["tmux_session"]
-            if ws["root"] and all(s.isprintable() for s in fields):
-                line = "\t".join(fields)
-                print(line, b2a_base64(line.encode(), newline=False).decode(), sep="\t")
+        from orcan.quick_context import show_preview
+
+        wrapper(show_preview, sys.argv[2])
         return 0
 
     import argparse

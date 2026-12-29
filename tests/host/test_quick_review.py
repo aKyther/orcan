@@ -359,14 +359,15 @@ def test_private_popup(fixture, tmp_path, width, height):
         screen = Screen(width, height)
         stream = pyte.ByteStream(screen)
 
-        def expect(text, keys=b""):
+        def expect(text, keys=b"", *, absent=""):
             if keys:
                 os.write(fd, keys)
             end = time.monotonic() + 7
             while time.monotonic() < end:
                 if select.select([fd], [], [], 0.1)[0]:
                     stream.feed(os.read(fd, 65536))
-                    if text in "\n".join(screen.display):
+                    display = "\n".join(screen.display)
+                    if text in display and (not absent or absent not in display):
                         return
             pytest.fail(f"{text!r} missing on private PTY {screen.display!r}")
 
@@ -392,7 +393,25 @@ def test_private_popup(fixture, tmp_path, width, height):
             expect("Ready")
             tools = Path(env["PATH"].split(":")[0])
             stub = tools / "orcan-workspaces"
-            stub.write_text("#!/bin/sh\nprintf 'planned\\t/tmp\\tplanned\\n'\n")
+            stub.write_text(
+                (BIN / "orcan-workspaces")
+                .read_text()
+                .replace('"/usr/local/lib"', repr(str(BIN.parent / "lib")))
+            )
+            config = Path(env["ORCAN_CONFIG"])
+            initial = json.loads(config.read_text())
+
+            def configure(*names):
+                config.write_text(
+                    json.dumps(
+                        {
+                            **initial,
+                            "workspaces": [{"name": n, "root": str(tmp_path / n)} for n in names],
+                        }
+                    )
+                )
+
+            configure("second", "home", "planned")
             stub.chmod(0o700)
             assert shutil.which("orcan-workspaces", path=env["PATH"]) == str(stub)
             menu = tools / "session-switch.sh"
@@ -402,11 +421,68 @@ def test_private_popup(fixture, tmp_path, width, height):
                 .replace("/etc/tmux/scripts/session-switch.sh", str(menu))
             )
             menu.chmod(0o700)
+            tmux("set-option", "-g", "popup-border-lines", "rounded")
             tmux("bind-key", "w", "run-shell", f"{menu} #{{q:client_name}}")
-            expect("planned  (new)", b"\x00w")
-            assert "Reviews" not in "\n".join(screen.display)
-            os.write(fd, b"\x1b")
-            expect("Ready")
+            expect("second  (live)", b"\x00w")
+            listing = "\n".join(screen.display)
+            assert (
+                listing.index("planned  (new)")
+                < listing.index("> home  (current)")
+                < listing.index("second  (live)")
+            )
+            assert "Reviews" not in listing
+            brief = tmp_path / "planned/.orcan/session-brief.md"
+            brief.parent.mkdir(parents=True)
+            brief.write_text("Project: Planned\nNext: #{session_name} $(touch BAD)\nPRIVATE_BODY")
+            expect("Preview only", b"i")
+            expect("Next: #{session_name} $(touch BAD)", b"1")
+            assert "PRIVATE_BODY" not in str(screen.display) and not (tmp_path / "BAD").exists()
+            assert not (tmp_path / "selected").exists()
+            expect("Ready", b"\x1b", absent="╭")
+            expect("Preview Project / Next", b"\x00w")
+            expect("Preview only", b"i")
+            brief.parent.parent.rename(tmp_path / "original")
+            brief.parent.mkdir(parents=True)
+            brief.write_text("Project: REPLACED")
+            expect("Target unavailable", b"1")
+            assert "REPLACED" not in str(screen.display)
+            expect("Ready", b"\r", absent="╭")
+            home = tmp_path / "home"
+            home.mkdir(exist_ok=True)
+            home.chmod(0o775)
+            tmux("set-environment", "-t", "home", "ORCAN_WORKSPACE_NAME", "home")
+            tmux("set-environment", "-t", "home", "ORCAN_WORKSPACE_ROOT", str(home))
+            expect("Preview Project / Next", b"\x00w")
+            expect("Preview only", b"i")
+            expect("No safe current brief", b"2")
+            expect("Ready", b"\r", absent="╭")
+            (home / ".orcan").mkdir()
+            (home / ".orcan/session-brief.md").write_text("Project: Live\nNext: Stay here")
+            expect("Preview Project / Next", b"\x00w")
+            expect("Preview only", b"i")
+            expect("Next: Stay here", b"2")
+            expect("Ready", b"\r", absent="╭")
+            # Restore the unmanaged fixture before the later prune-orphans test.
+            tmux("set-environment", "-ut", "home", "ORCAN_WORKSPACE_NAME")
+            tmux("set-environment", "-ut", "home", "ORCAN_WORKSPACE_ROOT")
+            expect("Preview Project / Next", b"\x00w")
+            opener = tools / "cursor-tmux-workspace-attach"
+            opener.write_text(
+                '#!/bin/sh\nprintf "%s\\n" "$ORCAN_TMUX_SWITCH_CLIENT" "$@" > "$HOME/selected"\n'
+            )
+            opener.chmod(0o700)
+            os.write(fd, b"1")
+            expect("Ready", absent="Workspace sessions")
+            for _ in range(60):
+                if (tmp_path / "selected").exists():
+                    break
+                time.sleep(0.05)
+            assert (tmp_path / "selected").read_text().splitlines() == [
+                tmux("list-clients", "-t", "home", "-F", "#{client_name}"),
+                "planned",
+                str(tmp_path / "planned"),
+                "planned",
+            ]
             expect("group/payments", b"\x00R")
             if width == 120:
                 expect("PR number", b"pay\r")
@@ -445,25 +521,65 @@ def test_private_popup(fixture, tmp_path, width, height):
             )
             switched("home")
             expect("Ready")
-            expect("Reviews", b"\x00w")
+            # Reopen an older review last. Session age and name both disagree
+            # with reservation order, even after the newer session was renamed.
+            older = "a" * 64
+            folder = registry.registry() / older
+            folder.mkdir(mode=0o700)
+            registry.write(folder / "name", "100-older")
+            os.utime(folder / "name", (100, 100))
+            tmux(
+                "new-session",
+                "-ds",
+                "aaa",
+                "-e",
+                "ORCAN_QUICK_REVIEW=" + older,
+                "-e",
+                "ORCAN_WORKSPACE_NAME=100-older",
+                "sleep 60",
+            )
+            expect("100-older  (live)", b"\x00w")
             listing = "\n".join(screen.display)
             assert (
-                listing.index("planned  (new)") < listing.index("Reviews") < listing.index(r.name)
+                listing.index("planned  (new)")
+                < listing.index("Reviews")
+                < listing.index(r.name)
+                < listing.index("100-older")
             )
+            review_info = r.root / ".orcan"
+            review_info.mkdir(exist_ok=True)
+            (review_info / "session-brief.md").write_text(
+                "Project: Review\nNext: Verify pins\nSECRET"
+            )
+            expect("Preview only", b"i")
+            expect("Next: Verify pins", b"4")
+            assert "SECRET" not in str(screen.display)
+            switched("home")
+            expect("Ready", b"\x1b", absent="╭")
+            expect("Reviews", b"\x00w")
             if width == 80:
                 os.write(fd, b"4")
             else:
                 os.write(fd, b"\x1b")
-                expect("Ready")
-                stub.write_text(
-                    "#!/bin/sh\n"
-                    + "".join(f"printf 'planned{n}\\t/tmp\\tp{n}\\n'\n" for n in range(height - 10))
-                )
+                expect("Ready", absent="Workspace sessions")
+                configure("second", "home", *(f"planned{n}" for n in range(height - 10)))
                 expect("Next page", b"\x00w")
+                expect("Preview only", b"i")
+                expect("Reviews", b"n")
+                expect("Return to switching", b"p")
+                expect("Workspace sessions", b"i")
                 expect("Reviews", b"n")
                 assert "Previous page" in "\n".join(screen.display)
                 os.write(fd, b"1")
             switched("moved")
+            expect("ReviewReady")
+            tmux("kill-session", "-t", "aaa")
+            (folder / "name").unlink()
+            folder.rmdir()
+            configure("second", "home", "planned")
+            expect("(current)", b"\x00w")
+            assert "> " + r.name + "  (current)" in "\n".join(screen.display)
+            os.write(fd, b"\x1b")
             expect("ReviewReady")
             tmux(
                 "switch-client",
@@ -2336,6 +2452,34 @@ def test_bootstrap_menu_encodes_real_config(fixture):
     assert fields == base64.b64decode(encoded, validate=True) == plain
     assert b"disabled" not in plain
 
+    # A renamed session keeps its position by workspace label. The invoking
+    # client determines the current mark, even with multiple clients.
+    cfg = Path(env["ORCAN_CONFIG"])
+    data = json.loads(cfg.read_text())
+    data["workspaces"] += [
+        {"name": "middle", "root": "/middle"},
+        {"name": "latest", "root": "/latest"},
+    ]
+    cfg.write_text(json.dumps(data))
+    live = (
+        "other\t24\t$9\nclient\t30\t$2\n"
+        "$9\t300\tfirst\t\tdemo #1\n"
+        "$2\t100\trenamed\t\tlatest\n"
+        f"$4\t400\taa\t{'a' * 64}\tolder\n"
+        f"$3\t500\tzz\t{'b' * 64}\tnewer\n"
+    )
+    output = subprocess.check_output(
+        [bootstrap, "bootstrap-menu", "client"], env=env, input=live, text=True, timeout=5
+    ).splitlines()
+    assert output[0].split("\t")[0] == "30"
+    assert output[1] == "live\t$2\t> latest  (current)"
+    assert base64.b64decode(output[2].split("\t")[1]) == b"middle\t/middle\tmiddle"
+    assert output[3:] == [
+        "live\t$9\tdemo #1  (live)",
+        "review\t$3\tnewer  (live)",
+        "review\t$4\tolder  (live)",
+    ]
+
 
 def test_refresh_base_only_preserves_comparison(fixture, tmp_path):
     _, _, update = fixture
@@ -3470,3 +3614,89 @@ def test_context_pin_integrity(fixture, target):
     source.git(r.store, "update-ref", ref, sha)
     context_cli(env, *cmd, head)
     assert context_cli(env, "context", r.key)["reason"] == "incremental"
+
+
+def test_workspace_preview_reads_only_selected(fixture, tmp_path, monkeypatch, capsys):
+    import io
+    import runpy
+    import sys
+
+    from orcan import quick_context
+
+    env, _, _ = fixture
+    cfg = Path(env["ORCAN_CONFIG"])
+    rows = []
+    for name in ("alpha", "beta"):
+        root = tmp_path / name
+        (root / ".orcan").mkdir(parents=True)
+        (root / ".orcan/session-brief.md").write_text(f"Project: {name}\nNext: Test\nPRIVATE_BODY")
+        rows.append({"name": name, "root": str(root)})
+    cfg.write_text(json.dumps({"workspaces": rows}))
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    menu = runpy.run_path(str(BIN / "orcan-workspaces"))["session_menu"]
+    calls = []
+    real = os.open
+
+    def track(path, *args, **kwargs):
+        if path == "session-brief.md":
+            calls.append(path)
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", track)
+    for preview in (False, True):
+        monkeypatch.setattr(sys, "stdin", io.StringIO("client\t24\t$0\n"))
+        assert menu("client", preview) == 0
+        output = capsys.readouterr().out
+        assert not calls and "PRIVATE_BODY" not in output
+    token = output.splitlines()[1].split("\t")[1]
+    assert quick_context.preview_fields(token) == ("beta", {"Project": "beta", "Next": "Test"})
+    assert len(calls) == 1
+    brief = tmp_path / "beta/.orcan/session-brief.md"
+    brief.unlink()
+    brief.symlink_to(tmp_path / "alpha/.orcan/session-brief.md")
+    assert quick_context.preview_fields(token) == ("beta", None)
+    rows[1]["root"] = str(tmp_path / "alpha")
+    cfg.write_text(json.dumps({"workspaces": rows}))
+    with pytest.raises(source.Refused):
+        quick_context.preview_fields(token)
+
+
+def test_workspace_preview_group_writable_root(fixture, tmp_path):
+    from orcan import quick_context
+
+    env, _, _ = fixture
+    root = tmp_path / "ordinary"
+    folder = root / ".orcan"
+    brief = folder / "session-brief.md"
+    folder.mkdir(parents=True)
+    brief.write_text("Project: Local\nNext: Verify\nPRIVATE")
+    root.chmod(0o775)
+    folder.chmod(0o755)
+    brief.chmod(0o600)
+    ws = {"name": "demo", "root": str(root)}
+    Path(env["ORCAN_CONFIG"]).write_text(json.dumps({"workspaces": [ws]}))
+    target = ("demo", str(root), "demo")
+    token = quick_context.preview_token(target, None)
+    assert token != "unavailable"
+    assert quick_context.preview_fields(token) == ("demo", {"Project": "Local", "Next": "Verify"})
+    folder.chmod(0o775)
+    assert quick_context.preview_fields(token) == ("demo", None)
+    folder.chmod(0o755)
+    root.chmod(0o777)
+    assert quick_context.preview_token(target, None) == "unavailable"
+    with pytest.raises(source.Refused):
+        quick_context.preview_fields(token)
+    root.chmod(0o775)
+    original = tmp_path / "original"
+    root.rename(original)
+    root.symlink_to(original)
+    assert quick_context.preview_token(target, None) == "unavailable"
+    root.unlink()
+    root.mkdir()
+    with pytest.raises(source.Refused):
+        quick_context.preview_fields(token)
+
+    r = opened()
+    r.root.chmod(0o775)
+    live = ["$1", "123", "review", r.key, r.name, str(r.root)]
+    assert quick_context.preview_token(None, live) == "unavailable"

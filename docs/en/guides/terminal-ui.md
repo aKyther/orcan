@@ -174,10 +174,27 @@ Close the popup and press **Ctrl+Space L** to return to this client's
 last session. Both sessions keep running. This uses the native tmux
 binding. If the previous session closed, choose another with **Ctrl+Space w**.
 
-Use **Ctrl+Space w** to switch between live sessions. Regular sessions and
-configured workspaces marked **(new)** come first. A **Reviews** heading
-appears only for live review sessions. The separator and heading have no
-selection number. Renaming a session keeps its review marker.
+Use **Ctrl+Space w** to switch workspaces. The last workspace added is
+first, whether open or closed. The menu reads the configuration in reverse
+order, so manually reordering that list changes the menu too. **> (current)**
+marks this client's session. **(live)** means a session exists, even when
+detached. **(new)** starts a session on selection. Other live sessions
+follow the configured workspaces.
+
+Press **i** in the menu, then select a workspace or live review by number
+or with **Enter** to preview its current **Project** and **Next** without
+starting or switching sessions. **Esc** or **Enter** closes the preview.
+Before selecting, **i** toggles back to switching. Paging works in both
+modes. Only the selected brief is read, and only its leading headers are
+shown. Missing or unsafe briefs and changed targets may be unavailable.
+Unmanaged sessions have no trusted workspace brief.
+
+The **Reviews** section appears only for live Quick Reviews. Newest
+reservations come first, even after reopening or renaming a session.
+Orcan uses the timestamp of the original name reservation, falling back
+to session creation time when unavailable. The separator and heading
+have no selection number. For the full review scope and local changes,
+see [main PR context](#main-pr-context).
 
 In Inbox, press **Enter** to request up to 50 open PRs requesting your
 review on the selected host. Press **Enter** on a result to look for a

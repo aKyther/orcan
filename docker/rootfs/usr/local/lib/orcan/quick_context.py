@@ -5,6 +5,7 @@ import os
 import re
 import stat
 import time
+from contextlib import contextmanager
 
 from orcan import quick_branch as branch
 from orcan import quick_git as source
@@ -97,13 +98,19 @@ def scope(r):
 
 
 def brief(r):
+    try:
+        with registry._directory_fd(r.root) as root:
+            return brief_at(root)
+    except ERRORS:
+        return None
+
+
+def brief_at(root):
+    """Project/Next only, relative to a verified open workspace directory."""
     from orcan.attention import brief_fields
 
     try:
-        with (
-            registry._directory_fd(r.root) as root,
-            registry._directory_fd(".orcan", root) as folder,
-        ):
+        with registry._directory_fd(".orcan", root) as folder:
             fd = os.open(
                 "session-brief.md", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder
             )
@@ -409,3 +416,122 @@ def view(screen, r):
             data = load()
             note = "Marked locally. No GitHub approval."
             offset = 0
+
+
+@contextmanager
+def preview_root(path, workspace):
+    if not workspace:
+        with registry._directory_fd(registry.directory(path)) as fd:
+            yield fd
+        return
+
+    # Configured roots may be group-writable. Walk by descriptor so even
+    # a replaced parent cannot redirect the lookup through a symlink.
+    require(path.is_absolute() and ".." not in path.parts)
+    flags = os.O_DIRECTORY | os.O_NOFOLLOW | os.O_PATH
+    fd = os.open("/", flags)
+    try:
+        for part in path.parts[1:]:
+            parent, fd = fd, os.open(part, flags, dir_fd=fd)
+            os.close(parent)
+        info = os.fstat(fd)
+        require(info.st_uid == os.getuid() and not info.st_mode & stat.S_IWOTH)
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def preview_token(workspace, live):
+    """Snapshot directory identity in preview mode without opening any briefs."""
+    import base64
+    from pathlib import Path
+
+    try:
+        if workspace:
+            path = Path(workspace[1])
+        else:
+            require(live and len(live) == 6 and registry.KEY.fullmatch(live[3]))
+            path = Path(live[5])
+            require(
+                path.parent == registry.registry() / live[3]
+                and re.fullmatch("workspace-[0-9a-f]{16}", path.name)
+            )
+        require(path.is_absolute())
+        with preview_root(path, workspace) as fd:
+            info = os.fstat(fd)
+        payload = [workspace, live, info.st_dev, info.st_ino]
+        return base64.b64encode(json.dumps(payload).encode()).decode()
+    except ERRORS:
+        return "unavailable"
+
+
+def preview_fields(token):
+    import base64
+    from pathlib import Path
+
+    from orcan.tmux_popup import tmux
+    from orcan.workspaces import iter_workspaces, load_config
+
+    workspace, live, dev, ino = json.loads(base64.b64decode(token, validate=True))
+    if live:
+        sid, _started, _session, key, label, root = live
+        require(re.fullmatch(r"\$[0-9]+", sid))
+        current = tmux(
+            "display-message",
+            "-p",
+            "-t",
+            sid + ":",
+            "#{session_id}\t#{session_created}\t#{session_name}\t#{ORCAN_QUICK_REVIEW}\t#{ORCAN_WORKSPACE_NAME}\t#{ORCAN_WORKSPACE_ROOT}",
+        )
+        require(current.split("\t") == live)
+    if workspace:
+        name, raw, target = workspace
+        matches = [ws for ws in iter_workspaces(load_config()) if ws["name"] == name]
+        require(
+            len(matches) == 1 and (matches[0]["root"], matches[0]["tmux_session"]) == (raw, target)
+        )
+        require(not live or (not key and label == name and root == raw))
+        path = Path(raw)
+    else:
+        require(live and registry.KEY.fullmatch(key))
+        review = registry.lookup(key)
+        require(review and review.name == label and str(review.root) == root)
+        name, path = review.name, review.root
+    require(path.is_absolute() and name.isprintable())
+    with preview_root(path, workspace) as fd:
+        info = os.fstat(fd)
+        require((dev, ino) == (info.st_dev, info.st_ino))
+        return name, brief_at(fd)
+
+
+def show_preview(screen, token):
+    import curses
+    import textwrap
+
+    from orcan.tmux_popup import draw
+
+    try:
+        name, fields = preview_fields(token)
+    except ERRORS:
+        name, fields = "Target unavailable or changed", None
+    curses.set_escdelay(40)
+    while True:
+        height, width = screen.getmaxyx()
+        screen.erase()
+        draw(screen, 0, "Brief preview - " + name, curses.A_BOLD)
+        y = 2
+        if not fields:
+            draw(screen, y, "No safe current brief available.")
+        else:
+            for label in ("Project", "Next"):
+                line = label + ": " + (fields.get(label) or "-")
+                for part in textwrap.wrap(
+                    line, max(1, (width - 2) // (1 if line.isascii() else 2))
+                ):
+                    if y < height - 1:
+                        draw(screen, y, part)
+                    y += 1
+                y += 1
+        draw(screen, height - 1, "Esc / Enter close   Read only")
+        if screen.get_wch() in ("\x1b", "\n", "\r", curses.KEY_ENTER):
+            return

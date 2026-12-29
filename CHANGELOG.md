@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Ctrl+Space w** lists newly added workspaces first, marks the current client’s session and distinguishes live sessions from new ones. Live Reviews stay in a separate section, newest first. Press **i** and choose a workspace or review to preview Project and Next without switching.
 - In tmux clients narrower than 120 columns, **Run**, **Ask** and **End** give their space to window tabs. Agent markers and shortcuts remain available.
 - Quick Review now requires `--base-branch` for `mark-reviewed` and shows the branch in the confirmation popup. Missing or mismatched Git pins block marking and require a full review.
 - Inspect [Quick Review context](docs/en/guides/terminal-ui.md#main-pr-context) before resuming with **Ctrl+G → V** or `orcan-quick-review context`. See current brief headers, local work and the delta since an explicitly marked pair. GitHub notes and CI require a separate request. Marking is local and grants no approval.
