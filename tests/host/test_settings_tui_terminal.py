@@ -193,8 +193,8 @@ def test_settings_terminal_selection_review_save_and_cancel(tmp_path,save,save_k
         os.close(master)
 
 
-@pytest.mark.parametrize('conflict', [False, True])
-def test_tool_mounts_terminal_draft(tmp_path, conflict):
+@pytest.mark.parametrize('conflict,access', [(False, 'rw'), (False, 'ro'), (True, 'rw')])
+def test_tool_mounts_terminal_draft(tmp_path, conflict, access):
     host_home = tmp_path / 'host'
     for tool in ('existing', 'existing ', 'obsolete', 'polarion', 'untouched'):
         (host_home / '.config' / tool).mkdir(parents=True)
@@ -251,7 +251,10 @@ def test_tool_mounts_terminal_draft(tmp_path, conflict):
         until(b'~/.config/missing')
         os.write(master, b'\x7f' * len('~/.config/missing') + b'~/.config/polarion\n')
         until(b'polarion')
-        os.write(master, b'jjj\n')
+        if access == 'ro':
+            os.write(master, b'jj\nj\n')
+        else:
+            os.write(master, b'jjj\n')
         until(b'Edit polarion')
         # Cancel an access change on the entry that will remain in the draft.
         os.write(master, b'jjj\njj\njjj\n')
@@ -277,7 +280,7 @@ def test_tool_mounts_terminal_draft(tmp_path, conflict):
             assert json.loads(path.read_text())['tool_config_mounts'] == [
                 {'source': '~/.config/existing ', 'tool': 'renamed', 'access': 'rw'},
                 untouched,
-                {'source': '~/.config/polarion', 'tool': 'polarion'},
+                {'source': '~/.config/polarion', 'tool': 'polarion', 'access': access},
             ]
         assert default_path.read_text() == '{"workspaces":[]}'
         assert not (tmp_path / 'mounts').exists()

@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Default new [tool config mounts](docs/en/guides/settings.md#tool-config-mounts) in `orcan settings` to read/write. Existing mounts keep their access mode.
 - Save [ownership exclusions](docs/en/guides/settings.md#sync-ownership-exclusions) for files, directories and name patterns in `orcan settings` so every `orcan sync` applies them.
 - Clarify [review handoffs between tabs](docs/en/guides/settings.md#close-a-review-between-tabs), including ownership, priorities, reply routes and fixes awaiting review after the last round.
 - Guide agents to use [quiet project checks](docs/en/guides/background-executor.md#short-local-checks), share concise results and preserve independent review. Optionally summarize noisy local JUnit runs with `orcan-verify`.

@@ -149,8 +149,10 @@ directory such as `~/.config/polarion`. Settings suggests a tool name from the
 directory's basename. You can edit the name and check the destination under
 `/home/developer/.config` before applying the change.
 
-New mounts are read-only. Select **Access** to switch to read/write if the tool
-needs to modify the host directory. Choose **Apply to draft** when ready. If
+**Add mount** defaults to **Read/write**. Processes in the container can
+modify or delete host files through this mount. Select **Access** to switch
+to **Read-only**. Existing entries keep their access mode, including read-only
+entries with no explicit `access` field. Choose **Apply to draft** when ready. If
 validation fails, correct the fields in the same form. To delete an entry,
 open it and choose **Remove mount**. **Cancel** or **Escape** keeps the draft
 as it was before opening the form.

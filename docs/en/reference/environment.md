@@ -82,8 +82,9 @@ be able to see the same Linux path. Whole home or `.config` mounts,
 symlinked paths, and destinations overlapping Orcan, an agent, or another
 mount are rejected.
 
-Read-only is the default. Choose `rw` only if the container tool should
-edit the original files on the host. Read-only applies to that bind.
+**Add mount** in `orcan settings` defaults to `"access": "rw"`, allowing
+changes to the original files on the host. Select `ro` for read-only access.
+JSON entries without `access` remain read-only. Read-only applies to that bind.
 The same files can still be writable through another mount, such as a
 managed project directory. The startup plan warns when its listed writable
 sources overlap a read-only tool source. A bind hides files already present

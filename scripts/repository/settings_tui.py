@@ -151,7 +151,7 @@ def detail_rows(model, page, width=100):
                 f'edit:{index}', f'Edit {entry["tool"]}',
                 f'{entry["source"]} → {entry["target"]} ({mount_access_label(entry["access"])})',
             ) for index, entry in enumerate(resolve_tool_mounts(model.data.get('tool_config_mounts', [])))),
-        ] + guidance_rows(['Read-only by default. Save, Sync, then recreate the container.'], width)
+        ] + guidance_rows(['New mounts allow writes to host files. Choose Read-only to prevent writes through this mount.'], width)
     if page=='workspaces':
         workspaces=model.data.get('workspaces',[])
         return [('manage','Open workspace manager','Save or discard this draft first' if model.dirty else 'Workspace changes have their own review/save')]+[(None,ws.get('name','unnamed'),str(len(ws.get('projects',[])))+' projects') for ws in workspaces]
@@ -391,7 +391,10 @@ def mount_access_label(access):
 
 def edit_tool_mount(screen, model, index=None):
     mounts = model.data.get('tool_config_mounts', [])
-    entry = mounts[index].copy() if index is not None else {'source': '', 'tool': ''}
+    entry = (
+        mounts[index].copy() if index is not None
+        else {'source': '', 'tool': '', 'access': 'rw'}
+    )
     title = 'Edit tool config mount' if index is not None else 'Add tool config mount'
     suggest_name = index is None
     selected = top = 0
@@ -439,7 +442,7 @@ def edit_tool_mount(screen, model, index=None):
             elif field == 'access':
                 if access == 'ro':
                     entry['access'] = 'rw'
-                elif index is not None and 'access' in mounts[index]:
+                elif index is None or 'access' in mounts[index]:
                     entry['access'] = 'ro'
                 else:
                     entry.pop('access')
