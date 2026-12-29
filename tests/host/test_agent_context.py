@@ -51,6 +51,12 @@ def test_workspace_matrix(tmp_path, selected):
     assert "Check that the selected pane is ready" in review
     assert "message command below, and report delivery" in review
     assert "draft or copy-ready prompt in chat" in review
+    assert "one owner for each deliverable" in agents
+    assert "APPROVED, CHANGES_REQUESTED or BLOCKED" in review
+    assert "APPROVE, CHANGES_REQUESTED or an authorized QUESTION" in review
+    assert "PENDING_FINAL_REVIEW" in review and "reviewed and current SHAs" in review
+    assert "tracked request, use the supplied reply command once" in review
+    assert "Never extend the round limit yourself" in review
     for name in ["CLAUDE.md", ".claudeignore", ".claude/settings.json"]:
         assert (root / name).is_file() == ("claude" in selected), name
     for name in [

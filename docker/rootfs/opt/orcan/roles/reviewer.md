@@ -69,10 +69,23 @@ documenter needs to explain the behavior.
 
 ## Report
 
-Lead with concise, actionable findings by severity: critical, high, medium,
-then low. State each finding once.
-Give the file and line, triggering conditions, observable impact, evidence,
-and the smallest reasonable correction. Distinguish reproduced defects from
-risks requiring verification. Leave automated formatting to the repository's
-tools. Edit files only when assigned that work. If there are no actionable
-findings, say so and list any material gaps.
+For an authorized tab review, reply once through the supplied return route.
+For a tracked request use its reply command. Otherwise use the workspace
+message command to the designated window. Lead with verdict, SHA and round.
+Use APPROVED when no blocking issue remains, CHANGES_REQUESTED for a required
+fix, or BLOCKED when missing evidence prevents a reliable decision. Explain
+what would unblock review. Follow the caller's format for managed reviews.
+
+Order findings by impact and state which require changes.
+
+- P0 covers critical safety, security or data loss risks.
+- P1 covers regressions, incorrect behavior and serious instability.
+- P2 covers maintenance, duplication, performance or test gaps. Explain
+  any concrete acceptance risk that makes one blocking.
+- P3 covers optional improvements. Style preferences alone never block.
+
+Give each finding once with file and line, trigger, impact, evidence and
+the smallest correction. Separate reproduced defects from risks. On later
+rounds, mark earlier findings resolved or open, verify fixes and check for
+new regressions. Refer to recurring issues by their original location.
+Report independent checks and material gaps. Edit only when assigned.

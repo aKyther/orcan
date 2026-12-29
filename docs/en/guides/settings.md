@@ -322,19 +322,20 @@ review. Use a local base ref and the commit you want reviewed. Send the
 scope, checks you ran, where to reply, and the agreed limits.
 
 ```bash
-revision=$(git rev-parse HEAD)
-orcan-review message --to reviewer --text "Review $revision against local origin/main. Scope: documented startup flags. I ran the focused CLI tests and docs check. One review round, no edits. Reply to coder."
+base=$(git rev-parse --verify 'origin/main^{commit}') &&
+revision=$(git rev-parse --verify 'HEAD^{commit}') &&
+orcan-review message --to reviewer --text "Review $base..$revision. Verify that the documented startup flags work. I ran the focused CLI tests and docs check. Round 1/1, no edits. Reply to coder."
 ```
 
 From the reviewer tab, send the verdict and evidence back to the coder.
 For example, after running the checks:
 
 ```bash
-revision=$(git rev-parse HEAD)
-orcan-review message --to coder --text "APPROVE $revision. The focused CLI tests and docs check passed independently."
+orcan-review message --to coder --text "APPROVED ${revision:?Set revision to the reviewed SHA} 1/1. Focused CLI and docs checks passed independently."
 ```
 
-Use the reviewed SHA in the reply if the checkout moved. On a host tmux
+Set `revision` in the reviewer shell to the exact SHA from the request, even
+if the checkout has moved. On a host tmux
 session, use `orcan settings review message` with the same arguments. Use
 `./bin/orcan settings review message` when testing from the Orcan source checkout.
 
@@ -355,6 +356,45 @@ Ask the current agent to send work by role or exact tab name. For example,
 “Write to coder with a plan and have them work with reviewer” authorizes the
 agent to send the plan and coordination instructions in the same turn.
 Ask for a draft or copy-ready prompt to keep the message in chat.
+
+### Close a review between tabs
+
+The assistant names the owner, acceptance case, authorized reviewers, limits
+and return path. The coder owns implementation and fixes. Name a documenter
+only when documentation and delegation are in scope. These instructions guide
+the agents. Orcan does not start a review or grant editing rights on its own.
+
+The reviewer independently checks the decisive case and replies once through
+the requested route. Use the reviewed SHA, round, evidence and any gaps.
+
+| Tab verdict | When to use it |
+| --- | --- |
+| `APPROVED` | No blocking issue remains. |
+| `CHANGES_REQUESTED` | An in-scope correction is required. |
+| `BLOCKED` | Evidence is missing. Explain what would allow a decision. |
+
+Use P0 for critical risks, P1 for serious defects, P2 for test or maintenance
+gaps and P3 for optional suggestions. State the impact that makes a finding
+blocking. A preference alone does not require another round.
+
+The coder checks each finding against the agreed behavior. On another
+authorized round, send the new commit and explain what changed. The reviewer
+checks the earlier findings and regressions. Refer recurring disagreements
+to the designated coordinator with a reproducible case.
+
+If the final fix follows the last authorized review, report the difference
+explicitly. For example, a coder could send this summary to the assistant.
+
+```text
+Implementation COMPLETE   Verification PASSED (12 focused tests)
+Review PENDING_FINAL_REVIEW   Rounds 2/2
+Reviewed abc1234 CHANGES_REQUESTED   Current def5678
+```
+
+A later documentation commit also has its own SHA. Keep the prior verdict
+attached to the reviewed commit. Stop at the agreed limit and obtain
+authorization before another round. Managed reviews keep their own first-line
+format of `APPROVE`, `CHANGES_REQUESTED` or an authorized `QUESTION`.
 
 ### Recover a failed delivery
 
@@ -395,7 +435,7 @@ command. The request ID fixes the reviewed revision. Replaying the same
 accepted text returns its status without sending it again. From the selected pane, the reviewer publishes the completed result:
 
 ```bash
-orcan-review reply REQUEST_ID --text "APPROVE. Focused checks passed independently."
+orcan-review reply REQUEST_ID --text "APPROVED ${revision:?Set revision to the reviewed SHA} 1/1. Focused checks passed independently."
 ```
 
 Use `message` for a handoff without a tracked return address. Use

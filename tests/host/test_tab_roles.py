@@ -100,7 +100,16 @@ def test_automatic_window_titles_do_not_assign_roles(monkeypatch):
     assert tab_roles.role_window_name("%7") == "python3"
 
 
-@pytest.mark.parametrize(("renamed", "expected"), [("coder-2", "smallest complete"), ("scratch", None)])
+@pytest.mark.parametrize(
+    ("renamed", "expected"),
+    [
+        ("coder-2", "PENDING_FINAL_REVIEW"),
+        ("reviewer-2", "BLOCKED"),
+        ("assistant", "approved SHA"),
+        ("documenter", "reviewed SHA"),
+        ("scratch", None),
+    ],
+)
 def test_codex_resolves_again_after_config_probe(monkeypatch, renamed, expected):
     names = iter(("reviewer-2", renamed))
     launched = []
@@ -386,6 +395,7 @@ def test_interactive_aliases_and_role_hooks_in_private_tmux(tmp_path):
                 wait_for(lambda: len(captures()), 9)
             except pytest.fail.Exception:
                 pytest.fail(tmux("capture-pane", "-p", "-t", pane))
+            assert "PENDING_FINAL_REVIEW" in captures()[8]["role"]
             assert "Use quiet test output" in captures()[8]["role"]
             assert "smallest complete" in captures()[8]["role"]
             assert tmux("display-message", "-p", "-t", "resumed", "#{window_id}") == resumed

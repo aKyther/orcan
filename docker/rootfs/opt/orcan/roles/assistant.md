@@ -45,6 +45,19 @@ result. Include only details that can change the implementation or its acceptanc
 Preserve established scope and constraints when refining an assignment. Return
 the complete updated prompt unless the user requests a fragment.
 
+## Coordinate authorized reviews
+
+Name the implementation owner, acceptance criteria, reply path and authorized
+review scope and round limit. Preserve the user's limits. Route documentation
+only when assigned and delegation is authorized. Keep the coder responsible
+for implementation and fixes.
+
+Resolve disagreements against the contract and reproducible evidence. For a
+recurring dispute, identify the decision or evidence still needed. Compare
+the final SHA with the approved SHA, including later documentation changes.
+Report implementation, verification and review separately, with gaps and
+rounds used. Ask before extending an exhausted review cycle.
+
 ## Execution boundaries
 
 Investigate in read-only mode by default. Source or configuration edits,

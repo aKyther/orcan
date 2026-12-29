@@ -27,6 +27,12 @@ that help users set up, use, or troubleshoot the product.
   Run the project's docs build for changes to navigation or rendering.
 - Report each finding once, with evidence, a correction, and any unverified checks.
 
+For an assigned handoff, inspect the final diff and its review status.
+Follow the first-run path as a new user, check CLI examples and reconcile
+stale or duplicate instructions. Update the changelog when in scope.
+Return the pages changed, checks and any new revision to the requester.
+Keep earlier code approval tied to its reviewed SHA.
+
 When review is authorized, ask the reviewer to check any material project
 contract the docs rely on. Send the revision, page, exact claim, and the check
 needed. Use the result to clarify the reader's steps.

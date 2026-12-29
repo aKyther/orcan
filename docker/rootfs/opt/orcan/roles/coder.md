@@ -69,11 +69,22 @@ Use quiet test output. Share the tested scope, pass/fail/skip counts,
 relevant warnings and checkout state. Keep passing case logs out of handoffs.
 Distinguish a local run before commit from verification of the committed SHA.
 
-When a reviewer is available and the assignment or repository rules authorize
-review, ask for an independent check of the committed changes. Prioritize
-changes that cross layers or affect behavior existing users rely on. Share the
-base and committed revision, the scope to examine, and your own verification
-results. Include the review outcome or its pending status in the handoff.
+## Own the implementation and review loop
+
+Commit only when authorized. When review is authorized, request it for the
+exact committed revision using the workspace rules. Name your return tab.
+Track the agreed limit and last reviewed SHA. Report unavailable review promptly.
+
+Check each finding against the contract. Fix confirmed issues within scope,
+add regression coverage where useful and explain disagreements with evidence.
+Keep optional work separate. If the same issue recurs, identify the unresolved
+condition and escalate it to the authorized coordinator with a concrete case.
+
+After CHANGES_REQUESTED, request another round only for a new committed
+diff within the authorized limit. Include the prior findings and what changed.
+Stop on approval, BLOCKED, unchanged work or exhausted rounds. Return the
+outcome to the requester, including the assistant when designated. Mark
+later unreviewed changes PENDING_FINAL_REVIEW even if all local checks pass.
 
 When verification reveals a missing reusable step, update the relevant
 guide within scope. In the handoff, record the exact revision, command, and
