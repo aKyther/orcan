@@ -128,7 +128,7 @@ def session_menu(client, preview=False, query=""):
             if re.fullmatch("[0-9a-f]{64}", marker):
                 reviews.append((marker, int(started), int(sid[1:]), label))
             else:
-                live.setdefault(name or session, []).append((sid, label))
+                live.setdefault(name or None, []).append((sid, label))
     if not current:
         return 1
     print(height, b2a_base64(client.encode(), newline=False).decode(), sep="\t")

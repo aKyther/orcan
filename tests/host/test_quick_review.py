@@ -412,6 +412,9 @@ def test_private_popup(fixture, tmp_path, width, height):
                 )
 
             configure("second", "home", "planned")
+            for name in ("home", "second"):
+                tmux("set-environment", "-t", name, "ORCAN_WORKSPACE_NAME", name)
+                tmux("set-environment", "-t", name, "ORCAN_WORKSPACE_ROOT", str(tmp_path / name))
             stub.chmod(0o700)
             assert shutil.which("orcan-workspaces", path=env["PATH"]) == str(stub)
             menu = tools / "session-switch.sh"
@@ -462,8 +465,6 @@ def test_private_popup(fixture, tmp_path, width, height):
             home = tmp_path / "home"
             home.mkdir(exist_ok=True)
             home.chmod(0o775)
-            tmux("set-environment", "-t", "home", "ORCAN_WORKSPACE_NAME", "home")
-            tmux("set-environment", "-t", "home", "ORCAN_WORKSPACE_ROOT", str(home))
             expect("Preview Project / Next", b"\x00w")
             expect("Preview only", b"i")
             expect("No safe current brief", b"2")
@@ -474,9 +475,6 @@ def test_private_popup(fixture, tmp_path, width, height):
             expect("Preview only", b"i")
             expect("Next: Stay here", b"2")
             expect("Ready", b"\r", absent="╭")
-            # Restore the unmanaged fixture before the later prune-orphans test.
-            tmux("set-environment", "-ut", "home", "ORCAN_WORKSPACE_NAME")
-            tmux("set-environment", "-ut", "home", "ORCAN_WORKSPACE_ROOT")
             expect("Preview Project / Next", b"\x00w")
             opener = tools / "cursor-tmux-workspace-attach"
             opener.write_text(
@@ -744,6 +742,9 @@ def test_private_popup(fixture, tmp_path, width, height):
             switched("moved")
             expect("ReviewReady")
             assert len(registry.records()) == 1
+            for name in ("home", "second"):
+                tmux("set-environment", "-ut", name, "ORCAN_WORKSPACE_NAME")
+                tmux("set-environment", "-ut", name, "ORCAN_WORKSPACE_ROOT")
             # Reconcile may prune unconfigured workspaces, but never a renamed review.
             stub = Path(env["PATH"].split(":")[0]) / "orcan-workspaces"
             stub.write_text("#!/bin/sh\nexit 0\n")
@@ -2476,12 +2477,13 @@ def test_bootstrap_menu_encodes_real_config(fixture):
     cfg = Path(env["ORCAN_CONFIG"])
     data = json.loads(cfg.read_text())
     data["workspaces"] += [
-        {"name": "middle", "root": "/middle"},
+        {"name": "middle", "root": "/middle", "tmux_session": "project-middle"},
         {"name": "latest", "root": "/latest"},
     ]
     cfg.write_text(json.dumps(data))
     live = (
         "other\t24\t$9\nclient\t30\t$2\n"
+        "$8\t200\tmiddle\t\t\n"
         "$9\t300\tfirst\t\tdemo #1\n"
         "$2\t100\trenamed\t\tlatest\n"
         f"$4\t400\taa\t{'a' * 64}\tolder\n"
@@ -2510,12 +2512,24 @@ def test_bootstrap_menu_encodes_real_config(fixture):
         assert f"row{i}  ({'current' if i == 1 else 'live'}) [{status}]" in fresh
     assert output[0].split("\t")[0] == "30"
     assert output[1] == "live\t$2\t> latest  (current)"
-    assert base64.b64decode(output[2].split("\t")[1]) == b"middle\t/middle\tmiddle"
+    assert output[2].startswith("new\t") and output[2].endswith("\tmiddle  (new)")
+    assert base64.b64decode(output[2].split("\t")[1]) == b"middle\t/middle\tproject-middle"
     assert output[3:] == [
         "live\t$9\tdemo #1  (live)",
+        "live\t$8\tmiddle  (live)",
         "review\t$3\tnewer  (live)",
         "review\t$4\tolder  (live)",
     ]
+
+    query = base64.b64encode(b"IDD").decode()
+    filtered = subprocess.check_output(
+        [bootstrap, "bootstrap-menu", "client", "switch", query],
+        env=env,
+        input=live,
+        text=True,
+        timeout=5,
+    ).splitlines()
+    assert filtered == [output[0], output[2], output[4]]
 
 
 def test_refresh_base_only_preserves_comparison(fixture, tmp_path):

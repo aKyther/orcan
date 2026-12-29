@@ -179,7 +179,8 @@ first, whether open or closed. The menu reads the configuration in reverse
 order, so manually reordering that list changes the menu too. **> (current)**
 marks this client's session. **(live)** means a session exists, even when
 detached. **(new)** starts a session on selection. Other live sessions
-follow the configured workspaces.
+follow the configured workspaces. An unmanaged tmux session with the same
+name stays separate from the configured workspace.
 
 Press **/** and type a literal part of a name. **Enter** filters both
 sections without regard to case. Search again with an empty query to

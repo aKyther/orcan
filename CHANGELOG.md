@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- In **Ctrl+Space w**, a matching unmanaged tmux session no longer hides a configured workspace or its brief preview.
 - In **Ctrl+Space w**, press **/** to filter workspace and Review names. Live sessions show recent agent signals from the shared tmux snapshot.
 - **Ctrl+Space w** lists newly added workspaces first, marks the current client’s session and distinguishes live sessions from new ones. Live Reviews stay in a separate section, newest first. Press **i** and choose a workspace or review to preview Project and Next without switching.
 - In tmux clients narrower than 120 columns, **Run**, **Ask** and **End** give their space to window tabs. Agent markers and shortcuts remain available.
