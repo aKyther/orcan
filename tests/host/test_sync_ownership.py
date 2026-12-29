@@ -511,6 +511,27 @@ def test_double_leading_slash_exclusion_preserves_existing_matching(tmp_path, mo
     assert str(folder) not in changed
 
 
+def test_literal_names_bypass_globs_and_each_glob_is_translated_once(tmp_path, monkeypatch):
+    names = [f"file{i}" for i in range(50)]
+    for name in [*names, "item3", "itemA", "line\nbreak", "Keep"]:
+        (tmp_path / name).touch()
+    patterns = ["item[0-9]", "line*break", *names, "item[0-9]", "keep"]
+    translated, visited = [], []
+    translate = ownership.fnmatch.translate
+
+    def track(pattern):
+        translated.append(pattern)
+        return translate(pattern)
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(ownership.fnmatch, "translate", track)
+        scoped.setattr(ownership.fnmatch, "fnmatchcase", lambda *_: pytest.fail("per-entry glob"))
+        scoped.setattr(ownership.os, "chown", lambda path, *a, **kw: visited.append(Path(path)))
+        assert ownership.update_ownership(str(tmp_path), os.getuid() + 1, os.getgid(), [], patterns)
+    assert translated == ["item[0-9]", "line*break"]
+    assert set(visited) == {tmp_path, tmp_path / "itemA", tmp_path / "Keep"}
+
+
 def test_ownership_normalizes_exclusions_once_before_walking(tmp_path, monkeypatch):
     excluded = tmp_path / "remote"
     excluded.mkdir()

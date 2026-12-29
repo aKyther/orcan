@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import fnmatch
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -26,16 +27,26 @@ def update_ownership(
     excluded = {os.path.abspath(path) for path in exclusions}
     excluded = {path for path in excluded if not path.startswith("//")}
     prefixes = tuple(path.rstrip("/") + "/" for path in excluded)
-    patterns = patterns or []
+    literals = set()
+    globs = []
+    for pattern in dict.fromkeys(patterns or ()):
+        if any(char in pattern for char in "*?["):
+            globs.append(re.compile(fnmatch.translate(pattern)).match)
+        else:
+            literals.add(pattern)
 
     def skip(path: str) -> bool:
         if excluded:
             absolute = "/" + path.lstrip("/")
             if absolute in excluded or absolute.startswith(prefixes):
                 return True
-        if patterns:
+        if literals or globs:
             name = os.path.basename(path)
-            return any(fnmatch.fnmatchcase(name, pattern) for pattern in patterns)
+            if name in literals:
+                return True
+            for match in globs:
+                if match(name):
+                    return True
         return False
 
     if skip(root):
