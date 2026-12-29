@@ -16,8 +16,19 @@ IDENTITY = re.compile(r"[0-9a-f]{64}")
 def roots():
     cache = Path(os.environ.get("XDG_CACHE_HOME", str(Path.home() / ".cache")))
     cargo = Path(os.environ.get("CARGO_HOME", str(cache / "cargo")))
+    reviews = {}
+    if os.environ.get("ORCAN_PROJECTS_ROOT"):
+        try:
+            runtime_modules()  # Load the bundled orcan package in the executor venv.
+            from orcan.quick_registry import registry
+
+            if root := registry():
+                reviews["quick_reviews"] = root
+        except (ImportError, ValueError, OSError, RuntimeError):
+            pass
     return {
         "project_runtime": RUNTIME,
+        **reviews,
         **storage.categories(),
         "cargo_registry": cargo / "registry",
         "cargo_git": cargo / "git",
@@ -56,7 +67,12 @@ def runtime_labels():
         config = Path(os.environ.get("ORCAN_CONFIG") or workspaces.DEFAULT_CONFIG)
         if not config.is_file() or config.stat().st_size > 4 * 1024 * 1024:
             return {}, {}
-        for ws in workspaces.iter_workspaces(workspaces.load_config(config)):
+        data = workspaces.load_config(config)
+        if os.environ.get("ORCAN_PROJECTS_ROOT"):
+            from orcan.quick_registry import with_reviews
+
+            data = with_reviews(data)
+        for ws in workspaces.iter_workspaces(data):
             name = ws["name"]
             spaces[project_runtime.workspace_id(name)] = name
             for entry in ws["projects"]:
@@ -67,7 +83,7 @@ def runtime_labels():
                     key = project_runtime.Project(name, path, path).runtime_path
                     label = entry.get("name")
                     projects[key.parts] = label if isinstance(label, str) and label else path.name
-    except (ValueError, TypeError, OSError, AttributeError):
+    except (ValueError, TypeError, OSError, AttributeError, ImportError, RuntimeError):
         return {}, {}
     return spaces, projects
 
@@ -99,7 +115,8 @@ def audit(*, category=None, limit=150000, seconds=5):
         seen.add(identity)
         total += blocks
         if path.startswith(prefix):
-            parts = path[len(prefix) :].split("/", 3)
+            relative = path[len(prefix) :].removeprefix("quick-reviews/")
+            parts = relative.split("/", 3)
             if len(parts) >= 3 and all(IDENTITY.fullmatch(key) for key in parts[:2]):
                 key = tuple(parts[:2])
                 projects[key] += blocks

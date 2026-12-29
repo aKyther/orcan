@@ -78,7 +78,15 @@ def assignments(warnings: set[str]) -> dict[int, tuple[str, str, str, str] | Non
         if not config.is_file() or config.stat().st_size > 4 * 1024 * 1024:
             raise ValueError
         spaces = set()
-        for index, ws in enumerate(workspaces.iter_workspaces(workspaces.load_config(config))):
+        data = workspaces.load_config(config)
+        if os.environ.get("ORCAN_PROJECTS_ROOT"):
+            from orcan.quick_registry import with_reviews
+
+            try:
+                data = with_reviews(data)
+            except (OSError, ValueError, TypeError, RuntimeError, AttributeError):
+                warnings.add("Quick Review metadata unavailable")
+        for index, ws in enumerate(workspaces.iter_workspaces(data)):
             if index >= MAX_WORKSPACES:
                 warnings.add("Workspace list limited")
                 break

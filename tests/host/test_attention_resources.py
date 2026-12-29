@@ -103,9 +103,14 @@ def test_changed_binding_and_idle_paths(counters, monkeypatch):
     (row,) = resources.sample()["estimates"]
     assert row["workspace"] is None and row["processes"] == 2
     monkeypatch.setattr(resources, "sample", lambda: pytest.fail("unexpected sampling"))
-    monkeypatch.setattr(resources.attention_tmux, "live_panes", lambda *_: [])
+    from orcan import quick_registry
+
+    monkeypatch.setenv("ORCAN_PROJECTS_ROOT", str(proc.parent))
+    monkeypatch.setattr(quick_registry, "records", lambda: pytest.fail("unexpected registry scan"))
+    monkeypatch.setattr(resources.attention_tmux, "live_panes", lambda *_, **kwargs: [])
     monkeypatch.setattr(resources.attention_tmux, "tmux", lambda *_: "")
     assert resources.attention_tmux.refresh_status() == 0
+    monkeypatch.setattr(quick_registry, "records", list)
     for args in ([], ["--history"], ["--agents"]):
         monkeypatch.setattr("sys.argv", ["orcan-attention", *args])
         assert attention.main() == 0

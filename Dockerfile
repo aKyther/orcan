@@ -586,6 +586,8 @@ RUN chmod 0755 \
         /usr/local/bin/orcan-agent-enabled \
         /usr/local/bin/orcan-session-brief \
         /usr/local/bin/orcan-compact \
+        /usr/local/bin/orcan-quick-review \
+        /opt/orcan/quick-hooks/pre-push \
         /usr/local/bin/orcan-actions \
         /usr/local/bin/orcan-workspaces \
         /usr/local/bin/orcan-context-status \

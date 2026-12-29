@@ -1,0 +1,16 @@
+#!/usr/bin/python3 -IBS
+"""Guard the destination and current PR identity of an explicit Git push."""
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "usr/local/lib"))
+
+from orcan.quick_branch import pre_push
+from orcan.quick_review import ERRORS, message
+
+try:
+    pre_push(sys.argv[1:], sys.stdin.buffer)
+except ERRORS as error:
+    print("Quick Review refused push. " + message(error), file=sys.stderr)
+    sys.exit(1)

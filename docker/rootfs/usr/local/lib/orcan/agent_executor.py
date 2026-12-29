@@ -15,7 +15,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from orcan.agent_inbox import claim_next, complete  # noqa: E402
+from orcan.agent_inbox import claim_next, complete
+from orcan.publication import CLAUDE_SETTINGS, PUBLICATION
 
 
 @dataclass
@@ -44,7 +45,7 @@ class ShellExecutor(AgentExecutor):
             return ExecutionResult(ok=False, output="task has no execution.command")
         cwd = context.get("cwd") or "."
         started = time.monotonic()
-        proc = subprocess.run(command, shell=True, cwd=cwd, capture_output=True, text=True)
+        proc = subprocess.run(command, shell=True, cwd=cwd, capture_output=True, text=True, check=False)
         return ExecutionResult(
             ok=proc.returncode == 0,
             output=proc.stdout + proc.stderr,
@@ -84,11 +85,12 @@ class ClaudeExecutor(AgentExecutor):
         self.claude_bin = claude_bin
 
     def execute(self, task: dict[str, Any], context: dict[str, Any]) -> ExecutionResult:
-        prompt = build_prompt(task)
+        prompt = PUBLICATION + "\n\n" + build_prompt(task)
         cwd = context.get("cwd") or "."
         started = time.monotonic()
         proc = subprocess.run(
-            [self.claude_bin, "-p", prompt], cwd=cwd, capture_output=True, text=True
+            [self.claude_bin, "-p", "--settings", CLAUDE_SETTINGS, prompt],
+            cwd=cwd, capture_output=True, text=True, check=False
         )
         return ExecutionResult(
             ok=proc.returncode == 0,
@@ -105,11 +107,11 @@ class CodexExecutor(AgentExecutor):
         self.codex_bin = codex_bin
 
     def execute(self, task: dict[str, Any], context: dict[str, Any]) -> ExecutionResult:
-        prompt = build_prompt(task)
+        prompt = PUBLICATION + "\n\n" + build_prompt(task)
         cwd = context.get("cwd") or "."
         started = time.monotonic()
         proc = subprocess.run(
-            [self.codex_bin, "exec", prompt], cwd=cwd, capture_output=True, text=True
+            [self.codex_bin, "exec", prompt], cwd=cwd, capture_output=True, text=True, check=False
         )
         return ExecutionResult(
             ok=proc.returncode == 0,

@@ -12,6 +12,7 @@ import sys
 import time
 from pathlib import Path
 
+from orcan.publication import PUBLICATION
 from orcan.tab_roles import (
     INSTRUCTION_PREFIX,
     PANE_ID,
@@ -180,6 +181,8 @@ def codex_instructions(program: str, args: list[str], cwd: Path) -> str:
 
 def role_arguments(client: str, text: str, previous: str = "") -> list[str]:
     instructions = INSTRUCTION_PREFIX + text
+    if PUBLICATION not in text:
+        instructions += "\n\n" + PUBLICATION
     if client == "claude":
         fd = os.memfd_create("orcan-role")
         try:

@@ -157,6 +157,11 @@ ensure_session() {
             set_session_env
             return 0
         fi
+        # A renamed Quick Review session is never a stale configured workspace.
+        if tmux_cmd show-environment -t "=${SESSION}" ORCAN_QUICK_REVIEW 2>/dev/null | grep -Eq '^ORCAN_QUICK_REVIEW=[0-9a-f]{64}$'; then
+            echo "Session name in use by Quick Review" >&2
+            exit 1
+        fi
         # Stale session (wrong root from an earlier bug / bootstrap order).
         tmux_cmd kill-session -t "=${SESSION}" 2>/dev/null || true
     fi

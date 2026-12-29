@@ -7,7 +7,7 @@ from pathlib import Path
 
 from context_selection import scan_dirs
 from context_tui import _COLOR_INFO, _COLOR_WARN
-from git_worktrees import is_git_repo, is_under_managed_root, suggest_worktree_branch
+from git_worktrees import is_git_repo, suggest_worktree_branch
 from workspace_draft import WorkspaceDraft
 
 
@@ -271,11 +271,11 @@ def pick_projects(screen, parent, connected):
 
 
 def edit_project(screen, draft, ws, project):
-    from context_tui import _prompt_line, _confirm_line
+    from context_tui import _confirm_line, _prompt_line
     message = ''
     while True:
         pending = '_mode' in project
-        managed = is_under_managed_root(Path(project['path']))
+        managed = draft.managed(project)
         mode = project.get('_mode', 'worktree' if managed else 'mount')
         items = []
         if pending:
@@ -334,7 +334,7 @@ def editor_rows(draft, ws=None):
                  ('name', 'Name: ' + ws['name'], 'Rename this workspace in the draft.'),
                  (None, 'PROJECTS', 'Each project has its own mode and branch. Select one to edit it.')]
         for index, p in enumerate(ws['projects']):
-            mode = p.get('_mode', 'worktree' if is_under_managed_root(Path(p['path'])) else 'mount')
+            mode = p.get('_mode', 'worktree' if draft.managed(p) else 'mount')
             label = 'Worktree' if mode == 'worktree' else 'Mount as-is'
             if '_mode' in p and mode == 'worktree':
                 label += ' / ' + (p['_branch'] or 'branch required')
@@ -349,8 +349,22 @@ def editor_rows(draft, ws=None):
     return items
 
 
+def confirm_force(screen, target):
+    from context_tui import _prompt_line
+    screen.erase()
+    height, width = screen.getmaxyx()
+    if height < 20 or width < 60:
+        raise ValueError("Enlarge terminal to confirm worktree removal.")
+    screen.addstr(0, 0, "Permanent loss of changes, untracked and ignored files.", curses.A_BOLD)
+    screen.addstr(1, 0, "Git keeps the branch. Esc cancels this save.")
+    for i, line in enumerate(textwrap.wrap(target.label, width-2)):
+        screen.addstr(2+i, 0, line, curses.A_BOLD)
+    screen.refresh()
+    return _prompt_line(screen, "Type workspace/project above to force removal", "") == target.label
+
+
 def run(screen, draft, args):
-    from context_tui import _init_curses_session, _prompt_line, _confirm_line
+    from context_tui import _confirm_line, _init_curses_session, _prompt_line
     _init_curses_session()
     try:
         curses.curs_set(0)
@@ -409,7 +423,7 @@ def run(screen, draft, args):
                 message = 'Projects added. Git projects default to worktrees; open a project to edit its mode and branch.' if paths else ''
             elif action == 'delete':
                 if _confirm_line(screen, 'Remove workspace and all its project entries?'):
-                    managed = any(is_under_managed_root(Path(p['path'])) for p in ws['projects'])
+                    managed = any(draft.managed(p) for p in ws['projects'])
                     delete = managed and _confirm_line(screen, 'Also remove its managed worktree directories on save?')
                     draft.remove_workspace(ws, delete)
                     ws = None
@@ -429,9 +443,9 @@ def run(screen, draft, args):
                     import contextlib
                     import io
                     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-                        draft.save()
+                        draft.save(confirm_force=lambda target: confirm_force(screen, target))
                     return 0
-        except (Exception, SystemExit) as error:
+        except (Exception, SystemExit) as error:  # noqa: BLE001 - preserve the draft on failure
             message = str(error) or 'Save failed. Draft retained; review and retry.'
             if draft.created:
                 message += ' Created worktrees are retained for retry; no automatic cleanup.'

@@ -11,8 +11,27 @@ import sys
 from pathlib import Path
 
 from orcan.interactive_usage import SESSION, VERSIONS
+from orcan.publication import CLAUDE_SETTINGS
 
 ENDPOINT = "http://127.0.0.1:14317"
+CLAUDE_MANAGED = Path("/etc/claude-code")
+
+
+def attribution_only(root):
+    """Only exempt the exact bundled fragment from the managed telemetry guard."""
+    folder = root / "managed-settings.d"
+    fragment = folder / "90-orcan-attribution.json"
+    if (
+        root.is_symlink()
+        or folder.is_symlink()
+        or fragment.is_symlink()
+        or not fragment.is_file()
+        or list(root.iterdir()) != [folder]
+        or list(folder.iterdir()) != [fragment]
+    ):
+        return False
+    with fragment.open("rb") as stream:
+        return stream.read(128) == (CLAUDE_SETTINGS + "\n").encode()
 
 
 def existing_claude_settings(cwd):
@@ -27,8 +46,7 @@ def existing_claude_settings(cwd):
     effective_dir = Path(os.environ.get("CLAUDE_CONFIG_DIR", str(default_dir)))
     if effective_dir != default_dir:
         return True
-    managed = Path("/etc/claude-code")
-    if managed.exists():
+    if CLAUDE_MANAGED.exists() and not attribution_only(CLAUDE_MANAGED):
         return True
     candidates = [effective_dir / "settings.json"]
     for folder in (cwd, *cwd.parents):

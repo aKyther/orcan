@@ -117,8 +117,24 @@ Press **Escape** to return to the workspace list with the draft open. Choose
 **Close / discard draft** to leave without saving. A failed save can leave
 working copies already created on disk. Check the error before closing the draft.
 
-Removing a workspace removes its project entries. Removing a managed worktree
-from disk is a separate choice, and local changes block removal.
+In `orcan init` or the Settings workspace manager, remove a workspace or
+one project and choose whether to keep its directories. Keeping them is
+the default. Only registered Git worktrees belonging to this instance and
+selection can be removed from disk. Mount as-is directories, other
+instances' checkouts and worktrees shared with another workspace stay.
+
+On **Save changes**, each selected worktree with local changes requires
+you to type its displayed `workspace/project` name. **Esc** cancels the
+save. The sequential `orcan init --cli` cleanup also waits for the final
+save and asks separately for each affected worktree. Force permanently
+discards staged and unstaged changes, untracked and ignored files.
+This includes loose files in uninitialized submodule directories even
+when Git reports a clean checkout. Nested Git repositories and uncertain
+ownership remain protected. Git
+keeps the branch. Back up files first and stop writers before saving.
+Changing the target invalidates confirmation. A retry requires fresh
+approval. A late filesystem failure can leave directories after the
+configuration has been saved. Check the saved configuration before retrying.
 
 ## Sync ownership exclusions
 
@@ -601,6 +617,36 @@ additional client call, with the same per-call timeout and Claude budget.
 For example, one review round and two allowed replies authorize at most three
 client calls. These controls apply to Orcan's review command. A slash command
 started directly in Claude Code or Codex follows the client's own settings.
+
+### Authorship and publication
+
+Before committing or publishing, agents must check their own additions
+for AI signatures. This applies to commits and to GitHub, GitHub Enterprise
+and GitLab pull requests, merge requests, issues, work items, comments,
+reviews and replies. Leave out model co-author trailers, assistance
+footers, signature emoji and session links.
+
+When editing an existing description or reply, keep all previous signatures,
+credits, authorship, trailers and cryptographic signatures intact. This
+includes AI credits someone else added. Never clean up past content or
+rewrite history to apply this rule. Git signing stays under user control.
+Publication still needs separate authorization.
+
+The Orcan image supplies a Claude Code policy in
+`/etc/claude-code/managed-settings.d/90-orcan-attribution.json`.
+It sets [Claude attribution](https://code.claude.com/docs/en/settings-reference#attribution)
+to empty strings for `commit` and `pr`, and disables `sessionUrl` on
+clients that support it. This covers existing homes in the updated image
+without rewriting user settings, hooks or extra launch arguments.
+Managed review also passes the same settings when launching Claude on
+the host. Other enterprise policies or a client without support for these
+settings can affect the result.
+
+The shared instruction applies to Claude and Codex through generated
+workspace instructions, Quick Review, project starters and role launches.
+Check the final draft yourself before publishing. Orcan does not intercept
+Git or forge traffic. Existing sessions and custom instruction files are
+not rewritten.
 
 ### Roles for tmux tabs
 

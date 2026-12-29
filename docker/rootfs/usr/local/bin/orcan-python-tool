@@ -158,6 +158,18 @@ def run_with_descendants(command, env, lease, *, cwd=None):
     return status if status >= 0 else 128 - status
 
 
+def tool_config():
+    config = load_config()
+    if selected := os.environ.get("ORCAN_QUICK_REVIEW"):
+        from orcan.quick_registry import with_reviews
+
+        try:
+            return with_reviews(config, selected)
+        except (TypeError, AttributeError, OSError) as exc:
+            raise ValueError("Review metadata unavailable") from exc
+    return config
+
+
 def main():
     name = Path(sys.argv[0]).name
     arguments = sys.argv[1:]
@@ -181,8 +193,10 @@ def main():
         tool, args = Path(arguments[0]).name, arguments[1:]
 
     try:
-        config = load_config()
+        config = tool_config()
     except FileNotFoundError:
+        if os.environ.get("ORCAN_QUICK_REVIEW"):
+            raise
         config = {}
     target = tool_directory(tool, args) if config else Path.cwd()
     workspace = os.environ.get("ORCAN_WORKSPACE_NAME") or os.environ.get(
@@ -240,8 +254,14 @@ def main():
     if project is None:
         os.execve(executable, command, environment)
 
-    with workspace_lease(RUNTIME_ROOT, workspace_id(project.workspace)) as lease:
-        current = load_config()
+    # Reconcile removes only hash-named children of the ordinary runtime root.
+    runtime = RUNTIME_ROOT / "quick-reviews" if os.environ.get("ORCAN_QUICK_REVIEW") else RUNTIME_ROOT
+    if runtime != RUNTIME_ROOT:
+        from orcan.project_runtime import private_directory
+
+        private_directory(RUNTIME_ROOT)
+    with workspace_lease(runtime, workspace_id(project.workspace)) as lease:
+        current = tool_config()
         if resolve_project(current, *resolver_args) != project:
             raise ValueError(
                 "workspace changed while resolving the project; retry the command"
@@ -258,7 +278,7 @@ def main():
                 raise ValueError(
                     "Orcan manages the Gradle cache paths and runs without a persistent daemon"
                 )
-            env, options = gradle_profile(project, RUNTIME_ROOT, environment)
+            env, options = gradle_profile(project, runtime, environment)
             base = Path(env["GRADLE_USER_HOME"]).parent
             with jvm_build_lock(base):
                 status = run_with_descendants([executable, *options, *args], env, lease)
@@ -282,7 +302,7 @@ def main():
                 raise ValueError(
                     "Orcan manages the sbt boot, plugin and dependency directories"
                 )
-            env, options = sbt_profile(project, RUNTIME_ROOT, environment)
+            env, options = sbt_profile(project, runtime, environment)
             base = Path(env["ORCAN_SBT_BUILD_ROOT"]).parent
             with jvm_build_lock(base), sbt_source_view(project, base) as source:
                 return run_with_descendants(
@@ -302,9 +322,9 @@ def main():
             if tool == "cargo" and cargo_args and cargo_args[0].startswith("+"):
                 prefix.append(cargo_args[0])
             project = cargo_workspace_project(project, prefix, environment)
-            environment = rust_project_environment(project, RUNTIME_ROOT, environment)
+            environment = rust_project_environment(project, runtime, environment)
             return run_with_descendants(command, environment, lease)
-        environment = project_environment(project, RUNTIME_ROOT, environment)
+        environment = project_environment(project, runtime, environment)
         return run_with_descendants(command, environment, lease)
 
 

@@ -11,6 +11,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "docker/rootfs/usr/local/lib"))
 from orcan import agent_context, memory
+from orcan.publication import PUBLICATION
 from orcan.reconcile import apply_workspaces
 from orcan.workspaces import format_status, project_needs_init
 
@@ -38,6 +39,7 @@ def apply(tmp_path, selected):
 def test_workspace_matrix(tmp_path, selected):
     root = apply(tmp_path, selected)
     agents = (root / "AGENTS.md").read_text()
+    assert PUBLICATION in agents
     assert "## Orcan project environments" in agents
     assert "UV_PROJECT_ENVIRONMENT" in agents
     assert "recap --file -" in agents

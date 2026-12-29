@@ -200,8 +200,12 @@ def test_claude_defaults_and_failed_round_is_reserved(invoke):
     invalid = call("start", "--base", "review-base", FAKE_VERDICT="Unexpected output")
     assert invalid.returncode == 1
     assert call("start", "--base", "review-base").returncode == 1
-    [(client, args, _)] = list(map(json.loads, calls.read_text().splitlines()))
+    [(client, args, prompt)] = list(map(json.loads, calls.read_text().splitlines()))
     assert client == "claude"
+    assert "Never add your own AI attribution" in prompt
+    assert json.loads(args[args.index("--settings") + 1]) == {
+        "attribution": {"commit": "", "pr": "", "sessionUrl": False}
+    }
     assert args[args.index("--model") + 1] == "sonnet"
     assert args[args.index("--max-budget-usd") + 1] == "0.5"
     assert call("close").returncode == 0

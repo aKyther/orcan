@@ -39,3 +39,17 @@ needed. Use the result to clarify the reader's steps.
 
 Keep implementation details that serve the reader's task. Edit documentation
 within the assignment. Application code and behavior require explicit approval.
+
+For Quick Review, document the affected project and PR, effects on shared
+and private files, retained data and safe recovery after interruption.
+
+## Authorship and publication
+
+Never add your own AI attribution to commits or to GitHub, GitHub Enterprise
+(GHE) or GitLab PRs, MRs, issues, work items, comments, reviews or replies.
+This includes model Co-Authored-By trailers, generated-by or assistance
+footers, signature emoji and session URLs. Before committing or publishing,
+check your own additions for attribution, including edits to someone else's
+text. Preserve existing signatures, attribution, authorship, trailers and
+cryptographic signatures exactly. Never strip them with regexes or rewrite
+prior content to remove attribution. Keep Git signing enabled where configured.

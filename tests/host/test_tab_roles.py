@@ -306,15 +306,17 @@ def test_interactive_aliases_and_role_hooks_in_private_tmux(tmp_path):
                 "sys.exit(19)\n"
             )
             fake.chmod(0o700)
+            assert os.access(fake, os.X_OK)
         env = os.environ | {
+            "HOME": str(tmp_path), "SHELL": "/bin/bash",
             "ORCAN_CONFIG": str(config), "FAKE_CAPTURE": str(capture),
             "PATH": os.pathsep.join((binary, str(Path(tmux_binary).parent), "/usr/bin", "/bin")),
-            "PS1": "orcantest> ",
         }
+        terminal = "env PS1='orcantest> ' bash --noprofile --norc -i"
         try:
             subprocess.run(
                 [*endpoint, "-f", "/dev/null", "new-session", "-d", "-s", "roles", "-n", "scratch",
-                 "-c", str(tmp_path), "bash --noprofile --norc -i"],
+                 "-c", str(tmp_path), terminal],
                 env=env, check=True,
             )
             scratch = tmux("display-message", "-p", "-t", "roles:0", "#{window_id}")
@@ -323,7 +325,7 @@ def test_interactive_aliases_and_role_hooks_in_private_tmux(tmp_path):
             later = tmux("display-message", "-p", "-t", "later:0", "#{window_id}")
             wait_for(lambda: role(later), "coder")
             tmux("new-window", "-d", "-t", "roles:1", "-n", "reviewer-2",
-                 "-c", str(tmp_path), "bash --noprofile --norc -i")
+                 "-c", str(tmp_path), terminal)
             new = tmux("display-message", "-p", "-t", "roles:1", "#{window_id}")
             wait_for(lambda: role(new), "reviewer-2")
 
@@ -364,6 +366,7 @@ def test_interactive_aliases_and_role_hooks_in_private_tmux(tmp_path):
                 tmux("send-keys", "-t", scratch, "Enter")
             wait_for(lambda: len(captures()), 2)
             claude, codex = captures()
+            assert all("Never add your own AI attribution" in item["role"] for item in captures())
             assert "Exact custom review" in claude["role"]
             assert "Keep me" in codex["role"] and "Exact custom review" in codex["role"]
             plugin = ["--plugin-dir", str(ROOTFS / "opt/orcan/attention-claude")]
@@ -406,7 +409,7 @@ def test_interactive_aliases_and_role_hooks_in_private_tmux(tmp_path):
             endpoint[2] = str(tmp_path / "restart")
             subprocess.run(
                 [*endpoint, "-f", str(hook), "new-session", "-d", "-s", "resumed", "-n", "coder-2",
-                 "-c", str(tmp_path), "bash --noprofile --norc -i"],
+                 "-c", str(tmp_path), terminal],
                 env=env, check=True,
             )
             resumed = tmux("display-message", "-p", "-t", "resumed:0", "#{window_id}")
@@ -423,11 +426,11 @@ def test_interactive_aliases_and_role_hooks_in_private_tmux(tmp_path):
 
             tmux("source-file", str(TMUX_CONF / "status.conf"))
             assert "[coder]" in tmux("display-message", "-p", "-t", resumed, "#{E:window-status-format}")
-            tmux("new-window", "-d", "-n", "reviewer-2", "-c", str(tmp_path), "bash --noprofile --norc -i")
+            tmux("new-window", "-d", "-n", "reviewer-2", "-c", str(tmp_path), terminal)
             background = tmux("display-message", "-p", "-t", "resumed:1", "#{window_id}")
             pane = tmux(
                 "split-window", "-d", "-P", "-F", "#{pane_id}", "-t", background,
-                "-c", str(tmp_path), "bash --noprofile --norc -i",
+                "-c", str(tmp_path), terminal,
             )
             wait_for(lambda: "orcantest>" in tmux("capture-pane", "-p", "-t", pane), True)
             tmux("send-keys", "-t", pane, "-l", shell)
@@ -446,7 +449,7 @@ def test_interactive_aliases_and_role_hooks_in_private_tmux(tmp_path):
             assert tmux("display-message", "-p", "-t", "resumed", "#{window_id}") == resumed
 
             config.write_text(json.dumps({"tab_roles": {"python3": "No automatic assignment"}}))
-            tmux("new-window", "-d", "-c", str(tmp_path), "bash --noprofile --norc -i")
+            tmux("new-window", "-d", "-c", str(tmp_path), terminal)
             automatic = tmux("display-message", "-p", "-t", "resumed:2", "#{window_id}")
             tmux("set-option", "-w", "-t", automatic, "automatic-rename", "on")
             wait_for(lambda: "orcantest>" in tmux("capture-pane", "-p", "-t", automatic), True)
@@ -458,3 +461,30 @@ def test_interactive_aliases_and_role_hooks_in_private_tmux(tmp_path):
             assert captures()[9]["role"] == ""
         finally:
             subprocess.run([*endpoint, "kill-server"], check=False)
+
+
+def test_quick_review_guidance_is_builtin_only(tmp_path):
+    from orcan import workspaces
+
+    custom = {role: f"Existing {role}" for role in tab_roles.BUILTINS}
+    config = tmp_path / "runtime.json"
+    cfg = {
+        "tab_roles": custom,
+        "workspaces": [{"name": "old", "root": str(tmp_path / "old"), "projects": []}],
+        "performance_profile": "balanced",
+        "tmux": {"initial_window_names": ["coder", "reviewer"]},
+    }
+    config.write_text(json.dumps(cfg))
+    before = config.read_bytes()
+    assert workspaces.load_config(config) == cfg
+    for role, detail in {
+        "assistant": "project, host, repository and PR",
+        "coder": "shared mounts and private checkouts",
+        "reviewer": "pinned author head",
+        "documenter": "safe recovery after interruption",
+    }.items():
+        builtin = " ".join(tab_roles.load_profile(role, {}).split())
+        assert "Quick Review" in builtin and detail in builtin
+        assert "Never add your own AI attribution" in builtin
+        assert tab_roles.load_profile(role, tab_roles.runtime_profiles(config)) == custom[role]
+    assert config.read_bytes() == before

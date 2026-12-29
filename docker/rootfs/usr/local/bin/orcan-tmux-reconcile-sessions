@@ -81,6 +81,10 @@ if command -v tmux >/dev/null 2>&1; then
         if (( keep == 1 )); then
             continue
         fi
+        # Quick Review sessions have their own persistent lifecycle.
+        if tmux -f "${TMUX_CONF}" show-environment -t "=${live}" ORCAN_QUICK_REVIEW 2>/dev/null | grep -Eq '^ORCAN_QUICK_REVIEW=[0-9a-f]{64}$'; then
+            continue
+        fi
         if marker="$(LC_ALL=C tmux -f "${TMUX_CONF}" show-environment -t "=${live}" ORCAN_WORKSPACE_NAME 2>&1)"; then
             :
         else

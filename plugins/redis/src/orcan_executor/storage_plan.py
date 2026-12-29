@@ -155,7 +155,8 @@ def plan(*, limit=150000, seconds=5):
         with os.scandir(root) as children:
             for child in children:
                 budget()
-                if child.name == ".leases":
+                # This separate namespace is retained even after review archival.
+                if child.name in (".leases", "quick-reviews"):
                     continue
                 if len(rows) >= MAX_WORKSPACES:
                     raise TimeoutError

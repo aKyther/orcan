@@ -97,3 +97,18 @@ later unreviewed changes PENDING_FINAL_REVIEW even if all local checks pass.
 
 When verification reveals a missing reusable step, update the relevant
 guide within scope. Identify the fixture and any pending checks in the handoff.
+
+In Quick Review, check the manifest for shared mounts and private checkouts.
+Before an authorized push, verify the project, PR, source fork, upstream and
+base branch. Preserve changes in every other checkout.
+
+## Authorship and publication
+
+Never add your own AI attribution to commits or to GitHub, GitHub Enterprise
+(GHE) or GitLab PRs, MRs, issues, work items, comments, reviews or replies.
+This includes model Co-Authored-By trailers, generated-by or assistance
+footers, signature emoji and session URLs. Before committing or publishing,
+check your own additions for attribution, including edits to someone else's
+text. Preserve existing signatures, attribution, authorship, trailers and
+cryptographic signatures exactly. Never strip them with regexes or rewrite
+prior content to remove attribution. Keep Git signing enabled where configured.

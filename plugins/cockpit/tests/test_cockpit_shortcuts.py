@@ -58,6 +58,8 @@ def test_cli_shows_codex_copy_shortcut_near_close_prompt():
 
 
 def test_cli_advertises_attention_popup():
+    assert "Ctrl+Space R" in render_plaintext()
+    assert "Ctrl+Space L" in render_plaintext()
     assert "Ctrl+Space A" in render_plaintext()
     assert "Ctrl+Space N" in render_plaintext()
     assert "bind N " in KEYBINDINGS.read_text()

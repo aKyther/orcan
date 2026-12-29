@@ -97,6 +97,8 @@ class Item:
     def attention(self) -> bool:
         if self.agent:
             return self.agent_state in agent_signals.ALERTS
+        if self.source == "quick_review":
+            return self.state == "updated"
         return (self.source == "task" and self.state in TASK_ALERTS) or (
             self.source == "review" and self.state in REVIEW_ALERTS
         )
@@ -339,6 +341,24 @@ def snapshot(*, history: bool = False, panes_only: bool = False) -> Snapshot:
         if not config.is_file() or config.stat().st_size > 4 * 1024 * 1024:
             raise ValueError
         data = workspaces.load_config(config)
+        if os.environ.get("ORCAN_PROJECTS_ROOT"):
+            from orcan import quick_registry
+
+            try:
+                reviews = quick_registry.records()
+                data = quick_registry.with_reviews(data, entries=reviews)
+                if not panes_only:
+                    for review in reviews:
+                        state = review.status
+                        if review.changed == "updated" and state == "active":
+                            state = "updated"
+                        result.items.append(Item(
+                            review.name, "quick_review", state,
+                            f"PR {review.host}/{review.repo} #{review.pr}",
+                            review.updated, review.head,
+                        ))
+            except (OSError, ValueError, TypeError, RuntimeError, AttributeError):
+                result.warnings.add("Quick Review metadata unavailable")
         if data.get("workspaces") and not isinstance(data["workspaces"], list):
             raise ValueError
         for index, ws in enumerate(workspaces.iter_workspaces(data)):

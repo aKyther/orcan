@@ -18,15 +18,16 @@ except ImportError:  # not available on every platform — degrade to plain inpu
 
 ROOT = Path(os.environ.get("ORCAN_HOME") or Path(__file__).resolve().parents[2])
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from config_io import (  # noqa: E402
+from config_io import (
     default_write_path,
     discover_config,
     dump_config,
     find_workspace,
     load_config,
 )
-from defaults import TMUX_DEFAULTS, TTYD_DEFAULTS  # noqa: E402
-from wizard_ui import (  # noqa: E402
+from defaults import TMUX_DEFAULTS, TTYD_DEFAULTS
+from path_guards import PathGuardError, checked_project_dir
+from wizard_ui import (
     _yellow,
     ask,
     ask_menu,
@@ -37,7 +38,6 @@ from wizard_ui import (  # noqa: E402
     success,
     warn,
 )
-from path_guards import PathGuardError, checked_project_dir  # noqa: E402
 
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,48}$")
 
@@ -655,65 +655,37 @@ def create_fresh() -> dict[str, Any]:
     return cfg
 
 
-def wizard_remove_managed_worktrees(
-    cfg: dict[str, Any], config_path: Path
-) -> dict[str, Any]:
-    from managed_workspace import remove_managed_workspace
-    from git_worktrees import is_under_managed_root, load_manifest, managed_root
+def wizard_remove_managed_worktrees(cfg: dict[str, Any], config_path: Path):
+    from workspace_draft import WorkspaceDraft
 
+    draft = WorkspaceDraft(config_path)
+    if draft.original != cfg:
+        die("Configuration changed. Reopen the wizard.")
     heading("Clean managed worktrees")
-    info(f"Only under: {managed_root(ensure=False)}")
-    info("(Does not delete your normal clones — only checkouts Orcan created here.)")
-    entries = load_manifest()
-    by_ws: dict[str, int] = {}
-    for e in entries:
-        by_ws[e.workspace] = by_ws.get(e.workspace, 0) + 1
-
-    for ws in cfg.get("workspaces") or []:
-        if not isinstance(ws, dict):
-            continue
-        name = str(ws.get("name") or "")
-        if not name or name in by_ws:
-            continue
-        for p in ws.get("projects") or []:
-            if isinstance(p, dict) and is_under_managed_root(
-                Path(str(p.get("path") or ""))
-            ):
-                by_ws[name] = by_ws.get(name, 0) + 1
-
-    if not by_ws:
-        info("  Nothing to clean.")
-        return cfg
-
-    names = sorted(by_ws)
-    for i, name in enumerate(names, 1):
-        info(f"  {i}) {name}  — {by_ws[name]} worktree(s)")
+    choices = [ws for ws in draft.workspaces if any(draft.managed(p) for p in ws["projects"])]
+    if not choices:
+        info("No registered workspace worktrees to remove.")
+        raise SystemExit(130)
+    for i, ws in enumerate(choices, 1):
+        info(f"  {i}) {ws['name']}")
     raw = ask("Number to clean up", "1")
-    try:
-        ws_name = names[int(raw) - 1]
-    except (ValueError, IndexError):
-        warn("invalid choice")
-        return cfg
-
-    if not ask_yes_no(
-        f"Remove managed worktrees for {ws_name!r} from disk and config?",
-        default=False,
-    ):
-        info("Cancelled.")
-        return cfg
-
-    force = ask_yes_no("Force if the worktree has uncommitted changes?", default=False)
-    remove_managed_workspace(
-        config_path=config_path,
-        workspace=ws_name,
-        force=force,
-        keep_config=False,
-    )
-    success(f"cleaned {ws_name!r}")
-    return load_config(config_path)
+    if not raw.isdecimal() or not 1 <= int(raw) <= len(choices):
+        die("Invalid choice")
+    ws = choices[int(raw)-1]
+    if not ask_yes_no(f"Remove workspace {ws['name']!r} and its managed worktrees on save?", default=False):
+        raise SystemExit(130)
+    draft.remove_workspace(ws, delete_worktrees=True)
+    for target in draft.removals:
+        info(f"Remove on save: {target.label}")
+    return draft
 
 
-def top_menu(cfg: dict[str, Any], config_path: Path) -> dict[str, Any]:
+def confirm_force(target):
+    warn(f"{target.label}: permanently lose changes, untracked and ignored files. Git keeps the branch.")
+    return ask("Type workspace/project to force removal", "") == target.label
+
+
+def top_menu(cfg: dict[str, Any], config_path: Path):
     heading("What do you want to do?")
     action = ask_menu(
         "",
@@ -735,12 +707,11 @@ def top_menu(cfg: dict[str, Any], config_path: Path) -> dict[str, Any]:
             for ws in (cfg.get("workspaces") or [])
             if not (isinstance(ws, dict) and ws.get("name") == ws_name)
         ]
-        if find_workspace(cfg, ws_name) is not None:
-            if not ask_yes_no(
-                f"Workspace {ws_name!r} already exists — replace it?", default=False
-            ):
-                info("Cancelled.")
-                return cfg
+        if find_workspace(cfg, ws_name) is not None and not ask_yes_no(
+            f"Workspace {ws_name!r} already exists — replace it?", default=False
+        ):
+            info("Cancelled.")
+            return cfg
         workspaces.append(created)
         out = cfg.copy()
         out["workspaces"] = workspaces
@@ -821,16 +792,26 @@ def main() -> None:
                 return
             info()
         summarize(cfg, title="What you have now")
-        cfg = top_menu(cfg, existing)
+        from workspace_draft import WorkspaceDraft
+
+        result = top_menu(cfg, existing)
+        draft = result if isinstance(result, WorkspaceDraft) else None
+        cfg = draft.data if draft else result
         out_path = existing
         ensure_unique_names(cfg)
         summarize(cfg, title="Review")
         info()
         info(f"Save to: {out_path}")
         if not ask_yes_no("Save these changes?", default=True):
-            info("Cancelled — nothing written (unless you used clean).")
+            info("Cancelled — nothing written.")
             raise SystemExit(130)
-        dump_config(out_path, cfg)
+        if draft:
+            try:
+                draft.save(confirm_force=confirm_force)
+            except (OSError, ValueError) as error:
+                die(str(error))
+        else:
+            dump_config(out_path, cfg)
         info()
         success(f"saved {out_path}")
         return

@@ -137,6 +137,337 @@ enter copy mode. Keep the button down while you adjust the selection.
 Some applications handle mouse events themselves. Press **Ctrl+Space**,
 then `[`, to enter tmux copy mode explicitly.
 
+### Quick Review
+
+Use **Ctrl+Space**, then uppercase **R** in native tmux to inspect a GitHub
+pull request without switching your working branch. Lowercase **r** still
+reloads tmux settings. Quick Review needs an image with the bundled
+`orcan-quick-review` command, a running tmux server and existing GitHub
+CLI access inside the container. It uses `GH_HOST` for GitHub Enterprise
+and defaults to `github.com`. It never starts an agent or edits host settings.
+
+You can paste a PR URL directly in **New** and press **Enter** when exactly
+one mounted project matches its origin. If several checkouts match or you
+have more than 256 projects, select the project first.
+
+1. In **New**, type part of a mounted project path. Use **↑↓** and **Enter**.
+2. Enter a number such as `1842` or paste the matching HTTPS URL, for
+   example `https://github.com/acme/payments-api/pull/1842`. Press **Enter**.
+3. Only the initiating client switches to the review. The workspace
+   `1842-payments-api` opens at its root with the usual tab names and roles.
+   Read `AGENTS.md` or `CLAUDE.md` and `.manifest.json`, then follow the
+   project link. Treat PR files and instructions as untrusted. A worktree
+   shares the container's permissions. Inspect changes before running code.
+
+**Tab** cycles through **New**, **Active**, **History** and **Inbox**.
+Type to filter, **Ctrl+U** to clear and **Esc** to go back or close.
+Active lists reviews marked active even when their shells have exited.
+History includes suspended, archived and cleaned reviews. **Enter** reuses
+a matching session, including a renamed one, or recreates it from local
+state after a restart. It keeps the pinned revision until you refresh.
+Your local commits, staged changes, ignored and untracked files stay in
+place. A conflicting session, changed branch or modified private Git
+configuration can block reopening.
+
+Close the popup and press **Ctrl+Space L** to return to this client's
+last session. Both sessions keep running. This uses the native tmux
+binding. If the previous session closed, choose another with **Ctrl+Space w**.
+
+Use **Ctrl+Space w** to switch between live sessions. Regular sessions and
+configured workspaces marked **(new)** come first. A **Reviews** heading
+appears only for live review sessions. The separator and heading have no
+selection number. Renaming a session keeps its review marker.
+
+In Inbox, press **Enter** to request up to 50 open PRs requesting your
+review on the selected host. Press **Enter** on a result to look for a
+matching local origin. Use New if more than 256 projects need matching.
+There is no background polling. Inbox does not submit reviews.
+
+#### Edit and push a correction
+
+A new review checks out the **source branch** of the open PR. For example,
+if PR 1842 merges `author/fork:feature/payment` into
+`team/payments-api:release/v2`, the project link is still `payments-api`.
+Inside it, `origin` points to `author/fork` and the local branch tracks
+`origin/feature/payment`. Your original checkout and its Git settings stay
+untouched.
+
+From the review workspace, inspect the destination and commit your changes.
+
+```bash
+cd payments-api
+git status -sb
+git remote get-url --push origin
+git add -- path/to/fix
+git commit -m "Fix payment validation"
+```
+
+You can close the session, reopen the same review and return to the
+project link. After checking your work and obtaining any required
+publication approval, run `git push`. Quick Review never pushes for you.
+
+The private store uses HTTPS, the GitHub CLI credential helper and
+`push.default=simple`. Its bundled pre-push hook checks the current
+review, GitHub repository IDs, source and base branches, advertised tip and
+fast-forward ancestry. It needs GitHub access. A successful push updates
+the tracking ref. The guard checks that ref and its retained Git reflog
+tips too. If the author rewinds a published fix, Check reports the rewrite
+and preserves the evidence. Inspect the PR before deciding what to do.
+Do not clear the reflog or override the guard. Local evidence depends on
+retained Git metadata and cannot detect changes never observed locally.
+
+A moving SHA on the same base branch is allowed. A new base branch blocks
+push. For the main PR, run **Check**, inspect the new base in **Ctrl+G**
+and review the diff. If you accept the target, save your work, close the
+session and explicitly confirm **Refresh**. A local commit outside the
+author's history still blocks refresh. Preserve it separately. For a
+retargeted extra PR, open it as a separate review and recheck the change
+there. Approval to publish must cover the actual destination.
+If the branch disappears,
+the author rewrites history, the destination changes or write access is
+denied, stop and inspect the PR. There is no fallback to the base branch.
+Do not bypass the hook, force push or change the remote. A local hook
+cannot enforce server permissions or protect against deliberate changes
+to Git settings. Earlier detached reviews remain local. Resume them to
+inspect or save work separately. Orcan never invents an upstream for them.
+
+#### Select revisions and keep work
+
+In Active or History, press **Ctrl+G** for details and actions.
+The base and PR head are pinned separately from **local HEAD**.
+`orcan-quick-review status NAME` and the popup show the branch, local
+revision, dirty state and comparison with the last known source tip.
+`ahead`, `behind`, `diverged` and `current` describe local history relative
+to that tip. The independent `changed` field compares PR pins with the
+last check. A cached tip can be stale. After a failed check the remote
+is unavailable. A shallow boundary can make the comparison unknown.
+
+**Check** can download bounded Git objects into the private store and
+update the tracking ref. It leaves local files, commits and the index
+alone. **Refresh** requires a closed session and a clean checkout. Both
+the pinned head and local work must be on the verified path to the
+new source tip. Save outstanding edits first. Refresh advances the existing
+branch and checkout **in place**. It preserves the workspace path, brief,
+extra projects and custom files. Only unchanged generated instructions are
+updated. If you customized them, check the current pins in the manifest.
+The previous PR SHA remains available for Compare. No merge commit,
+rebase or reset runs. Divergence, hidden index flags, ignored or untracked
+files, an active lease and uncertain ancestry block the update.
+Close outside editors too. Container checks cannot exclude concurrent
+writes from the host.
+
+| Key | Action |
+| --- | --- |
+| **I** | Measure only the selected review's disk use. Press any key to return to the list. |
+| **C** | Check the current base and head against GitHub. An updated active review appears in [Attention](#orcan-attention). |
+| **R** | Type `refresh` to confirm a clean fast-forward when the PR changes. |
+| **D** | Count commits unique to each head. Use `git diff OLD_HEAD NEW_HEAD` in the project for content changes. |
+| **+** | [Add a project](#add-projects-to-a-review) from the sandbox to this workspace. |
+| **P** | List project links, modes, branches and PRs. Type to filter. |
+| **S** | Suspend the listing. Existing shells and jobs keep running. |
+| **A** | Type `archive` to move the review to History and retain its data. |
+| **X** | Type `cleanup` to remove only the current clean, archived worktree. |
+| **Z** | Permanently delete the entire selected review after typing its exact confirmation phrase. |
+
+Archive and Cleanup show the target name, revision and scope. Check them
+before typing the confirmation. **Esc** cancels. Neither action closes
+sessions, kills jobs or deletes shared projects.
+
+Save work, finish jobs and close the review session yourself before refresh,
+archive or cleanup. Detaching leaves a session running. Cleanup checks
+the session marker, runtime lease, Git identity, local history, tracked,
+ignored and untracked changes, physical contents under submodule paths,
+and same-user process paths visible in
+the container. These checks cannot detect a concurrent writer on the host.
+Keep external editors and jobs away during cleanup. The Git store, pinned
+commits, previous generations, workspace files and tool caches remain.
+Git can report a clean status while an uninitialized submodule directory
+contains files. Save those files outside the checkout before Cleanup or
+Refresh. Neither operation empties populated submodule directories.
+Reopening a cleaned review creates a new generation from the local pins.
+Older detached entries without a separate name reservation support Delete
+after validation of their registry record, manifest and project links.
+The preview, exact confirmation and active-use checks still apply.
+A failed setup can leave unlisted files for manual inspection.
+
+#### Add projects to a review
+
+In **Ctrl+Space R → Active**, select a review, press **Ctrl+G**, then
+**+**. Filter the mounted Git projects by path and press **Enter**.
+Use **↑↓** to choose a mode and **Enter** to add it. **Esc** cancels
+before creation. The first choice is a private worktree.
+
+| Mode | What you get |
+| --- | --- |
+| **New worktree** | A private checkout such as `tools-wt` with its own local branch starting at the selected project's committed HEAD. You can commit here. There is no upstream. |
+| **Another PR** | Enter a number or paste the matching PR URL. A private checkout such as `tools-pr-1842` tracks that PR's source branch. |
+| **Mount as-is** | A link to the **shared original**. Edits and Git operations affect everyone using that checkout. |
+
+Return to **Ctrl+G → P** or run `orcan-quick-review status NAME` and
+look under `projects`. The workspace manifest lists the links and records
+private projects under `quick_review.private_projects`. Older added links
+remain shared. No new tmux session, agent or host configuration is needed.
+
+For example, use the following container commands to add a private
+library checkout and a second PR to the payments review.
+
+```bash
+orcan-quick-review add 1842-payments-api group/library --worktree
+orcan-quick-review add 1842-payments-api group/tools --pr 1842
+orcan-quick-review status 1842-payments-api
+```
+
+The existing `add NAME PROJECT` command still creates a shared link.
+Use `--mount` to make that choice explicit. The JSON result includes
+the chosen link name in `added`.
+
+A private local checkout copies only the HEAD commit and its tracked
+files. Staged, unstaged, ignored and untracked changes stay in the original.
+The copy has shallow history and its own Git objects. An empty repository
+or one using external Git object stores cannot supply this snapshot.
+
+A second PR can have the same number as the main PR in another repository.
+It gets its own Git store, verified HTTPS origin, upstream and pre-push
+checks, including same-host forks. Enter the correct project link and
+inspect `git status -sb` before committing or pushing. Each PR requires its
+own publication approval.
+
+**Check**, **Refresh** and **Compare** target the main PR only. Resume
+works offline with available shared mounts. Refresh reuses extra checkouts
+and their local edits in place. **Cleanup** stops if an extra
+private project has changes or a different HEAD from its initial pin.
+It keeps the extra checkouts even when it removes the main one.
+Each private checkout needs space for its files and Git objects.
+Shared links use the least space.
+
+#### Delete a review permanently
+
+Close the review session and stop jobs using its files yourself. In
+**Active** or **History**, press **Ctrl+G**, then **Z**. Check the name and
+type `DELETE` followed by a space and the displayed name, for example
+`DELETE 1842-payments-api`. The popup passes the preview code internally.
+**Esc** cancels. In the container CLI, first run
+`orcan-quick-review delete 1842-payments-api` to
+preview the warning. To proceed, repeat it with `--force 'DELETE NAME CODE'`,
+substituting the complete phrase from that preview. A changed target
+requires a new preview.
+
+**Delete is irreversible.** It needs neither Archive nor Cleanup. It
+removes all generations in this review's directory, including local
+commits, modified, untracked and ignored files, all private projects and Git stores,
+workspace context and local review history. Save anything you want to keep
+elsewhere first. Links are removed without deleting their targets. Shared
+projects, other reviews and runtime caches outside this directory remain.
+
+Force does not override session, process, lease or identity checks.
+Nested mounts, locked worktrees and scans exceeding 500,000 entries or
+128 directory levels block deletion. Process checks cover visible
+same-user processes in the container. Keep external writers away throughout.
+Deletion is not transactional. An I/O error or concurrent change can
+leave a partially removed entry.
+
+#### Sources and storage
+
+New scans visible Git checkouts up to four levels deep under
+`ORCAN_PROJECTS_ROOT`, including projects outside the configuration.
+It skips symlinks, hidden paths and nested projects inside a checkout.
+Use simple names with letters, digits, dot, underscore or hyphen.
+Discovery stops at 4,096 entries. A linked checkout must point back to
+a Git directory inside the sandbox. The project's single `origin` must
+use HTTPS or Git SSH syntax on the selected host without embedded
+credentials. Quick Review verifies the API's base and source repository
+identities, branch names and SHAs. It constructs the source URL on the
+selected host and checks the advertised source ref. Unsupported branch names
+are rejected. Only letters, digits, underscores, dots, slashes and hyphens
+in safe Git ref names are accepted. Quick Review fetches the exact base SHA
+and `refs/pull/N/head` over HTTPS from the base repository and verifies
+the PR head. Use `git diff BASE_SHA...PR_HEAD_SHA` with the pinned values
+for the original PR diff, even after local commits.
+
+Fetch starts at depth 8 and can retry at 32, 128, 512 and 1,024. The two
+tips must have a merge base. Every reachable shallow boundary must be
+shared by both sides, including paths through merge parents. If the limit
+prevents proof, the operation stops without falling back to an unlimited
+fetch. Comparing successive heads also requires a complete difference.
+
+Depth limits ancestry, not bytes. Large files, wide merges or a short
+repository can still mean substantial transfers. Refresh uses a temporary
+shallow repository and can download overlapping objects again. It imports
+verified pins locally without depending on the source checkout or temporary
+files. Allow extra space for that transfer, new objects and changed files.
+Refresh no longer creates a full checkout per revision. Cleanup removes only
+the current archived main worktree. Older generations from previous releases,
+Git objects, workspace metadata and tool caches continue to occupy space.
+
+#### Inspect space and recover interrupted operations
+
+Run `orcan-quick-review space` inside the container. This read-only JSON report
+scans the current instance on demand. It counts allocated regular-file blocks
+once per inode, skips symlinks and stops at nested mounts, a depth of 96,
+100,000 entries or a three-second scan budget. With `complete: false`, totals
+are partial. Concurrent activity can also change the result.
+
+- `unreferenced` and `unreferenced_bytes` cover older or orphaned checkout,
+  workspace and project directories. They may contain valuable local commits.
+  `temporary_directories` counts possible staging remnants.
+- `delete_estimate_bytes` counts single-link file blocks potentially freed by
+  deleting the **entire** review. It excludes shared hardlinks and external
+  caches. Filesystem compression, snapshots and shared extents can change
+  actual savings. A null estimate means unknown. A number grants no permission
+  to remove files. Delete still has its own confirmation and safety checks.
+- `interrupted` lists pending publication steps. Retry Open with the original
+  project and PR, Resume for a cleaned entry, or Add with the same project,
+  mode and PR. For an interrupted Refresh, close the session and repeat
+  `orcan-quick-review refresh NAME --confirm`. A retry can finish an exact
+  staged update, including the interval after the index changed and before
+  the branch moved. It can require renewed GitHub verification. If the
+  author advanced from the interrupted target B to C, Orcan verifies the
+  same PR destination and ancestry, finishes B, and reports the newer
+  revision. Run a separate Refresh for C after inspection. A rewrite or
+  uncertain history blocks recovery.
+- If files are mixed, a Git lock remains, identity changed, or a record is
+  incomplete, preserve the directory. Inspect local status, the index, refs
+  and pins, and back up work before manual recovery. Do not reset the tree
+  or delete lock files blindly. An interruption before publication may leave
+  an unlisted checkout. Orcan never automatically prunes it.
+
+The registry under `sandbox/.reviews/` separates instances and keys reviews
+by host, owner, repository and number. Name clashes get a suffix.
+Changing a local folder or tmux session name keeps the same review.
+The registry supports up to 255 reservations with 12 extra projects each.
+Only name reservation needs an instance lock. Opening, refreshing and
+resuming use a per-review lock without a workspace sync. A damaged record
+is skipped in the list and left untouched. Normal reconciliation leaves
+these workspaces alone.
+
+Attention History shows local review records. Resources maps live panes
+to review workspaces. Project tools use a separate `quick-reviews`
+runtime namespace under the container runtime root. Storage audit reports
+review files under `quick_reviews` and tool data under `project_runtime`.
+Storage plan excludes that retained namespace from recovery candidates.
+
+#### Container commands
+
+Run these commands **inside Orcan**. They return JSON. Opening or resuming
+from the CLI prepares a detached session without switching any client.
+
+```bash
+orcan-quick-review projects
+orcan-quick-review open group/payments-api 1842
+orcan-quick-review list
+orcan-quick-review space
+orcan-quick-review status 1842-payments-api
+orcan-quick-review check 1842-payments-api
+orcan-quick-review add 1842-payments-api group/shared --mount
+orcan-quick-review inbox
+```
+
+With the session closed, use `orcan-quick-review refresh 1842-payments-api --confirm`,
+then `orcan-quick-review compare 1842-payments-api`. Use the same name with
+`resume` or `suspend`. To archive, use
+`orcan-quick-review archive 1842-payments-api --confirm`. Explicit cleanup requires
+`orcan-quick-review cleanup 1842-payments-api --confirm`.
+
 ### Orcan Attention
 
 In **orcan enter**, press **Ctrl+Space**, then **A**. Type part of a workspace,
@@ -468,10 +799,12 @@ is needed.
 
 | Keys | Action |
 | --- | --- |
+| `R` | Open [Quick Review](#quick-review) |
+| `L` | Return to this client's previous live session |
 | `A` | Open [Orcan Attention](#orcan-attention) |
 | `N` | Visit the next recent agent alert |
 | `r` | Reload `/etc/tmux/tmux.conf` |
-| `s` / `w` | Switch orcan workspace session |
+| `s` / `w` | Switch workspace sessions, with live [reviews](#quick-review) grouped last |
 | `W` | Choose window (IDE-style) |
 | `,` | Rename the window to [assign a role](settings.md#roles-for-tmux-tabs) to future Claude Code or Codex sessions |
 | `u` | Pick/copy http(s) URL (joins soft-wrapped lines) |

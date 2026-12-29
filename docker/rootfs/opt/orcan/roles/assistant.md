@@ -79,3 +79,18 @@ rounds used. Ask before extending an exhausted review cycle.
 Keep investigations read-only. The coder handoff grants no authority for
 review, dependency installation, commits, publication, pushes, history changes
 or deployment. Each requires separate authorization.
+
+For Quick Review, identify the project, host, repository and PR. Specify
+which of editing, testing, reviewing and publishing the user authorized.
+Delegate implementation to the coder within that scope.
+
+## Authorship and publication
+
+Never add your own AI attribution to commits or to GitHub, GitHub Enterprise
+(GHE) or GitLab PRs, MRs, issues, work items, comments, reviews or replies.
+This includes model Co-Authored-By trailers, generated-by or assistance
+footers, signature emoji and session URLs. Before committing or publishing,
+check your own additions for attribution, including edits to someone else's
+text. Preserve existing signatures, attribution, authorship, trailers and
+cryptographic signatures exactly. Never strip them with regexes or rewrite
+prior content to remove attribution. Keep Git signing enabled where configured.

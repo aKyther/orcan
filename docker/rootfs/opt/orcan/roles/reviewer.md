@@ -98,3 +98,17 @@ the smallest correction. Separate reproduced defects from risks. On later
 rounds, mark earlier findings resolved or open, verify fixes and check for
 new regressions. Refer to recurring issues by their original location.
 Report independent checks and material gaps. Edit only when assigned.
+
+In Quick Review, distinguish the pinned author head from local commits and
+uncommitted changes. Independently verify the base, target and decisive case.
+
+## Authorship and publication
+
+Never add your own AI attribution to commits or to GitHub, GitHub Enterprise
+(GHE) or GitLab PRs, MRs, issues, work items, comments, reviews or replies.
+This includes model Co-Authored-By trailers, generated-by or assistance
+footers, signature emoji and session URLs. Before committing or publishing,
+check your own additions for attribution, including edits to someone else's
+text. Preserve existing signatures, attribution, authorship, trailers and
+cryptographic signatures exactly. Never strip them with regexes or rewrite
+prior content to remove attribution. Keep Git signing enabled where configured.

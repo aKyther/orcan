@@ -1,14 +1,14 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3 -IBS
 """List / dump orcan workspaces from runtime config (shared by bash tools)."""
+
 from __future__ import annotations
 
-import argparse
 import json
 import sys
 
 sys.path.insert(0, "/usr/local/lib")
 
-from orcan.workspaces import (  # noqa: E402
+from orcan.workspaces import (
     DEFAULT_CONFIG,
     compact_hints,
     iter_workspaces,
@@ -19,6 +19,18 @@ from orcan.workspaces import (  # noqa: E402
 
 
 def main() -> int:
+    if sys.argv[1:] == ["bootstrap-menu"]:
+        from binascii import b2a_base64
+
+        for ws in iter_workspaces(load_config()):
+            fields = ws["name"], ws["root"], ws["tmux_session"]
+            if ws["root"] and all(s.isprintable() for s in fields):
+                line = "\t".join(fields)
+                print(line, b2a_base64(line.encode(), newline=False).decode(), sep="\t")
+        return 0
+
+    import argparse
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--config",
