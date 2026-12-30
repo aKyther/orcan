@@ -317,6 +317,14 @@ def test_interactive_aliases_and_role_hooks_in_private_tmux(tmp_path):
                 "        role = json.loads(arg.split('=', 1)[1])\n"
                 "with open(os.environ['FAKE_CAPTURE'], 'a') as log:\n"
                 "    print(json.dumps({'name': Path(sys.argv[0]).name, 'args': args, 'role': role, 'tty': os.isatty(0), 'cwd': os.getcwd()}), file=log)\n"
+                "if os.environ.get('ROLE_PROBE'):\n"
+                "    import subprocess\n"
+                "    input()\n"
+                "    event = {'hook_event_name': 'UserPromptSubmit', 'session_id': 'fixture', 'turn_id': 'one'}\n"
+                f"    subprocess.run([{str(BIN / 'orcan-attention-hook')!r}, Path(sys.argv[0]).name], "
+                "input=json.dumps(event).encode(), check=True)\n"
+                "    subprocess.run(['tmux', 'wait-for', '-S', 'hook-ready'], check=True)\n"
+                "    input()\n"
                 "sys.exit(19)\n"
             )
             fake.chmod(0o700)
@@ -439,7 +447,14 @@ def test_interactive_aliases_and_role_hooks_in_private_tmux(tmp_path):
             assert all(not item["role"] for item in captures()[5:])
 
             tmux("source-file", str(TMUX_CONF / "status.conf"))
-            assert "[coder]" in tmux("display-message", "-p", "-t", resumed, "#{E:window-status-format}")
+            for name, profile in (("coder-2", "coder"), ("coder", "coder"), ("reviewer-2", "reviewer-2")):
+                tmux("rename-window", "-t", resumed, name)
+                wait_for(lambda: role(resumed), profile)
+                wait_for(lambda: tmux("display-message", "-p", "-t", resumed, "#{@orcan_role_window}"), name)
+                for fmt in ("window-status-format", "window-status-current-format"):
+                    label = tmux("display-message", "-p", "-t", resumed, "#{E:" + fmt + "}")
+                    assert label.endswith(name)
+
             tmux("new-window", "-d", "-n", "reviewer-2", "-c", str(tmp_path), terminal)
             background = tmux("display-message", "-p", "-t", "resumed:1", "#{window_id}")
             pane = tmux(
@@ -462,6 +477,50 @@ def test_interactive_aliases_and_role_hooks_in_private_tmux(tmp_path):
             assert "smallest complete" in captures()[8]["role"]
             assert tmux("display-message", "-p", "-t", "resumed", "#{window_id}") == resumed
 
+            def refresh():
+                subprocess.run([BIN / "orcan-attention", "--status"],
+                               env=env | {"TMUX": str(endpoint[2])}, check=True, timeout=5)
+
+            def bar():
+                return tmux("display", "-p", "-t", "resumed", "#{T:status-format[0]}")
+
+            for index, (window, command, expected) in enumerate((
+                (resumed, "codex --yolo", "reviewer-2 [♣]"),
+                (pane, "claude", "coder-2 [♣]"),
+                (resumed, "codex resume --yolo", ""),
+            ), start=10):
+                tmux("send-keys", "-t", window, "-l", f"ROLE_PROBE=1 {command}; tmux wait-for -S probe-done")
+                tmux("send-keys", "-t", window, "Enter")
+                wait_for(lambda: len(captures()), index)
+                refresh()
+                assert "[♣]" not in bar()
+                tmux("send-keys", "-t", window, "Enter")
+                tmux("wait-for", "hook-ready")
+                refresh()
+                if window == pane:
+                    assert "[♣]" not in bar()  # The other split is selected.
+                    tmux("select-pane", "-t", pane)
+                if expected:
+                    assert expected in bar()
+                    assert "R #[fg=" in bar().split(expected)[0]
+                    raw = subprocess.check_output(
+                        [BIN / "orcan-attention", "--agents", "--json"],
+                        env=env | {"TMUX": str(endpoint[2])}, timeout=5,
+                    )
+                    assert b"applied_role" not in raw and b"Exact custom review" not in raw
+                else:
+                    assert "[♣]" not in bar()
+                if window == pane:
+                    tmux("rename-window", "-t", background, "coder")
+                    wait_for(lambda: "coder [♣]" in bar(), True)
+                    tmux("rename-window", "-t", background, "assistant")
+                    wait_for(lambda: role(background), "assistant")
+                    assert "[♣]" not in bar()
+                tmux("send-keys", "-t", window, "Enter")
+                tmux("wait-for", "probe-done")
+                refresh()
+                assert "[♣]" not in bar()
+
             config.write_text(json.dumps({"tab_roles": {"python3": "No automatic assignment"}}))
             tmux("new-window", "-d", "-c", str(tmp_path), terminal)
             automatic = tmux("display-message", "-p", "-t", "resumed:2", "#{window_id}")
@@ -471,8 +530,8 @@ def test_interactive_aliases_and_role_hooks_in_private_tmux(tmp_path):
             tmux("send-keys", "-t", automatic, "Enter")
             tmux("send-keys", "-t", automatic, "-l", "claude")
             tmux("send-keys", "-t", automatic, "Enter")
-            wait_for(lambda: len(captures()), 10)
-            assert captures()[9]["role"] == ""
+            wait_for(lambda: len(captures()), 13)
+            assert captures()[12]["role"] == ""
         finally:
             subprocess.run([*endpoint, "kill-server"], check=False)
 

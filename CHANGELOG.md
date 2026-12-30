@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- tmux tabs replace role labels with `[♣]` once a hook confirms a client launched with the matching role in the selected pane.
 - Workspace reconciliation reads shared agent templates once per pass and avoids rereading unchanged instructions. Each workspace still gets its own checks.
 - Shortened the four built-in tab profiles. Existing custom profiles still take precedence.
 - Attention recognizes the Codex resume picker and keeps npm launches visible as unknown after the switch from Node to the packaged binary. Run, Ask and End still require explicit turn signals.

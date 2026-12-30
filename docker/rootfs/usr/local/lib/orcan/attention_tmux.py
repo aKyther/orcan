@@ -10,6 +10,7 @@ from collections.abc import Mapping
 
 from orcan import agent_signals, tmux_popup
 from orcan.attention import Item, clean, snapshot, timestamp
+from orcan.tab_roles import ROLE_ID
 from orcan.tmux_popup import draw, tmux
 
 TARGET = re.compile(r"\$[0-9]+:@[0-9]+\.%[0-9]+")
@@ -26,10 +27,10 @@ TMUX_ERRORS = (OSError, subprocess.SubprocessError)
 
 
 def live_panes(
-    sessions: Mapping[tuple[str, str], str], warnings: set[str], *, signals_only: bool = False
+    sessions: Mapping[tuple[str, str], str], warnings: set[str], *, confirmed: set[str] | None = None
 ) -> list[Item]:
     # Only the shared status refresh can omit ordinary panes before formatting.
-    filters = ("-f", "#{@orcan_attention}") if signals_only else ()
+    filters = ("-f", "#{@orcan_attention}") if confirmed is not None else ()
     try:
         lines = tmux("list-panes", "-a", *filters, "-F", PANE_FORMAT).split("\n")
     except TMUX_ERRORS:
@@ -45,7 +46,18 @@ def live_panes(
         target, server, owner, raw, dead, active, stack, name, root, session, window = fields
         if not TARGET.fullmatch(target) or dead != "0":
             continue
-        signal = agent_signals.current(raw, server, target.split(".")[1], owner)
+        pane = target.split(".")[1]
+        signal = agent_signals.current(raw, server, pane, owner)
+        if (
+            confirmed is not None
+            and signal
+            and signal.session
+            and signal.image
+            and signal.state != "stale"
+            and isinstance(signal.applied_role, str)
+            and ROLE_ID.fullmatch(signal.applied_role)
+        ):
+            confirmed.add(f"{pane}:{signal.run}:{signal.applied_role}")
         workspace = sessions.get((name, root), f"[{clean(session)}]")
         rank = int(stack) if re.fullmatch(r"[0-9]{1,9}", stack) else 0
         # In tmux an unvisited window also has stack index zero.
@@ -96,11 +108,13 @@ def summarize(panes: list[Item]) -> tuple[dict[str, int], dict[str, str]]:
 def refresh_status() -> int:
     """One bounded read and one batch write, shared by every attached client."""
     warnings = set()
-    counts, markers = summarize(live_panes({}, warnings, signals_only=True))
+    confirmed: set[str] = set()
+    counts, markers = summarize(live_panes({}, warnings, confirmed=confirmed))
     now = int(time.time())
     values = {"due": str(now + 4), "valid": str(now + 15)}
     for state, count in counts.items():
         values[state] = "?" if warnings else str(count)
+    values["confirmed_roles"] = "|" + "|".join(sorted(confirmed)) + "|"
     # Store only validated window IDs, never titles or other display text.
     for state in MARKERS:
         values["tabs_" + state] = (

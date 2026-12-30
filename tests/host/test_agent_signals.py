@@ -281,7 +281,7 @@ def test_attention_launch_keeps_picker_out_of_roles_and_usage(
     monkeypatch.setattr(os, "execv", lambda exe, argv: launches.append(argv))
     monkeypatch.setattr(role_launch, "role_window_name", lambda pane: "scratch")
     monkeypatch.setattr(role_launch, "runtime_profiles", dict)
-    monkeypatch.setattr(signals, "register", lambda name, exe: calls.append(name))
+    monkeypatch.setattr(signals, "register", lambda name, exe, *, applied_role: calls.append((name, applied_role)))
     monkeypatch.setattr(usage_launch, "register", lambda *a, **k: pytest.fail("unexpected usage"))
     if client == "codex":
         monkeypatch.setattr(role_launch, "role_window_name", lambda pane: pytest.fail("role"))
@@ -290,4 +290,4 @@ def test_attention_launch_keeps_picker_out_of_roles_and_usage(
         monkeypatch.delenv("ORCAN_DIAGNOSTICS_INTERACTIVE_USAGE")
     role_launch.main(client, args)
     assert launches == [["/fixture/" + client, *args]]
-    assert calls == ([client] if registered else [])
+    assert calls == ([(client, None)] if registered else [])

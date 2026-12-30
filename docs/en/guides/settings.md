@@ -662,8 +662,15 @@ not rewritten.
 
 Rename an Orcan tmux window with **Ctrl+Space**, then **,**. Use a built-in role
 name, `coder`, `reviewer`, `assistant`, or `documenter`, optionally followed
-by a numeric suffix such as `documenter-2`. The window status shows the role
-in square brackets.
+by a numeric suffix such as `documenter-2`. The status bar shows only the
+window name until Orcan passes the matching role to the client in the
+selected pane and verifies a hook for that launch. Then it adds `[♣]`,
+as in `coder [♣]` or `coder-2 [♣]`. This also applies to custom profiles.
+
+The marker does not indicate task progress or success. Resuming without
+role injection leaves the name unmarked. Allow time for
+the first hook and the shared status refresh. The marker can linger until
+refresh after exit or disappear after 15 minutes without a fresh signal.
 
 The coder and reviewer profiles include guidance for Python, Scala, and Java.
 Use the assistant profile to talk through technical decisions, analyze code

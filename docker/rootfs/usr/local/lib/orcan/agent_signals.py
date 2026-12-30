@@ -111,6 +111,7 @@ class Signal:
     session: str = ""
     turn: str = ""
     previous: str = ""
+    applied_role: str | None = None
 
     def encode(self) -> str:
         data = json.dumps(asdict(self), separators=(",", ":")).encode()
@@ -212,7 +213,7 @@ def pane_context() -> tuple[str, str, str, str, str]:
     return server, pane, owner, tty, raw
 
 
-def register(agent: str, program: str) -> None:
+def register(agent: str, program: str, *, applied_role: str | None = None) -> None:
     server, pane, owner, tty, _ = pane_context()
     if os.ttyname(0) != tty:
         return
@@ -228,8 +229,13 @@ def register(agent: str, program: str) -> None:
         int(time.time()),
         expected=expected,
         alternate=alternate,
+        applied_role=applied_role,
     )
-    tmux("set-option", "-p", "-t", pane, OPTION, signal.encode())
+    # A previous status snapshot must not mark a replacement in this pane.
+    tmux(
+        "set-option", "-p", "-t", pane, OPTION, signal.encode(), ";",
+        "set-option", "-p", "-t", pane, "@orcan_role_run", "-",
+    )
     os.environ["ORCAN_ATTENTION_RUN"] = signal.run
 
 
@@ -253,6 +259,7 @@ def handle(agent: str, raw: bytes, started: int) -> None:
         if not update:
             return
         value = update.encode()
+        role_run = update.run if update.session and update.applied_role else "-"
         # Compare inside tmux so a delayed writer cannot replace another launch.
         if not tmux(
             "if-shell",
@@ -261,6 +268,7 @@ def handle(agent: str, raw: bytes, started: int) -> None:
             pane,
             f"#{{==:#{{{OPTION}}},{before}}}",
             f"set-option -p -t {pane} {OPTION} {value} ; "
+            f"set-option -p -t {pane} @orcan_role_run {role_run} ; "
             f"set-option -g @orcan_until {update.at + FRESH_SECONDS + 15}",
             "display-message -p changed",
         ):

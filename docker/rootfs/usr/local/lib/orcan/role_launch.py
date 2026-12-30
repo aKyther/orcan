@@ -262,7 +262,7 @@ def main(client: str, args: list[str]) -> None:
             if "--bare" not in original_args and (
                 picker or interactive_options(client, original_args, options)
             ):
-                register(client, program)
+                register(client, program, applied_role=applied_role)
                 if client == "claude" and os.environ.get("ORCAN_ATTENTION_RUN") and PLUGIN.is_dir():
                     args = ["--plugin-dir", str(PLUGIN), *args]
         except (ImportError, OSError, ValueError, TypeError, IndexError, KeyError, subprocess.SubprocessError):
