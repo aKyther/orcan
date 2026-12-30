@@ -362,19 +362,20 @@ and round limits.
 
 In the Orcan workspace, run this from the coder tab in the repository under
 review. Use a local base ref and the commit you want reviewed. Send the
-scope, checks you ran, where to reply, and the agreed limits.
+scope, checks, reply tab and any explicit limit. Say whether this is a single
+review or an authorized fix cycle. No round count is required.
 
 ```bash
 base=$(git rev-parse --verify 'origin/main^{commit}') &&
 revision=$(git rev-parse --verify 'HEAD^{commit}') &&
-orcan-review message --to reviewer --text "Review $base..$revision. Verify that the documented startup flags work. I ran the focused CLI tests and docs check. Round 1/1, no edits. Reply to coder."
+orcan-review message --to reviewer --text "Review $base..$revision. Verify that the documented startup flags work. I ran the focused CLI tests and docs check. Single review, no edits. Reply to coder."
 ```
 
 From the reviewer tab, send the verdict and evidence back to the coder.
 For example, after running the checks:
 
 ```bash
-orcan-review message --to coder --text "APPROVED ${revision:?Set revision to the reviewed SHA} 1/1. Focused CLI and docs checks passed independently."
+orcan-review message --to coder --text "APPROVED ${revision:?Set revision to the reviewed SHA}. Focused CLI and docs checks passed independently."
 ```
 
 Set `revision` in the reviewer shell to the exact SHA from the request, even
@@ -444,13 +445,13 @@ still requires an independent check of the decisive case.
 
 ### Close a review between tabs
 
-The assistant names the owner, acceptance case, authorized reviewers, limits
-and return path. The coder owns implementation and fixes. Name a documenter
-only when documentation and delegation are in scope. These instructions guide
+The assistant names the owner, acceptance case, authorized reviewers,
+any explicit limits and return path. The coder owns implementation and fixes.
+Name a documenter only when documentation and delegation are in scope. These instructions guide
 the agents. Orcan does not start a review or grant editing rights on its own.
 
 The reviewer independently checks the decisive case and replies once through
-the requested route. Use the reviewed SHA, round, evidence and any gaps.
+the requested route. Include the reviewed SHA, evidence and any gaps.
 
 | Tab verdict | When to use it |
 | --- | --- |
@@ -462,29 +463,27 @@ Use P0 for critical risks, P1 for serious defects, P2 for test or maintenance
 gaps and P3 for optional suggestions. State the impact that makes a finding
 blocking. A preference alone does not require another round.
 
-A single tab review stays single. An authorized cycle of fixes and tab reviews allows up to
-five rounds including the first unless the user specifies another limit.
-Stop on APPROVED, BLOCKED, no new diff or the limit. After CHANGES_REQUESTED,
-address only confirmed blockers and regressions.
+A single tab review stays single. An authorized fix cycle between tabs has
+no default round limit. Review, commits and publication each need permission.
 
-The coder checks each finding against the agreed behavior. On another
-authorized round, send the new commit and explain what changed. The reviewer
-checks the earlier findings and regressions. Refer recurring disagreements
-to the designated coordinator with a reproducible case.
+1. After `CHANGES_REQUESTED`, check the findings against the agreed behavior.
+   Before editing, the coder checks that another review is authorized, the
+   reviewer is available and any user limit allows it. Otherwise stop and
+   report the blocker.
+2. Fix only confirmed blockers and regressions. Send each ready revision
+   with the exact base and target, changes and checks. For uncommitted work,
+   include the working tree state and a digest covering the exact diff.
+   The coder waits for the verdict before making more changes.
+3. The reviewer independently checks each new revision. Stop on `APPROVED`,
+   `BLOCKED`, an unchanged diff, reaching the user’s limit, withdrawn
+   permission or a repeated dispute without progress. Escalate disputes with a concrete case.
 
-If the final fix follows the last authorized review, report the difference
-explicitly. For example, a coder could send this summary to the assistant.
+Approval covers only the reviewed revision. If a revision cannot be reviewed
+after editing, stop edits and publication. Report `PENDING_FINAL_REVIEW`,
+the last verdict, reviewed and current revisions, and the blocker.
 
-```text
-Implementation COMPLETE   Verification PASSED (12 focused tests)
-Review PENDING_FINAL_REVIEW   Rounds 2/2
-Reviewed abc1234 CHANGES_REQUESTED   Current def5678
-```
-
-A later documentation commit also has its own SHA. Keep the prior verdict
-attached to the reviewed commit. Stop at the agreed limit and obtain
-authorization before another round. Managed reviews keep their own first-line
-format of `APPROVE`, `CHANGES_REQUESTED` or an authorized `QUESTION`.
+Managed reviews retain separate limits, costs and the first-line format
+`APPROVE`, `CHANGES_REQUESTED` or an authorized `QUESTION`.
 
 ### Recover a failed delivery
 
@@ -525,7 +524,7 @@ command. The request ID fixes the reviewed revision. Replaying the same
 accepted text returns its status without sending it again. From the selected pane, the reviewer publishes the completed result:
 
 ```bash
-orcan-review reply REQUEST_ID --text "APPROVED ${revision:?Set revision to the reviewed SHA} 1/1. Focused checks passed independently."
+orcan-review reply REQUEST_ID --text "APPROVED ${revision:?Set revision to the reviewed SHA}. Focused checks passed independently."
 ```
 
 Use `message` for a handoff without a tracked return address. Use
@@ -662,15 +661,18 @@ not rewritten.
 
 Rename an Orcan tmux window with **Ctrl+Space**, then **,**. Use a built-in role
 name, `coder`, `reviewer`, `assistant`, or `documenter`, optionally followed
-by a numeric suffix such as `documenter-2`. The status bar shows only the
-window name until Orcan passes the matching role to the client in the
-selected pane and verifies a hook for that launch. Then it adds `[♣]`,
-as in `coder [♣]` or `coder-2 [♣]`. This also applies to custom profiles.
+by a numeric suffix such as `documenter-2`. On a fresh launch, Orcan passes the
+matching role to the client. After a hook confirms the launch in the selected
+pane, the status bar shows `[♣]`, as in `coder [♣]` or `coder-2 [♣]`. This
+also applies to custom profiles.
 
-The marker does not indicate task progress or success. Resuming without
-role injection leaves the name unmarked. Allow time for
-the first hook and the shared status refresh. The marker can linger until
-refresh after exit or disappear after 15 minutes without a fresh signal.
+On resume or continue, Orcan does not add the role again or show `[♣]`.
+Its absence does not mean earlier instructions were lost. **Run**, **Ask**
+and **End** track turn events independently.
+
+Allow time for the first hook and the shared status refresh. The marker can
+linger until refresh after exit or disappear after 15 minutes without a
+fresh signal. It does not indicate task progress or success.
 
 The coder and reviewer profiles include guidance for Python, Scala, and Java.
 Use the assistant profile to talk through technical decisions, analyze code

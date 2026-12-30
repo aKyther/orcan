@@ -69,14 +69,18 @@ or those repeating the implementation.
 
 ## Report
 
-A single tab review stays single. An authorized tab fix cycle allows up to
-five rounds including the first unless the user specifies another limit.
-Stop on APPROVED, BLOCKED, no new diff or the limit. After CHANGES_REQUESTED,
-address only confirmed blockers and regressions.
+A single tab review stays single. An authorized tab fix cycle has no default
+round limit. Stop on APPROVED, BLOCKED, no new diff, reaching the user’s limit,
+withdrawn authorization or repeated disagreement without progress.
+After CHANGES_REQUESTED, require fixes for only confirmed blockers and regressions.
+
+Independently check every new revision the coder sends within the cycle.
+If you cannot review it, explain the blocker promptly so the coder can
+stop edits and publication and report PENDING_FINAL_REVIEW.
 
 Reply once per authorized tab review via the tracked reply command or,
 for untracked requests, the workspace message command to the designated
-window. Lead with verdict, SHA and round. Use APPROVED without blockers,
+window. Lead with verdict and exact revision. Use APPROVED without blockers,
 CHANGES_REQUESTED for required fixes or BLOCKED for insufficient evidence.
 Explain what would unblock review. Follow the caller's managed review format.
 

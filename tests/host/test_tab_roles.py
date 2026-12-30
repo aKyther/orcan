@@ -87,9 +87,22 @@ def test_test_handoff_requires_independent_evidence(role):
 def test_tab_review_cycle_limits(role):
     profile = " ".join(tab_roles.load_profile(role, {}).split())
     assert "A single tab review stays single" in profile
-    assert "five rounds including the first unless the user specifies another limit" in profile
-    assert "Stop on APPROVED, BLOCKED, no new diff or the limit" in profile
+    assert "authorized tab fix cycle has no default round limit" in profile
+    assert "Stop on APPROVED, BLOCKED, no new diff, reaching the user’s limit" in profile
+    assert "withdrawn authorization or repeated disagreement without progress" in profile
     assert "only confirmed blockers and regressions" in profile
+    assert "PENDING_FINAL_REVIEW" in profile
+    if role == "coder":
+        assert "stop before editing and report the blocker" in profile
+        assert "Send each ready revision to the reviewer" in profile
+        assert "Wait for the verdict before further edits" in profile
+        assert "Stop edits and publication" in profile
+    elif role == "reviewer":
+        assert "Independently check every new revision" in profile
+        assert "Lead with verdict, SHA and round" not in profile
+    else:
+        assert "ensure another review is authorized and available" in profile
+        assert "waits for the verdict before further edits" in profile
 
 
 def test_local_checks_in_builtin_roles_only():
@@ -488,6 +501,9 @@ def test_interactive_aliases_and_role_hooks_in_private_tmux(tmp_path):
                 (resumed, "codex --yolo", "reviewer-2 [♣]"),
                 (pane, "claude", "coder-2 [♣]"),
                 (resumed, "codex resume --yolo", ""),
+                (resumed, "claude --resume", ""),
+                (resumed, "claude-yolo --resume", ""),
+                (resumed, "claude -r --dangerously-skip-permissions", ""),
             ), start=10):
                 tmux("send-keys", "-t", window, "-l", f"ROLE_PROBE=1 {command}; tmux wait-for -S probe-done")
                 tmux("send-keys", "-t", window, "Enter")
@@ -500,6 +516,11 @@ def test_interactive_aliases_and_role_hooks_in_private_tmux(tmp_path):
                 if window == pane:
                     assert "[♣]" not in bar()  # The other split is selected.
                     tmux("select-pane", "-t", pane)
+                if command.startswith("claude") and not expected:
+                    args = command.replace("claude-yolo", "claude --dangerously-skip-permissions").split()
+                    assert captures()[-1]["args"] == [*plugin, *args[1:]]
+                    assert captures()[-1]["role"] == ""
+                    assert "R #[fg=" in bar()
                 if expected:
                     assert expected in bar()
                     assert "R #[fg=" in bar().split(expected)[0]
@@ -530,8 +551,8 @@ def test_interactive_aliases_and_role_hooks_in_private_tmux(tmp_path):
             tmux("send-keys", "-t", automatic, "Enter")
             tmux("send-keys", "-t", automatic, "-l", "claude")
             tmux("send-keys", "-t", automatic, "Enter")
-            wait_for(lambda: len(captures()), 13)
-            assert captures()[12]["role"] == ""
+            wait_for(lambda: len(captures()), 16)
+            assert captures()[15]["role"] == ""
         finally:
             subprocess.run([*endpoint, "kill-server"], check=False)
 

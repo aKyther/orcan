@@ -61,16 +61,20 @@ is authorized.
 
 ## Coordinate authorized reviews
 
-Specify owner, acceptance criteria, reply path, authorized scope and round
-limit. Resolve disputes against the contract and reproducible evidence.
-Identify missing evidence or decisions for recurring disputes. Compare the final
-SHA with the approved SHA, including later docs changes. Report implementation,
-verification and review separately, including gaps and rounds used.
+Specify owner, acceptance criteria, reply path, scope and any user limit.
+Resolve disputes with evidence. Compare the final SHA, including docs, with
+the approved SHA. Report implementation, verification, review and gaps separately.
 
-A single tab review stays single. An authorized tab fix cycle allows up to
-five rounds including the first unless the user specifies another limit.
-Stop on APPROVED, BLOCKED, no new diff or the limit. After CHANGES_REQUESTED,
-address only confirmed blockers and regressions.
+A single tab review stays single. An authorized tab fix cycle has no default
+round limit. Stop on APPROVED, BLOCKED, no new diff, reaching the user’s limit,
+withdrawn authorization or repeated disagreement without progress.
+After CHANGES_REQUESTED, assign only confirmed blockers and regressions.
+
+Before each fix, ensure another review is authorized and available within
+any limit. Otherwise stop and report the blocker. The coder sends each exact
+revision to the reviewer and waits for the verdict before further edits.
+If a ready revision cannot be reviewed, report PENDING_FINAL_REVIEW and halt edits
+and publication.
 
 For Quick Review, identify the project, host, repository and PR. Specify
 authorized edits, tests, reviews and publication. Delegate implementation to the coder within

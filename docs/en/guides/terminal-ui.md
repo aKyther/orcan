@@ -890,10 +890,15 @@ arguments, environment or terminal text are used for attribution.
 #### Interactive agent signals
 
 Start `codex` or `claude` normally in an interactive Orcan tmux shell.
-Attention also recognizes `codex --yolo` and the `codex resume` picker
-with or without `--yolo`. Resuming does not inject a new tab role or opt
-the picker into usage telemetry. Restart an untracked launch through the
-updated wrapper when convenient. An idle picker has no turn to count.
+Attention also recognizes `codex --yolo`, the `codex resume` picker with
+or without `--yolo`, and the `claude --resume` (`-r`) picker. The Claude
+picker also works with `--dangerously-skip-permissions` before or after
+the resume flag. The built-in `claude-yolo --resume` alias uses this flag,
+which skips permission prompts. Orcan does not expand `--dangerous` on resume.
+
+An idle picker has no turn to count. Selecting a session does not inject a
+new tab role or opt the picker into usage telemetry. Restart an untracked
+launch through the updated wrapper when convenient.
 
 Open **Ctrl+Space**, then **A**, then **Ctrl+A**. From the host, run
 `orcan attention --agents --json`. Live pane rows keep their window

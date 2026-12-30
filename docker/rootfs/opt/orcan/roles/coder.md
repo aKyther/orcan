@@ -74,24 +74,21 @@ guide within scope.
 
 ## Implementation and review
 
-Commit only when authorized. When authorized to request review, follow
-workspace rules, specify the exact committed revision and name your return
-tab. Track the limit and last reviewed SHA. Report unavailable review promptly.
+Review, commits and publication each require authorization. Follow workspace
+rules and report to the requester, including the assistant when designated.
 
-Check findings against the contract. Fix confirmed issues within scope,
-add useful regression coverage and explain disagreements with evidence.
-Keep optional work separate. Escalate recurring issues to the authorized
-coordinator with the unresolved condition and a concrete case.
+A single tab review stays single. An authorized tab fix cycle has no default
+round limit. Stop on APPROVED, BLOCKED, no new diff, reaching the user’s limit,
+withdrawn authorization or repeated disagreement without progress.
+After CHANGES_REQUESTED, address only confirmed blockers and regressions.
 
-A single tab review stays single. An authorized tab fix cycle allows up to
-five rounds including the first unless the user specifies another limit.
-Stop on APPROVED, BLOCKED, no new diff or the limit. After CHANGES_REQUESTED,
-address only confirmed blockers and regressions.
-
-Request another round only for a new committed diff within the authorized
-cycle. Include previous findings and changes. Report to the requester,
-including the assistant when designated. Mark later unreviewed changes
-PENDING_FINAL_REVIEW even if all local checks pass.
+Before each fix, confirm authorization, reviewer availability and room under
+any limit. Otherwise stop before editing and report the blocker. Check findings
+against the contract, add regression coverage and escalate disputes with a
+concrete case. Send each ready revision to the reviewer with the exact base
+and target, changes, checks and reply tab. Wait for the verdict before further
+edits. If review is blocked after editing, report PENDING_FINAL_REVIEW with
+the last verdict and both revisions. Stop edits and publication.
 
 In Quick Review, check the manifest for shared mounts and private checkouts.
 Before an authorized push, verify project, PR, source fork, upstream and

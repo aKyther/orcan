@@ -262,6 +262,19 @@ def test_npm_handoff_pins_only_packaged_native_client(tmp_path, monkeypatch):
         ("codex", ["resume", "--help"], False),
         ("codex", ["exec", "--yolo"], False),
         ("codex", ["--version"], False),
+        ("claude", ["--resume"], True),
+        ("claude", ["-r"], True),
+        ("claude", ["--resume", "--dangerously-skip-permissions"], True),
+        ("claude", ["--dangerously-skip-permissions", "--resume"], True),
+        ("claude", ["-r", "--dangerously-skip-permissions"], True),
+        ("claude", ["--dangerously-skip-permissions", "-r"], True),
+        ("claude", ["--resume", "--dangerous"], False),
+        ("claude", ["--dangerous", "-r"], False),
+        ("claude", ["--resume", "--dangerus"], False),
+        ("claude", ["--resume", "--unknown"], False),
+        ("claude", ["--resume", "--help"], False),
+        ("claude", ["--resume", "--bare"], False),
+        ("claude", ["--dangerously-skip-permissions", "--resume", "-p", "prompt"], False),
         ("claude", ["--bare"], False),
         ("claude", ["-p", "prompt"], False),
     ],
@@ -283,7 +296,7 @@ def test_attention_launch_keeps_picker_out_of_roles_and_usage(
     monkeypatch.setattr(role_launch, "runtime_profiles", dict)
     monkeypatch.setattr(signals, "register", lambda name, exe, *, applied_role: calls.append((name, applied_role)))
     monkeypatch.setattr(usage_launch, "register", lambda *a, **k: pytest.fail("unexpected usage"))
-    if client == "codex":
+    if client == "codex" or registered:
         monkeypatch.setattr(role_launch, "role_window_name", lambda pane: pytest.fail("role"))
         assert usage_launch.interactive_options(client, args, None) is None
     else:

@@ -256,9 +256,16 @@ def main(client: str, args: list[str]) -> None:
             from orcan.agent_signals import PLUGIN, register
             from orcan.usage_launch import interactive_options
 
-            # The Codex picker is interactive but has no known session yet.
-            # Keep it outside fresh role injection and usage telemetry.
+            # Resume pickers have no known session yet. Track their hooks
+            # without opting into fresh role injection or usage telemetry.
             picker = client == "codex" and original_args in (["resume"], ["resume", "--yolo"])
+            if client == "claude":
+                # Match only the literal client flag. Never expand --dangerous on resume.
+                skip = "--dangerously-skip-permissions"
+                picker = any(
+                    original_args in ([flag], [flag, skip], [skip, flag])
+                    for flag in ("--resume", "-r")
+                )
             if "--bare" not in original_args and (
                 picker or interactive_options(client, original_args, options)
             ):

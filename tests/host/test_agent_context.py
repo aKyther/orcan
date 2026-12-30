@@ -61,7 +61,17 @@ def test_workspace_matrix(tmp_path, selected):
     assert "PENDING_FINAL_REVIEW" in review and "reviewed and current SHAs" in review
     assert "tracked request, use the supplied reply command once" in review
     assert "Never extend the round limit yourself" in review
-    assert "five rounds including the first unless the user specifies another limit" in review
+    assert "A single tab review stays single" in review
+    assert "authorized tab fix cycle has no default round limit" in review
+    assert "No round count is required" in review
+    assert "Stop on APPROVED, BLOCKED, no new diff, reaching the user’s limit" in review
+    assert "withdrawn authorization or repeated disagreement without progress" in review
+    assert "only confirmed blockers and regressions" in review
+    assert "stop before editing and report the blocker" in review
+    assert "sends each ready revision to the reviewer and waits for the verdict" in review
+    assert "reviewer independently checks each new revision" in review
+    assert "Stop edits and publication" in review
+    assert "These caps never authorize extra paid calls" in review
     assert "Managed `start` defaults to one round" in review
     for name in ["CLAUDE.md", ".claudeignore", ".claude/settings.json"]:
         assert (root / name).is_file() == ("claude" in selected), name
