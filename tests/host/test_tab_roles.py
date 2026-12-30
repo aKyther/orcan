@@ -244,6 +244,11 @@ def test_sync_publishes_only_active_home_roles_and_keeps_source_files(tmp_path):
         runtime = json.loads((home / "mounts/runtime-config.json").read_text())
         assert runtime["tab_roles"] == {"reviewer": f"Profile from {home.name}\n", "bad": None}
         assert (home / "roles/reviewer.md").read_text() == f"Profile from {home.name}\n"
+        profiles = tab_roles.profiles_from_runtime(runtime)
+        assert tab_roles.load_profile("reviewer", profiles) == f"Profile from {home.name}\n"
+        assert tab_roles.load_profile("coder", profiles) == tab_roles.load_profile("coder", {})
+        with pytest.raises(ValueError, match="invalid custom"):
+            tab_roles.load_profile("bad", profiles)
 
 
 @pytest.mark.integration

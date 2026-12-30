@@ -44,13 +44,20 @@ def enabled_agents() -> set[str]:
 def sync_files(
     root: Path, sources: dict[str, tuple[str, Path]], agents: set[str], *,
     refresh: frozenset[str] = frozenset(),
+    templates: dict[Path, tuple[bytes, str]] | None = None,
 ) -> None:
     """Prune only unchanged Orcan-owned defaults; never delete custom files."""
+    # Only template bytes and digests are shared within one reconcile.
+    # Always inspect each destination and its ownership record afresh.
+    if templates is None:
+        templates = {}
     record = root / ".orcan/agent-context.json"
     if record.is_symlink():
         return
+    original = None
     try:
-        previous = json.loads(record.read_text())
+        original = record.read_text()
+        previous = json.loads(original)
         previous = previous if isinstance(previous, dict) else {}
     except (OSError, ValueError):
         previous = {}
@@ -58,10 +65,14 @@ def sync_files(
     managed = {}
     for relative, (owner, source) in sources.items():
         target = root / relative
-        if target.is_symlink() or not source.is_file():
+        if target.is_symlink():
             continue
-        default = source.read_bytes()
-        digest = hashlib.sha256(default).hexdigest()
+        if source not in templates:
+            if not source.is_file():
+                continue
+            default = source.read_bytes()
+            templates[source] = default, hashlib.sha256(default).hexdigest()
+        default, digest = templates[source]
         if owner in agents:
             if not target.exists():
                 target.parent.mkdir(parents=True, exist_ok=True)
@@ -84,7 +95,7 @@ def sync_files(
                 parent.rmdir()
                 parent = parent.parent
     body = json.dumps(managed, sort_keys=True, indent=2) + "\n"
-    if managed or record.exists():
+    if original != body and (managed or record.exists()):
         record.parent.mkdir(exist_ok=True)
         if not record.exists() or record.read_text() != body:
             record.write_text(body)

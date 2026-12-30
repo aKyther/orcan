@@ -173,8 +173,13 @@ def current(raw: str, server: str, pane: str, owner: str, *, display: bool = Tru
         if signal.image:
             if image != signal.image:
                 return None
-        elif image != signal.expected and (display or image != signal.alternate):
-            return None
+        elif image != signal.expected:
+            # npm can exec the packaged binary before any hook (including
+            # while the resume picker is open). A script interpreter alone
+            # still needs a hook. Neither observation starts a turn.
+            npm = signal.agent == "codex" and bool(signal.expected and signal.alternate)
+            if image != signal.alternate or (display and not npm):
+                return None
         if not display:
             # Pin exactly the image checked above, even if exec races the write.
             return replace(signal, expected="", alternate="", image=image)

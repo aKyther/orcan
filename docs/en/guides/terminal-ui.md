@@ -890,6 +890,11 @@ arguments, environment or terminal text are used for attribution.
 #### Interactive agent signals
 
 Start `codex` or `claude` normally in an interactive Orcan tmux shell.
+Attention also recognizes `codex --yolo` and the `codex resume` picker
+with or without `--yolo`. Resuming does not inject a new tab role or opt
+the picker into usage telemetry. Restart an untracked launch through the
+updated wrapper when convenient. An idle picker has no turn to count.
+
 Open **Ctrl+Space**, then **A**, then **Ctrl+A**. From the host, run
 `orcan attention --agents --json`. Live pane rows keep their window
 visit information in `state` and `visit_rank`. The additional fields are
@@ -915,9 +920,8 @@ a final event, a working signal can become stale. A process that exits or
 loses its verified foreground identity drops out of Agents. You can still
 visit an untracked pane from Panes. Until the first hook runs, Agents
 only lists launches whose executable matches the selected binary or the
-Node interpreter of the Codex npm launcher. The first hook can also
-confirm the packaged native Codex executable or a script's direct
-interpreter. Other launcher handoffs may leave the pane untracked.
+Node interpreter or packaged native binary of the Codex npm launcher.
+A script's direct interpreter needs a matching hook. Other launcher handoffs may leave the pane untracked.
 Later hooks must match the executable confirmed by the first hook.
 
 Orcan uses [Codex system hooks](https://developers.openai.com/codex/hooks/)

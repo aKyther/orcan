@@ -575,6 +575,8 @@ def test_popup_exact_client_and_pane(config, tmp_path, width, height):
             fake_path,
             "orcan-role-launch",
             "codex",
+            *(["resume"] if width == 80 else []),
+            "--yolo",
         )
         tmux("wait-for", "ready-codex")
         tmux("wait-for", "ready-claude")

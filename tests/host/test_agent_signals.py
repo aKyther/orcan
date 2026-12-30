@@ -240,11 +240,54 @@ def test_npm_handoff_pins_only_packaged_native_client(tmp_path, monkeypatch):
     expected, alternate = signals.launch_images("codex", str(root / "bin/codex.js"))
     assert alternate == signals.file_id(binary)
     monkeypatch.setattr(signals, "binding", lambda *_: "test")
-    images = iter(["replacement", alternate, expected])
+    images = iter(["replacement", alternate, alternate, alternate, expected])
     monkeypatch.setattr(signals, "executable", lambda _: next(images))
-    raw = replace(launch(), expected=expected, alternate=alternate).encode()
+    raw = replace(
+        launch(), expected=expected, alternate=alternate, observed=time.monotonic_ns()
+    ).encode()
     args = ("10", "%1", "11")
     assert signals.current(raw, *args, display=False) is None
+    assert signals.current(replace(launch(), alternate=alternate).encode(), *args) is None
+    assert signals.current(raw, *args).state == "unknown"
     pinned = signals.current(raw, *args, display=False)
     assert pinned.image == alternate
     assert signals.current(pinned.encode(), *args, display=False) is None
+
+
+@pytest.mark.parametrize(
+    ("client", "args", "registered"),
+    [
+        ("codex", ["resume"], True),
+        ("codex", ["resume", "--yolo"], True),
+        ("codex", ["resume", "--help"], False),
+        ("codex", ["exec", "--yolo"], False),
+        ("codex", ["--version"], False),
+        ("claude", ["--bare"], False),
+        ("claude", ["-p", "prompt"], False),
+    ],
+)
+def test_attention_launch_keeps_picker_out_of_roles_and_usage(
+    monkeypatch, client, args, registered
+):
+    from orcan import role_launch, usage_launch
+
+    launches = []
+    calls = []
+    monkeypatch.setenv("TMUX", "fixture")
+    monkeypatch.setenv("TMUX_PANE", "%1")
+    monkeypatch.setenv("ORCAN_DIAGNOSTICS_INTERACTIVE_USAGE", "1")
+    monkeypatch.setattr(shutil, "which", lambda name: "/fixture/" + name)
+    monkeypatch.setattr(os, "isatty", lambda fd: True)
+    monkeypatch.setattr(os, "execv", lambda exe, argv: launches.append(argv))
+    monkeypatch.setattr(role_launch, "role_window_name", lambda pane: "scratch")
+    monkeypatch.setattr(role_launch, "runtime_profiles", dict)
+    monkeypatch.setattr(signals, "register", lambda name, exe: calls.append(name))
+    monkeypatch.setattr(usage_launch, "register", lambda *a, **k: pytest.fail("unexpected usage"))
+    if client == "codex":
+        monkeypatch.setattr(role_launch, "role_window_name", lambda pane: pytest.fail("role"))
+        assert usage_launch.interactive_options(client, args, None) is None
+    else:
+        monkeypatch.delenv("ORCAN_DIAGNOSTICS_INTERACTIVE_USAGE")
+    role_launch.main(client, args)
+    assert launches == [["/fixture/" + client, *args]]
+    assert calls == ([client] if registered else [])

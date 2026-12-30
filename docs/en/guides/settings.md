@@ -83,6 +83,9 @@ and restart Orcan. Setting a value already in effect may only need
 `orcan sync`. Window layout applies to new sessions. Changes to how much terminal history
 you can scroll through take effect when Orcan recreates the container.
 
+Use `orcan sync --timings` to see preparation, ownership and reconciliation
+times. Each pass rereads templates and checks individual workspace files.
+
 ## Preview startup
 
 Run `orcan up --plan` to see which image, services, ports and paths Orcan would
@@ -718,9 +721,11 @@ unrecognized switches. After an Orcan restart, `codex resume` and Claude
 An explicit `claude --append-system-prompt-file FILE` uses your prompt file
 and bypasses role loading.
 Use `command claude` or `command codex` to bypass the shell adapter.
-To enable roles in an existing installation, rebuild or pull an Orcan image
-that includes them and recreate the container. `orcan sync` applies custom
-profile changes to the prepared runtime configuration.
+Built-in profiles ship in the image. To use updated wording, rebuild or
+pull the updated image and recreate the container, then start a fresh agent.
+`orcan sync` updates custom profiles only. An override continues to take
+precedence. To return to the built-in profile, move the override outside
+`roles/`, sync that instance and start a fresh agent.
 
 ### Project memory from reviews
 

@@ -256,7 +256,12 @@ def main(client: str, args: list[str]) -> None:
             from orcan.agent_signals import PLUGIN, register
             from orcan.usage_launch import interactive_options
 
-            if interactive_options(client, original_args, options) and "--bare" not in original_args:
+            # The Codex picker is interactive but has no known session yet.
+            # Keep it outside fresh role injection and usage telemetry.
+            picker = client == "codex" and original_args in (["resume"], ["resume", "--yolo"])
+            if "--bare" not in original_args and (
+                picker or interactive_options(client, original_args, options)
+            ):
                 register(client, program)
                 if client == "claude" and os.environ.get("ORCAN_ATTENTION_RUN") and PLUGIN.is_dir():
                     args = ["--plugin-dir", str(PLUGIN), *args]
